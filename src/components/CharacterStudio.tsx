@@ -1,0 +1,224 @@
+import React from 'react';
+import { Home, Play, Save, Swords, Shuffle, RotateCcw } from 'lucide-react';
+import { CharacterConfig, ElementDomain } from '../types/game';
+import { AJAYE_CANON_CONFIG, DOMAIN_LIST, MODEL_CATALOG } from '../game/canon';
+
+interface CharacterStudioProps {
+  config: CharacterConfig;
+  onChange: (next: CharacterConfig) => void;
+  onSave: () => void;
+  onDeployStory: () => void;
+  onEnterArena: () => void;
+  onBackToMenu: () => void;
+  savedNotice: boolean;
+}
+
+const OUTFIT_SWATCHES = ['#27272a', '#1e3a8a', '#14532d', '#7c2d12', '#581c87', '#334155'];
+
+export const CharacterStudio: React.FC<CharacterStudioProps> = ({
+  config,
+  onChange,
+  onSave,
+  onDeployStory,
+  onEnterArena,
+  onBackToMenu,
+  savedNotice,
+}) => {
+  const update = (patch: Partial<CharacterConfig>) => {
+    onChange({
+      ...config,
+      ...patch,
+      isAjaye: (patch.bodyModel ?? config.bodyModel) === 'procedural-ajaye',
+    });
+  };
+
+  const handleRandomize = () => {
+    const body = MODEL_CATALOG.bodies[Math.floor(Math.random() * MODEL_CATALOG.bodies.length)].path;
+    const hair = MODEL_CATALOG.hairs[Math.floor(Math.random() * MODEL_CATALOG.hairs.length)].path;
+    const weapon = MODEL_CATALOG.weapons[Math.floor(Math.random() * MODEL_CATALOG.weapons.length)].path;
+    const domain = DOMAIN_LIST[Math.floor(Math.random() * DOMAIN_LIST.length)].id;
+    const swatch = OUTFIT_SWATCHES[Math.floor(Math.random() * OUTFIT_SWATCHES.length)];
+    update({
+      bodyModel: body,
+      hairModel: hair,
+      weaponModel: weapon,
+      sleeveDomain: domain,
+      outfitColor: swatch,
+    });
+  };
+
+  return (
+    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-4 md:p-6">
+      <div className="flex items-center justify-between">
+        <div className="pointer-events-auto rounded-xl border border-zinc-800 bg-zinc-950/90 px-4 py-2.5 shadow-xl">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-sky-400">
+            Custom Character Studio
+          </div>
+          <div className="text-xs text-zinc-400">
+            Drag to rotate • Scroll to zoom • Mix 3D bodies, hairstyles, weapons &amp; Sleeves
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onBackToMenu}
+          className="pointer-events-auto flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950/90 px-3.5 py-2 text-xs font-medium text-zinc-200 hover:text-white"
+        >
+          <Home className="h-4 w-4" />
+          Menu
+        </button>
+      </div>
+
+      <div className="mx-auto w-full max-w-5xl">
+        <div className="pointer-events-auto rounded-2xl border border-zinc-800 bg-zinc-950/92 p-4 shadow-2xl md:p-5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                Operative Name
+              </label>
+              <input
+                type="text"
+                maxLength={24}
+                value={config.name}
+                onChange={(e) => update({ name: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-sm text-white outline-none focus:border-sky-400"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                3D Body Frame
+              </label>
+              <select
+                value={config.bodyModel}
+                onChange={(e) => update({ bodyModel: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-sm text-white outline-none focus:border-sky-400"
+              >
+                {MODEL_CATALOG.bodies.map((b) => (
+                  <option key={b.id} value={b.path}>
+                    {b.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                Hairstyle
+              </label>
+              <select
+                value={config.hairModel}
+                onChange={(e) => update({ hairModel: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-sm text-white outline-none focus:border-sky-400"
+              >
+                {MODEL_CATALOG.hairs.map((h) => (
+                  <option key={h.id} value={h.path}>
+                    {h.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                Weapon Loadout
+              </label>
+              <select
+                value={config.weaponModel}
+                onChange={(e) => update({ weaponModel: e.target.value })}
+                className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-sm text-white outline-none focus:border-sky-400"
+              >
+                {MODEL_CATALOG.weapons.map((w) => (
+                  <option key={w.id} value={w.path}>
+                    {w.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-zinc-800 pt-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-semibold uppercase text-zinc-400">Sleeve:</span>
+                {DOMAIN_LIST.map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => update({ sleeveDomain: d.id as ElementDomain })}
+                    className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium transition ${
+                      config.sleeveDomain === d.id
+                        ? 'border-white/70 bg-zinc-800 text-white'
+                        : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    <span className="h-2 w-2 rounded-full" style={{ backgroundColor: d.color }} />
+                    {d.name}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-semibold uppercase text-zinc-400">Outfit:</span>
+                {OUTFIT_SWATCHES.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    onClick={() => update({ outfitColor: hex })}
+                    aria-label={`Outfit color ${hex}`}
+                    className={`h-5 w-5 rounded-full border-2 ${
+                      config.outfitColor === hex ? 'border-white' : 'border-zinc-700'
+                    }`}
+                    style={{ backgroundColor: hex }}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleRandomize}
+                className="flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-200 hover:border-zinc-500"
+              >
+                <Shuffle className="h-3.5 w-3.5 text-purple-400" />
+                Randomize
+              </button>
+              <button
+                type="button"
+                onClick={() => onChange({ ...AJAYE_CANON_CONFIG, id: 'custom-player' })}
+                className="flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-200 hover:border-emerald-400"
+              >
+                <RotateCcw className="h-3.5 w-3.5 text-emerald-400" />
+                Ajaye Canon
+              </button>
+              <button
+                type="button"
+                onClick={onSave}
+                className="flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:border-sky-400"
+              >
+                <Save className="h-3.5 w-3.5 text-sky-400" />
+                {savedNotice ? 'Saved Locally!' : 'Save Build'}
+              </button>
+              <button
+                type="button"
+                onClick={onDeployStory}
+                className="flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-zinc-950 hover:bg-emerald-400"
+              >
+                <Play className="h-3.5 w-3.5" />
+                Play Story
+              </button>
+              <button
+                type="button"
+                onClick={onEnterArena}
+                className="flex items-center gap-1.5 rounded-xl bg-purple-500 px-4 py-2 text-xs font-bold text-white hover:bg-purple-400"
+              >
+                <Swords className="h-3.5 w-3.5" />
+                Enter Arena
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

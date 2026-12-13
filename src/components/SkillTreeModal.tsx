@@ -1,0 +1,233 @@
+import React from 'react';
+import { Award, Crosshair, Dumbbell, Flame, Shield, Sparkles, Swords, X } from 'lucide-react';
+import { PlayerStats, SkillBranch, SkillId, TrainingDrillDef, WeaponId } from '../types/game';
+import { SKILL_TREE, TRAINING_DRILLS, WEAPON_LIST } from '../game/canon';
+
+interface SkillTreeModalProps {
+  stats: PlayerStats;
+  onUnlockSkill: (id: SkillId) => void;
+  onSelectWeapon: (id: WeaponId) => void;
+  onRunTraining: (id: TrainingDrillDef['id']) => void;
+  onClose: () => void;
+}
+
+const BRANCHES: { id: SkillBranch; title: string; subtitle: string; icon: React.ReactNode }[] = [
+  {
+    id: 'brawler',
+    title: 'Brawler & Fighting Arts',
+    subtitle: 'Melee finishers, seismic strikes & 5-Sleeves Overdrive',
+    icon: <Swords className="h-4 w-4 text-rose-400" />,
+  },
+  {
+    id: 'arsenal',
+    title: 'Arsenal & Weapon Tech',
+    subtitle: 'Unlock Scatter Shotgun, Thermal Carbine & Cipher Railgun',
+    icon: <Crosshair className="h-4 w-4 text-sky-400" />,
+  },
+  {
+    id: 'tactician',
+    title: 'Mobility & Cover Ops',
+    subtitle: 'Phantom Dash, Aero Double Jump & Deployable Shield Cover',
+    icon: <Shield className="h-4 w-4 text-emerald-400" />,
+  },
+];
+
+export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
+  stats,
+  onUnlockSkill,
+  onSelectWeapon,
+  onRunTraining,
+  onClose,
+}) => {
+  return (
+    <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-zinc-950/85 p-4">
+      <div className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 p-5 shadow-2xl">
+        {/* Modal Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 pb-3">
+          <div className="flex items-center gap-2.5">
+            <span className="rounded-lg bg-purple-500/20 p-2 text-purple-400">
+              <Sparkles className="h-4 w-4" />
+            </span>
+            <div>
+              <h3 className="text-base font-bold text-white">Skill Tree, Weapon Loadout &amp; Training</h3>
+              <p className="text-xs text-zinc-400">
+                Earn Skill Points from Level Ups, Elemental Pylons, Boss victories &amp; Sanctuary Training [T]
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="rounded-lg border border-purple-500/40 bg-purple-950/40 px-3 py-1 text-xs font-bold tabular-nums text-purple-300">
+              {stats.skillPoints} Skill Point{stats.skillPoints === 1 ? '' : 's'}
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-white"
+              aria-label="Close Skill Tree"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-4 space-y-5 overflow-y-auto pr-1">
+          {/* Active Weapon Loadout */}
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <h4 className="flex items-center gap-1.5 text-xs font-bold text-zinc-200">
+                <Flame className="h-3.5 w-3.5 text-amber-400" />
+                Active Weapon Loadout (Cycle in-world with Tab)
+              </h4>
+              <span className="text-[11px] tabular-nums text-zinc-400">
+                Unlocked {stats.unlockedWeapons.length} / {WEAPON_LIST.length}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {WEAPON_LIST.map((weapon) => {
+                const unlocked = stats.unlockedWeapons.includes(weapon.id);
+                const equipped = stats.activeWeapon === weapon.id;
+                return (
+                  <button
+                    key={weapon.id}
+                    type="button"
+                    disabled={!unlocked}
+                    onClick={() => onSelectWeapon(weapon.id)}
+                    className={`rounded-xl border p-3 text-left transition ${
+                      equipped
+                        ? 'border-sky-400 bg-sky-950/45'
+                        : unlocked
+                          ? 'border-zinc-800 bg-zinc-900/75 hover:border-zinc-600'
+                          : 'border-zinc-900 bg-zinc-950/60 opacity-50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-white">{weapon.name}</span>
+                      <span className="text-[10px] font-semibold text-sky-300">
+                        {equipped ? 'Equipped' : unlocked ? 'Select' : 'Locked'}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11px] leading-snug text-zinc-400">{weapon.description}</p>
+                    <div className="mt-2 text-[10px] tabular-nums text-zinc-300">
+                      {weapon.pellets}x Shot · {weapon.energyCost} Eng · {(weapon.damageMult * 100).toFixed(0)}% Atk
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 3-Branch Skill Tree */}
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            {BRANCHES.map((branch) => {
+              const nodes = SKILL_TREE.filter((s) => s.branch === branch.id);
+              return (
+                <div
+                  key={branch.id}
+                  className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3.5"
+                >
+                  <div className="flex items-center gap-2 border-b border-zinc-800 pb-2">
+                    {branch.icon}
+                    <div>
+                      <div className="text-xs font-bold text-white">{branch.title}</div>
+                      <div className="text-[10px] text-zinc-400">{branch.subtitle}</div>
+                    </div>
+                  </div>
+                  <div className="mt-3 space-y-2.5">
+                    {nodes.map((node) => {
+                      const unlocked = stats.unlockedSkills.includes(node.id);
+                      const prereqMet = !node.requires || stats.unlockedSkills.includes(node.requires);
+                      const canUnlock = !unlocked && prereqMet && stats.skillPoints >= node.cost;
+                      return (
+                        <div
+                          key={node.id}
+                          className={`rounded-xl border p-2.5 transition ${
+                            unlocked
+                              ? 'border-emerald-500/40 bg-emerald-950/25'
+                              : 'border-zinc-800 bg-zinc-950/80'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="flex items-center gap-1.5 text-xs font-bold text-white">
+                                <span>{node.name}</span>
+                                {node.keyHint && (
+                                  <span className="text-[10px] font-semibold text-amber-300">
+                                    [{node.keyHint}]
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-1 text-[11px] leading-snug text-zinc-400">
+                                {node.description}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={unlocked || !canUnlock}
+                              onClick={() => onUnlockSkill(node.id)}
+                              className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                                unlocked
+                                  ? 'border border-emerald-500/40 bg-emerald-950/40 text-emerald-300'
+                                  : canUnlock
+                                    ? 'bg-purple-500 text-white hover:bg-purple-400'
+                                    : 'border border-zinc-800 bg-zinc-900 text-zinc-500'
+                              }`}
+                            >
+                              {unlocked ? 'Learned' : `${node.cost} SP`}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Sanctuary Training Drills */}
+          <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3.5">
+            <div className="mb-2.5 flex items-center justify-between">
+              <h4 className="flex items-center gap-1.5 text-xs font-bold text-white">
+                <Dumbbell className="h-4 w-4 text-amber-400" />
+                Sanctuary Training Drills (Permanent Stat Conditioning)
+              </h4>
+              <span className="flex items-center gap-1 text-[11px] text-zinc-400">
+                <Award className="h-3.5 w-3.5 text-emerald-400" />
+                Level {stats.level} ({stats.xp}/{stats.nextLevelXp} XP)
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3">
+              {TRAINING_DRILLS.map((drill) => {
+                const canTrain = stats.energy >= drill.energyCost;
+                return (
+                  <div
+                    key={drill.id}
+                    className="flex flex-col justify-between rounded-xl border border-zinc-800 bg-zinc-950 p-3"
+                  >
+                    <div>
+                      <div className="text-xs font-bold text-white">{drill.name}</div>
+                      <p className="mt-1 text-[11px] text-zinc-400">{drill.subtitle}</p>
+                    </div>
+                    <div className="mt-3 flex items-center justify-between border-t border-zinc-800 pt-2">
+                      <span className="text-[11px] font-semibold text-emerald-400">
+                        {drill.rewardLabel}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={!canTrain}
+                        onClick={() => onRunTraining(drill.id)}
+                        className="rounded-lg bg-amber-500 px-3 py-1 text-xs font-bold text-zinc-950 hover:bg-amber-400 disabled:opacity-40"
+                      >
+                        Train ({drill.energyCost} Eng)
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
