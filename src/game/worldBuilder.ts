@@ -1,5 +1,13 @@
 import * as THREE from 'three';
-import { ElementDomain } from '../types/game';
+import { ElementDomain, NpcRole, VehicleKind, WildlifeKind } from '../types/game';
+import {
+  FriendlyNpcEntity,
+  SupplyCrateEntity,
+  VehicleEntity,
+  WildlifeEntity,
+  createVehicleMesh,
+  createWildlifeMesh,
+} from './aiHandler';
 import { DOMAINS, MODEL_CATALOG } from './canon';
 import { modelManager } from './assetLoader';
 import { PlatformBox } from './controller';
@@ -37,6 +45,7 @@ export interface EnemyEntity {
   hpBarFill: THREE.Mesh;
   position: THREE.Vector3;
   homePosition: THREE.Vector3;
+  yaw: number;
   hp: number;
   maxHp: number;
   speed: number;
@@ -65,6 +74,10 @@ export interface WorldHandles {
   medPods: MedPod[];
   pylons: ElementalPylon[];
   enemies: EnemyEntity[];
+  wildlife: WildlifeEntity[];
+  npcs: FriendlyNpcEntity[];
+  vehicles: VehicleEntity[];
+  crates: SupplyCrateEntity[];
   towerRings: THREE.Mesh[];
   towerCore: THREE.Mesh;
   towerBeam: THREE.Mesh;
@@ -78,13 +91,13 @@ export interface WorldHandles {
 
 export function groundHeightAt(x: number, z: number): number {
   const dist = Math.hypot(x, z);
-  if (dist <= 34) return 0;
-  const blend = THREE.MathUtils.smoothstep(dist, 34, 72);
+  if (dist <= 62) return 0;
+  const blend = THREE.MathUtils.smoothstep(dist, 62, 110);
   const hills =
-    Math.sin(x * 0.08) * Math.cos(z * 0.08) * 3.8 +
-    Math.sin(x * 0.035 + 1.2) * 2.2 +
-    Math.cos(z * 0.045) * 1.9;
-  return Math.max(0, (hills + 1.6) * blend);
+    Math.sin(x * 0.065) * Math.cos(z * 0.065) * 4.2 +
+    Math.sin(x * 0.032 + 1.2) * 2.4 +
+    Math.cos(z * 0.04) * 2.1;
+  return Math.max(0, (hills + 1.8) * blend);
 }
 
 export function createContactShadowTexture(): THREE.CanvasTexture {
@@ -140,7 +153,7 @@ function createGroundTexture(maxAnisotropy: number): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(30, 30);
+  tex.repeat.set(44, 44);
   tex.anisotropy = maxAnisotropy;
   return tex;
 }
@@ -221,6 +234,10 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
   const medPods: MedPod[] = [];
   const pylons: ElementalPylon[] = [];
   const enemies: EnemyEntity[] = [];
+  const wildlife: WildlifeEntity[] = [];
+  const npcs: FriendlyNpcEntity[] = [];
+  const vehicles: VehicleEntity[] = [];
+  const crates: SupplyCrateEntity[] = [];
   const towerRings: THREE.Mesh[] = [];
   const cipherNpcs: THREE.Group[] = [];
 
@@ -230,8 +247,8 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
   const groundTex = createGroundTexture(maxAniso);
   const shadowTex = createContactShadowTexture();
 
-  // 1. Extended Terrain Mesh
-  const terrainGeo = new THREE.PlaneGeometry(300, 300, 96, 96);
+  // 1. Large Open-World Terrain Mesh (420x420 Basin)
+  const terrainGeo = new THREE.PlaneGeometry(420, 420, 112, 112);
   terrainGeo.rotateX(-Math.PI / 2);
   const posAttr = terrainGeo.attributes.position;
   for (let i = 0; i < posAttr.count; i++) {
@@ -249,6 +266,16 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
   const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
   terrainMesh.receiveShadow = true;
   storyGroup.add(terrainMesh);
+
+  // Sector 01 Extended Transit Highways (North Citadel Spine, South Vehicle Highway, East-West Basin Link)
+  const roadMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85, metalness: 0.1 });
+  const nsRoad = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.06, 118), roadMat);
+  nsRoad.position.set(0, 0.02, 5);
+  nsRoad.receiveShadow = true;
+  const ewRoad = new THREE.Mesh(new THREE.BoxGeometry(114, 0.06, 5.6), roadMat);
+  ewRoad.position.set(0, 0.02, 5.5);
+  ewRoad.receiveShadow = true;
+  storyGroup.add(nsRoad, ewRoad);
 
   // Central Plaza Stone Ring & Sanctuary Safe Zone Border
   const plazaRing = new THREE.Mesh(
@@ -271,15 +298,40 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
   sanctuaryBorder.position.set(0, 0.14, 14);
   storyGroup.add(sanctuaryBorder);
 
-  // Biome Hazard Pads (West Blighted Ashlands & East Storm Forge Ridge)
+  // Sanctuary Sparring & Training Pad (East side of Sanctuary)
+  const trainingPad = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.8, 3.0, 0.12, 24),
+    new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.7 }),
+  );
+  trainingPad.position.set(7.4, 0.08, 17.5);
+  const trainingBorder = new THREE.Mesh(
+    new THREE.TorusGeometry(2.9, 0.06, 6, 32),
+    new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.9 }),
+  );
+  trainingBorder.rotation.x = Math.PI / 2;
+  trainingBorder.position.set(7.4, 0.15, 17.5);
+  storyGroup.add(trainingPad, trainingBorder);
+
+  // Biome District Pads & Outer Open-World Outpost Markers
   for (const [bx, bz, col] of [
-    [-16, -2, 0xf59e0b],
-    [-19, 12, 0xd97706],
-    [16, -2, 0x0ea5e9],
-    [19, 12, 0xf97316],
+    [-18, -2, 0xf59e0b],
+    [-28, 12, 0xd97706],
+    [-30, -8, 0xf59e0b],
+    [-48, 8, 0xf59e0b],
+    [-46, -18, 0xd97706],
+    [18, -2, 0x0ea5e9],
+    [28, 12, 0xf97316],
+    [32, -8, 0x38bdf8],
+    [48, 8, 0x0ea5e9],
+    [46, -18, 0xf97316],
+    [-12, -28, 0xa855f7],
+    [12, -28, 0xa855f7],
+    [0, -48, 0xa855f7],
+    [-6, 38, 0x22c55e],
+    [6, 38, 0x38bdf8],
   ] as [number, number, number][]) {
     const pad = new THREE.Mesh(
-      new THREE.RingGeometry(1.6, 2.2, 24),
+      new THREE.RingGeometry(1.7, 2.5, 24),
       new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, side: THREE.DoubleSide }),
     );
     pad.rotation.x = -Math.PI / 2;
@@ -287,7 +339,7 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     storyGroup.add(pad);
   }
 
-  // 2. Rebind Tower Complex (at Z = -20)
+  // 2. North Tower Sector 01 Complex (at Z = -20)
   const towerGroup = new THREE.Group();
   towerGroup.position.set(0, 0, -20);
   storyGroup.add(towerGroup);
@@ -356,12 +408,12 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
   towerLight.position.set(0, 7.5, -20);
   storyGroup.add(towerLight);
 
-  // 3. Four Elemental Domain Pylons (Wind, Water, Earth, Fire)
+  // 3. Four Elemental Domain Pylons (Wind, Water, Earth, Fire across West Ashlands & East Ridge)
   const pylonCoords: { domain: ElementDomain; x: number; z: number }[] = [
-    { domain: 'wind', x: 22, z: 6 },
-    { domain: 'water', x: -22, z: 6 },
-    { domain: 'earth', x: -19, z: 22 },
-    { domain: 'fire', x: 19, z: 22 },
+    { domain: 'wind', x: 25, z: 5 },
+    { domain: 'water', x: -25, z: 5 },
+    { domain: 'earth', x: -23, z: 23 },
+    { domain: 'fire', x: 23, z: 23 },
   ];
 
   for (const pc of pylonCoords) {
@@ -413,7 +465,7 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     });
   }
 
-  // 4. Wall-Run Parkour Corridor
+  // 4. Full-Sector Parkour Walls, Skyline Scaffolds, Glider Launch Towers & Auto-Vault Hurdles
   const wallMat = new THREE.MeshStandardMaterial({
     color: 0x334155,
     roughness: 0.5,
@@ -425,52 +477,99 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     emissiveIntensity: 1.1,
     roughness: 0.25,
   });
+  const gliderTrimMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    emissive: 0x0284c7,
+    emissiveIntensity: 1.25,
+    roughness: 0.2,
+  });
 
+  // North-South & District Wall-Run Lanes
   const wallConfigs = [
-    { x: -5.4, z: -2, len: 14 },
-    { x: 5.4, z: -2, len: 14 },
-    { x: -16, z: -8, len: 12 },
-    { x: 16, z: -8, len: 12 },
+    // Central Parkour Corridor
+    { x: -5.4, z: -2, w: 1.1, h: 4.8, d: 14 },
+    { x: 5.4, z: -2, w: 1.1, h: 4.8, d: 14 },
+    // West Ashlands Ruin Canyon Walls
+    { x: -16.5, z: -7, w: 1.1, h: 4.8, d: 12 },
+    { x: -24.5, z: -7, w: 1.1, h: 5.2, d: 12 },
+    // East Forge Canyon Walls
+    { x: 16.5, z: -7, w: 1.1, h: 4.8, d: 12 },
+    { x: 24.5, z: -7, w: 1.1, h: 5.2, d: 12 },
+    // North Citadel Flanking Bastions
+    { x: -15.5, z: -25, w: 1.2, h: 5.6, d: 14 },
+    { x: 15.5, z: -25, w: 1.2, h: 5.6, d: 14 },
+    // Sanctuary Perimeter Gates (East/West Shield Walls)
+    { x: -11.5, z: 21, w: 1.0, h: 3.2, d: 9 },
+    { x: 11.5, z: 21, w: 1.0, h: 3.2, d: 9 },
+    // Outer West Crater Outpost & East Hydro Docks Wall-Run Lanes
+    { x: -46, z: 5, w: 1.2, h: 5.0, d: 14 },
+    { x: 46, z: 5, w: 1.2, h: 5.0, d: 14 },
   ];
 
   for (const wc of wallConfigs) {
     const wallGroup = new THREE.Group();
     wallGroup.position.set(wc.x, 0, wc.z);
 
-    const wallBody = new THREE.Mesh(new THREE.BoxGeometry(1.1, 4.6, wc.len), wallMat);
-    wallBody.position.y = 2.3;
+    const wallBody = new THREE.Mesh(new THREE.BoxGeometry(wc.w, wc.h, wc.d), wallMat);
+    wallBody.position.y = wc.h / 2;
     wallBody.castShadow = true;
     wallBody.receiveShadow = true;
     wallGroup.add(wallBody);
 
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.22, wc.len - 0.8), wallStripMat);
-    strip.position.y = 2.6;
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(wc.w + 0.08, 0.2, wc.d - 0.6), wallStripMat);
+    strip.position.y = Math.min(wc.h - 0.3, 2.7);
     wallGroup.add(strip);
 
     storyGroup.add(wallGroup);
     colliders.push({
-      minX: wc.x - 0.55,
-      maxX: wc.x + 0.55,
+      minX: wc.x - wc.w / 2,
+      maxX: wc.x + wc.w / 2,
       minY: 0,
-      maxY: 4.6,
-      minZ: wc.z - wc.len / 2,
-      maxZ: wc.z + wc.len / 2,
+      maxY: wc.h,
+      minZ: wc.z - wc.d / 2,
+      maxZ: wc.z + wc.d / 2,
       isWallRun: true,
     });
   }
 
-  const stepPlatforms = [
+  // Climbable Platforms, Vault Hurdles, Skyline Scaffolds & Glider Launch Decks
+  const stepPlatforms: { x: number; y: number; z: number; w: number; d: number; isLaunch?: boolean }[] = [
+    // Central Parkour Steps
     { x: 0, y: 1.1, z: 3.5, w: 3.6, d: 3.2 },
     { x: 0, y: 2.1, z: -2.0, w: 3.6, d: 3.2 },
     { x: 0, y: 3.0, z: -8.0, w: 4.0, d: 3.6 },
-    { x: -12, y: 1.4, z: 8, w: 3.4, d: 3.4 },
-    { x: 12, y: 1.4, z: 8, w: 3.4, d: 3.4 },
-    // High-altitude climb, hang, drop & glider launch towers
-    { x: -9.5, y: 5.8, z: -2.5, w: 3.8, d: 3.8 },
-    { x: 9.5, y: 5.8, z: -2.5, w: 3.8, d: 3.8 },
-    { x: -11.5, y: 8.6, z: -14.5, w: 4.2, d: 4.2 },
-    { x: 11.5, y: 8.6, z: -14.5, w: 4.2, d: 4.2 },
+    // Low Sprint-Vault Hurdles (0.95m tall for automatic parkour vaulting)
+    { x: -8.5, y: 0.95, z: 5.5, w: 2.2, d: 1.1 },
+    { x: 8.5, y: 0.95, z: 5.5, w: 2.2, d: 1.1 },
+    { x: 0, y: 0.95, z: 25.5, w: 3.2, d: 1.1 },
+    // Mid-height District Stepping Blocks
+    { x: -13, y: 1.5, z: 9, w: 3.6, d: 3.6 },
+    { x: 13, y: 1.5, z: 9, w: 3.6, d: 3.6 },
+    // Corridor High Sky-Overlooks (climb/hang/drop)
+    { x: -9.5, y: 5.8, z: -2.5, w: 3.8, d: 3.8, isLaunch: true },
+    { x: 9.5, y: 5.8, z: -2.5, w: 3.8, d: 3.8, isLaunch: true },
+    // Tower 01 Twin Sky-Overlooks
+    { x: -11.5, y: 8.6, z: -14.5, w: 4.4, d: 4.4, isLaunch: true },
+    { x: 11.5, y: 8.6, z: -14.5, w: 4.4, d: 4.4, isLaunch: true },
+    // West Ashlands Climbable Watchtower & Glider Launch Deck
+    { x: -29, y: 3.4, z: 14, w: 3.8, d: 3.8 },
+    { x: -30, y: 7.4, z: 9.5, w: 4.6, d: 4.6, isLaunch: true },
+    // East Forge 3-Tier Skyline Parkour Scaffold & Glider Deck
+    { x: 29, y: 3.2, z: 14, w: 3.8, d: 3.8 },
+    { x: 30, y: 6.0, z: 8, w: 4.0, d: 4.0 },
+    { x: 31, y: 8.8, z: -3, w: 4.8, d: 4.8, isLaunch: true },
+    // North Citadel Rear Observation Deck (behind Tower 01)
+    { x: 0, y: 6.8, z: -34.5, w: 6.4, d: 4.2, isLaunch: true },
+    // Outer West Crater Watchtower & Glider Launch Deck
+    { x: -50, y: 3.6, z: -10, w: 4.0, d: 4.0 },
+    { x: -52, y: 7.8, z: -16, w: 5.0, d: 5.0, isLaunch: true },
+    // Outer East Hydro Docks Sky-Platform
+    { x: 50, y: 3.6, z: -10, w: 4.0, d: 4.0 },
+    { x: 52, y: 7.8, z: -16, w: 5.0, d: 5.0, isLaunch: true },
+    // South Highway Checkpoint Roof
+    { x: 0, y: 4.4, z: 46, w: 6.0, d: 4.0, isLaunch: true },
   ];
+
   const platMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.65, metalness: 0.28 });
   for (const sp of stepPlatforms) {
     const plat = new THREE.Mesh(new THREE.BoxGeometry(sp.w, sp.y, sp.d), platMat);
@@ -478,10 +577,10 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     plat.castShadow = true;
     plat.receiveShadow = true;
     storyGroup.add(plat);
-    if (sp.y >= 5.0) {
+    if (sp.y >= 4.5 || sp.isLaunch) {
       const trim = new THREE.Mesh(
-        new THREE.BoxGeometry(sp.w + 0.14, 0.18, sp.d + 0.14),
-        wallStripMat,
+        new THREE.BoxGeometry(sp.w + 0.16, 0.18, sp.d + 0.16),
+        sp.isLaunch ? gliderTrimMat : wallStripMat,
       );
       trim.position.set(sp.x, sp.y - 0.12, sp.z);
       storyGroup.add(trim);
@@ -493,11 +592,11 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
       maxY: sp.y,
       minZ: sp.z - sp.d / 2,
       maxZ: sp.z + sp.d / 2,
-      isWallRun: sp.y >= 4.5,
+      isWallRun: sp.y >= 3.0,
     });
   }
 
-  // 5. Load Real Curated GLB Props & Environment Models
+  // 5. Load Real Curated GLB Props & Environment Models across all Districts
   const placeGlb = async (
     url: string,
     x: number,
@@ -519,42 +618,67 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
   };
 
   await Promise.all([
-    placeGlb(MODEL_CATALOG.env.tent, -12, 18, 2.2, 0.6),
-    placeGlb(MODEL_CATALOG.env.tent, 13, 19, 2.2, -0.7),
-    placeGlb(MODEL_CATALOG.env.doorway, 0, 26, 2.0, 0),
+    // South Sanctuary Camp & Gateways
+    placeGlb(MODEL_CATALOG.env.tent, -10.5, 20, 2.2, 0.6),
+    placeGlb(MODEL_CATALOG.env.tent, 10.5, 21, 2.2, -0.7),
+    placeGlb(MODEL_CATALOG.env.tent, -7.5, 25, 1.9, 0.2),
+    placeGlb(MODEL_CATALOG.env.doorway, 0, 27.5, 2.2, 0),
+    placeGlb(MODEL_CATALOG.env.crate, -9, 13, 1.6, 0.3),
+    placeGlb(MODEL_CATALOG.env.crate, 9.5, 13, 1.6, -0.2),
+    // North Citadel & Tower Approach
     placeGlb(MODEL_CATALOG.env.corridor, -4, -15, 2.0, 0),
     placeGlb(MODEL_CATALOG.env.corridor, 4, -15, 2.0, 0),
+    placeGlb(MODEL_CATALOG.env.corridor, 0, -29, 2.2, 0),
     placeGlb(MODEL_CATALOG.env.cables, -2.5, -13, 1.8, 0.4),
     placeGlb(MODEL_CATALOG.env.cables, 2.5, -13, 1.8, -0.4),
     placeGlb(MODEL_CATALOG.env.button, 0, -12.6, 2.0, 0, 0.04),
     placeGlb(MODEL_CATALOG.env.column, -8, -17, 2.2, 0),
     placeGlb(MODEL_CATALOG.env.column, 8, -17, 2.2, 0),
-    placeGlb(MODEL_CATALOG.env.crate, -9, 13, 1.6, 0.3),
-    placeGlb(MODEL_CATALOG.env.crate, 9.5, 13, 1.6, -0.2),
-    placeGlb(MODEL_CATALOG.env.bridge, -20, 4, 2.2, Math.PI / 2),
-    placeGlb(MODEL_CATALOG.env.bridge, 20, 4, 2.2, Math.PI / 2),
+    placeGlb(MODEL_CATALOG.env.column, -12, -29, 2.4, 0),
+    placeGlb(MODEL_CATALOG.env.column, 12, -29, 2.4, 0),
+    // West Ashlands & East Forge Bridges + Ruin Outposts
+    placeGlb(MODEL_CATALOG.env.bridge, -20.5, 5.5, 2.4, Math.PI / 2),
+    placeGlb(MODEL_CATALOG.env.bridge, 20.5, 5.5, 2.4, Math.PI / 2),
+    placeGlb(MODEL_CATALOG.env.tent, -33, 21, 2.2, 0.9),
+    placeGlb(MODEL_CATALOG.env.crate, -33, -2, 1.8, 0.5),
+    placeGlb(MODEL_CATALOG.env.cables, 29, 1, 2.1, 0.8),
+    placeGlb(MODEL_CATALOG.env.junction, 34, 10, 2.0, 0),
+    placeGlb(MODEL_CATALOG.env.doorway, -20.5, -16, 2.0, 0.3),
+    placeGlb(MODEL_CATALOG.env.doorway, 20.5, -16, 2.0, -0.3),
+    // Outer Open-World Districts (South Highway, West Crater Camp, East Hydro Docks, North Perimeter)
+    placeGlb(MODEL_CATALOG.env.doorway, 0, 46, 2.4, 0),
+    placeGlb(MODEL_CATALOG.env.tent, -48, 12, 2.4, 0.7),
+    placeGlb(MODEL_CATALOG.env.tent, -51, 20, 2.1, -0.5),
+    placeGlb(MODEL_CATALOG.env.bridge, 42, 5.5, 2.6, Math.PI / 2),
+    placeGlb(MODEL_CATALOG.env.bridge, -42, 5.5, 2.6, Math.PI / 2),
+    placeGlb(MODEL_CATALOG.env.corridor, 49, 14, 2.2, 0.4),
+    placeGlb(MODEL_CATALOG.env.junction, 52, -4, 2.2, 0),
+    placeGlb(MODEL_CATALOG.env.column, -24, -46, 2.5, 0),
+    placeGlb(MODEL_CATALOG.env.column, 24, -46, 2.5, 0),
+    placeGlb(MODEL_CATALOG.env.corridor, 0, -49, 2.4, 0),
   ]);
 
+  // Outer Perimeter Forest & Crater Ridges (Expanded 60..92m Ring)
   const naturePromises: Promise<THREE.Group | null>[] = [];
-  for (let i = 0; i < 34; i++) {
-    const angle = (i / 34) * Math.PI * 2;
-    const radius = 36 + (i % 5) * 8;
+  for (let i = 0; i < 64; i++) {
+    const angle = (i / 64) * Math.PI * 2;
+    const radius = 62 + (i % 6) * 6;
     const tx = Math.cos(angle) * radius;
     const tz = Math.sin(angle) * radius;
     const treeUrl = i % 2 === 0 ? MODEL_CATALOG.env.treeHigh : MODEL_CATALOG.env.tree;
-    naturePromises.push(placeGlb(treeUrl, tx, tz, 2.4 + (i % 3) * 0.5, angle));
+    naturePromises.push(placeGlb(treeUrl, tx, tz, 2.6 + (i % 3) * 0.5, angle));
   }
-  for (let i = 0; i < 20; i++) {
-    const angle = (i / 20) * Math.PI * 2 + 0.15;
-    const radius = 32 + (i % 4) * 6;
+  for (let i = 0; i < 36; i++) {
+    const angle = (i / 36) * Math.PI * 2 + 0.15;
+    const radius = 56 + (i % 4) * 7;
     const rx = Math.cos(angle) * radius;
     const rz = Math.sin(angle) * radius;
     const rockUrl = i % 2 === 0 ? MODEL_CATALOG.env.rocksHigh : MODEL_CATALOG.env.rocksLow;
-    naturePromises.push(placeGlb(rockUrl, rx, rz, 2.0 + (i % 3) * 0.4, angle * 1.3));
+    naturePromises.push(placeGlb(rockUrl, rx, rz, 2.2 + (i % 3) * 0.4, angle * 1.3));
   }
   await Promise.all(naturePromises);
 
-  // 6. Cipher Hologram Terminal NPC
+  // 6. Cipher Hologram Terminal & Settlement Scout NPC
   const cipherTerminal = new THREE.Group();
   cipherTerminal.position.set(-4.8, 0, 12.5);
   const pedestal = new THREE.Mesh(
@@ -601,19 +725,176 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
   cipherNpcs.push(cipherTerminal);
 
   const scoutPosition = new THREE.Vector3(5.5, 0, 14.5);
-  const scoutModel = await placeGlb(MODEL_CATALOG.bodies[3].path, scoutPosition.x, scoutPosition.z, 1.25, -0.8, 0, storyGroup, 0x334155);
-  if (scoutModel) {
-    const scoutShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.3, 1.3),
+
+  // Friendly Story-Reactive NPCs (Scout, Bio-Medic Dr. Sera, Armorer Kael, & 2 Perimeter Sentries)
+  const npcConfigs: { id: string; name: string; role: NpcRole; model: string; x: number; z: number; tint: number; speed: number }[] = [
+    { id: 'npc-scout', name: 'Settlement Scout', role: 'scout', model: MODEL_CATALOG.bodies[3].path, x: 5.5, z: 14.5, tint: 0x334155, speed: 1.9 },
+    { id: 'npc-medic', name: 'Dr. Sera (Bio-Medic)', role: 'medic', model: MODEL_CATALOG.bodies[7].path, x: -7.5, z: 17.5, tint: 0x10b981, speed: 1.6 },
+    { id: 'npc-armorer', name: 'Armorer Kael', role: 'quartermaster', model: MODEL_CATALOG.bodies[6].path, x: 7.5, z: 10.5, tint: 0xf59e0b, speed: 1.5 },
+    { id: 'npc-sentry-w', name: 'Sanctuary West Sentry', role: 'sentry', model: MODEL_CATALOG.bodies[4].path, x: -10.5, z: 8.5, tint: 0x22c55e, speed: 2.2 },
+    { id: 'npc-sentry-e', name: 'Sanctuary East Sentry', role: 'sentry', model: MODEL_CATALOG.bodies[4].path, x: 10.5, z: 8.5, tint: 0x22c55e, speed: 2.2 },
+  ];
+
+  for (const nc of npcConfigs) {
+    const npcModel = await modelManager.load(nc.model, { scale: 1.25, tintHex: nc.tint });
+    const wrapper = new THREE.Group();
+    if (npcModel) {
+      const box = new THREE.Box3().setFromObject(npcModel);
+      npcModel.position.y -= box.min.y;
+      wrapper.add(npcModel);
+    }
+    const npcShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.25, 1.25),
       new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false }),
     );
-    scoutShadow.rotation.x = -Math.PI / 2;
-    scoutShadow.position.set(scoutPosition.x, 0.02, scoutPosition.z);
-    storyGroup.add(scoutShadow);
+    npcShadow.rotation.x = -Math.PI / 2;
+    npcShadow.position.y = 0.03;
+    wrapper.add(npcShadow);
+    const gy = groundHeightAt(nc.x, nc.z);
+    wrapper.position.set(nc.x, gy, nc.z);
+    storyGroup.add(wrapper);
+
+    npcs.push({
+      id: nc.id,
+      name: nc.name,
+      role: nc.role,
+      mesh: wrapper,
+      position: new THREE.Vector3(nc.x, gy, nc.z),
+      homePosition: new THREE.Vector3(nc.x, gy, nc.z),
+      patrolTarget: new THREE.Vector3(nc.x, gy, nc.z),
+      yaw: 0,
+      speed: nc.speed,
+      state: 'patrol',
+      stateTimer: 2 + Math.random() * 2,
+      fireCooldown: 0,
+      talkCount: 0,
+    });
   }
 
-  // Rebind Med-Pods
-  for (const [idx, mx, mz] of [[0, -10.5, 16.0], [1, 10.5, -10.5]] as [number, number, number][]) {
+  // Autonomous & Drivable Open-World Vehicles (Hover-Rover, Ash Buggy, Patrol Drone)
+  const vehicleConfigs: { id: string; kind: VehicleKind; name: string; x: number; z: number; maxSpeed: number; autonomous: boolean }[] = [
+    { id: 'veh-rover', kind: 'hover-rover', name: 'Rebind Hover-Rover', x: -6.5, z: 24.5, maxSpeed: 16.5, autonomous: false },
+    { id: 'veh-buggy', kind: 'ash-buggy', name: 'Ashlands Outrider Buggy', x: -24.5, z: 12.5, maxSpeed: 18.0, autonomous: false },
+    { id: 'veh-drone', kind: 'patrol-drone', name: 'Sanctuary Recon Drone', x: 0, z: 22.0, maxSpeed: 6.8, autonomous: true },
+  ];
+
+  for (const vc of vehicleConfigs) {
+    const built = createVehicleMesh(vc.kind);
+    const gy = groundHeightAt(vc.x, vc.z);
+    built.mesh.position.set(vc.x, gy, vc.z);
+    storyGroup.add(built.mesh);
+    vehicles.push({
+      id: vc.id,
+      kind: vc.kind,
+      name: vc.name,
+      mesh: built.mesh,
+      wheels: built.wheels,
+      position: new THREE.Vector3(vc.x, gy, vc.z),
+      homePosition: new THREE.Vector3(vc.x, gy, vc.z),
+      yaw: 0,
+      speed: 0,
+      maxSpeed: vc.maxSpeed,
+      occupied: false,
+      autonomous: vc.autonomous,
+      waypointIndex: 0,
+    });
+  }
+
+  // Autonomous Roaming Wildlife (Deer Herds, Timber Wolves, Sky Falcons)
+  const wildlifeConfigs: { kind: WildlifeKind; name: string; x: number; z: number; speed: number; alt: number }[] = [
+    { kind: 'deer', name: 'Basin Stag', x: -18, z: 34, speed: 3.1, alt: 0 },
+    { kind: 'deer', name: 'Settlement Doe', x: -14, z: 38, speed: 2.9, alt: 0 },
+    { kind: 'deer', name: 'Hydro Meadow Stag', x: 38, z: 22, speed: 3.2, alt: 0 },
+    { kind: 'deer', name: 'Hydro Meadow Doe', x: 42, z: 26, speed: 2.9, alt: 0 },
+    { kind: 'wolf', name: 'Ashlands Timber Wolf', x: -38, z: -12, speed: 3.8, alt: 0 },
+    { kind: 'wolf', name: 'Crater Stalker Wolf', x: -45, z: 16, speed: 3.9, alt: 0 },
+    { kind: 'wolf', name: 'Ridge Runner Wolf', x: 42, z: -16, speed: 3.7, alt: 0 },
+    { kind: 'falcon', name: 'Sanctuary Sky Falcon', x: 0, z: 12, speed: 4.5, alt: 10.5 },
+    { kind: 'falcon', name: 'Ashlands Horizon Falcon', x: -34, z: -6, speed: 4.5, alt: 12.0 },
+    { kind: 'falcon', name: 'Citadel Spire Falcon', x: 24, z: -22, speed: 4.5, alt: 13.0 },
+  ];
+
+  for (let i = 0; i < wildlifeConfigs.length; i++) {
+    const wc = wildlifeConfigs[i];
+    const built = createWildlifeMesh(wc.kind);
+    const gy = groundHeightAt(wc.x, wc.z) + wc.alt;
+    built.mesh.position.set(wc.x, gy, wc.z);
+    storyGroup.add(built.mesh);
+    wildlife.push({
+      id: `wild-${i}`,
+      kind: wc.kind,
+      name: wc.name,
+      mesh: built.mesh,
+      legs: built.legs,
+      wings: built.wings,
+      position: new THREE.Vector3(wc.x, gy, wc.z),
+      homePosition: new THREE.Vector3(wc.x, gy, wc.z),
+      velocity: new THREE.Vector3(),
+      yaw: Math.random() * Math.PI * 2,
+      speed: wc.speed,
+      state: wc.kind === 'falcon' ? 'circle' : 'roam',
+      stateTimer: 2 + Math.random() * 3,
+      altitudeOffset: wc.alt,
+    });
+  }
+
+  // Interactive Supply Crates (Trauma Kits, Stamina Boosts, Battery Cells, Module Shards)
+  const crateConfigs: { label: string; x: number; z: number; lootKind: SupplyCrateEntity['lootKind'] }[] = [
+    { label: 'South Gate Field Crate', x: 7.5, z: 27.5, lootKind: 'stamina' },
+    { label: 'West Ashlands Trauma Cache', x: -35, z: 18, lootKind: 'trauma' },
+    { label: 'West Crater Module Locker', x: -50, z: -4, lootKind: 'module-shards' },
+    { label: 'East Forge Battery Crate', x: 36, z: 12, lootKind: 'battery' },
+    { label: 'East Hydro Supply Drop', x: 50, z: -8, lootKind: 'trauma' },
+    { label: 'North Citadel Reserve Crate', x: -8, z: -38, lootKind: 'module-shards' },
+  ];
+
+  for (let i = 0; i < crateConfigs.length; i++) {
+    const cc = crateConfigs[i];
+    const gy = groundHeightAt(cc.x, cc.z);
+    const crateGroup = new THREE.Group();
+    crateGroup.position.set(cc.x, gy, cc.z);
+    const crateModel = await modelManager.load(MODEL_CATALOG.env.crate, { scale: 1.75, tintHex: 0x38bdf8 });
+    if (crateModel) {
+      const box = new THREE.Box3().setFromObject(crateModel);
+      crateModel.position.y -= box.min.y;
+      crateGroup.add(crateModel);
+    } else {
+      const fallbackBox = new THREE.Mesh(
+        new THREE.BoxGeometry(1.1, 0.9, 1.1),
+        new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.45 }),
+      );
+      fallbackBox.position.y = 0.45;
+      crateGroup.add(fallbackBox);
+    }
+    const ringMesh = new THREE.Mesh(
+      new THREE.TorusGeometry(0.95, 0.05, 6, 24),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 1.3 }),
+    );
+    ringMesh.rotation.x = Math.PI / 2;
+    ringMesh.position.y = 0.14;
+    crateGroup.add(ringMesh);
+    storyGroup.add(crateGroup);
+
+    crates.push({
+      id: `crate-${i}`,
+      label: cc.label,
+      mesh: crateGroup,
+      ringMesh,
+      position: new THREE.Vector3(cc.x, gy, cc.z),
+      opened: false,
+      lootKind: cc.lootKind,
+    });
+  }
+
+  // Rebind Med-Pods (Sanctuary + Citadel + Ashlands + Forge + Outer East/West)
+  for (const [idx, mx, mz] of [
+    [0, -10.5, 16.0],
+    [1, 10.5, -10.5],
+    [2, -29.0, 18.0],
+    [3, 29.0, 18.0],
+    [4, -48.0, 10.0],
+    [5, 48.0, 10.0],
+  ] as [number, number, number][]) {
     const podGroup = new THREE.Group();
     const gy = groundHeightAt(mx, mz);
     podGroup.position.set(mx, gy, mz);
@@ -645,18 +926,34 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     });
   }
 
-  // 7. Collectible Rebind Energy Coins
+  // 7. Collectible Rebind Shards (26 across all parkour decks, bridges & outer districts)
   const coinSpots = [
     new THREE.Vector3(0, 1.8, 3.5),
     new THREE.Vector3(0, 2.8, -2.0),
     new THREE.Vector3(0, 3.7, -8.0),
     new THREE.Vector3(-4.5, 2.8, -2.0),
     new THREE.Vector3(4.5, 2.8, -2.0),
-    new THREE.Vector3(-12, 2.2, 8),
-    new THREE.Vector3(12, 2.2, 8),
-    new THREE.Vector3(-18, 0.9, -4),
-    new THREE.Vector3(18, 0.9, -4),
+    new THREE.Vector3(-9.5, 6.6, -2.5),
+    new THREE.Vector3(9.5, 6.6, -2.5),
+    new THREE.Vector3(-11.5, 9.4, -14.5),
+    new THREE.Vector3(11.5, 9.4, -14.5),
+    new THREE.Vector3(-13, 2.3, 9),
+    new THREE.Vector3(13, 2.3, 9),
+    new THREE.Vector3(-20.5, 1.2, 5.5),
+    new THREE.Vector3(20.5, 1.2, 5.5),
+    new THREE.Vector3(-30, 8.2, 9.5),
+    new THREE.Vector3(31, 9.6, -3),
+    new THREE.Vector3(0, 7.6, -34.5),
     new THREE.Vector3(0, 2.0, -14),
+    new THREE.Vector3(0, 1.0, 31.5),
+    new THREE.Vector3(-42, 1.2, 5.5),
+    new THREE.Vector3(42, 1.2, 5.5),
+    new THREE.Vector3(-52, 8.6, -16),
+    new THREE.Vector3(52, 8.6, -16),
+    new THREE.Vector3(0, 5.2, 46),
+    new THREE.Vector3(0, 1.0, 52),
+    new THREE.Vector3(0, 1.0, -50),
+    new THREE.Vector3(-24, 1.0, -44),
   ];
 
   for (let i = 0; i < coinSpots.length; i++) {
@@ -685,13 +982,19 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     });
   }
 
-  // 8. Corrupted Enemies + Tower Warden Boss
+  // 8. Corrupted Enemies across all Biomes + Corrupted Tower Warden Boss
   const enemyConfigs = [
     { name: 'Rift Slime', url: MODEL_CATALOG.enemies.slime, x: -13, z: -2, hp: 60, speed: 2.8, atk: 8, xp: 35, tint: 0xa855f7, scale: 1.35, isBoss: false },
     { name: 'Ash Stalker Rat', url: MODEL_CATALOG.enemies.rat, x: 13, z: -2, hp: 65, speed: 3.6, atk: 9, xp: 40, tint: 0xf97316, scale: 1.35, isBoss: false },
-    { name: 'Hollow Skeleton', url: MODEL_CATALOG.enemies.skeleton, x: -15, z: -14, hp: 85, speed: 3.2, atk: 11, xp: 55, tint: 0xe2e8f0, scale: 1.35, isBoss: false },
-    { name: 'Tower Brute Orc', url: MODEL_CATALOG.enemies.orc, x: 14, z: -15, hp: 120, speed: 2.6, atk: 14, xp: 80, tint: 0x15803d, scale: 1.45, isBoss: false },
-    { name: 'Rebind Anomaly', url: MODEL_CATALOG.enemies.alien, x: 0, z: -31, hp: 140, speed: 3.1, atk: 13, xp: 100, tint: 0x38bdf8, scale: 1.4, isBoss: false },
+    { name: 'Ashlands Blight Hound', url: MODEL_CATALOG.enemies.rat, x: -29, z: 2, hp: 85, speed: 3.9, atk: 11, xp: 55, tint: 0xf59e0b, scale: 1.5, isBoss: false },
+    { name: 'Forge Automaton Drone', url: MODEL_CATALOG.enemies.alien, x: 29, z: 2, hp: 95, speed: 3.2, atk: 12, xp: 65, tint: 0x38bdf8, scale: 1.35, isBoss: false },
+    { name: 'Hollow Skeleton', url: MODEL_CATALOG.enemies.skeleton, x: -18, z: -15, hp: 90, speed: 3.2, atk: 11, xp: 55, tint: 0xe2e8f0, scale: 1.35, isBoss: false },
+    { name: 'Tower Brute Orc', url: MODEL_CATALOG.enemies.orc, x: 18, z: -15, hp: 125, speed: 2.6, atk: 14, xp: 80, tint: 0x15803d, scale: 1.45, isBoss: false },
+    { name: 'South Outskirts Lurker', url: MODEL_CATALOG.enemies.slime, x: -16, z: 29, hp: 75, speed: 2.9, atk: 10, xp: 45, tint: 0x22c55e, scale: 1.4, isBoss: false },
+    { name: 'Outer Crater Raider', url: MODEL_CATALOG.enemies.orc, x: -48, z: -12, hp: 135, speed: 3.0, atk: 15, xp: 85, tint: 0xf59e0b, scale: 1.5, isBoss: false },
+    { name: 'Hydro Dock Drone', url: MODEL_CATALOG.enemies.alien, x: 48, z: -12, hp: 115, speed: 3.4, atk: 13, xp: 75, tint: 0x0ea5e9, scale: 1.4, isBoss: false },
+    { name: 'South Highway Skirmisher', url: MODEL_CATALOG.enemies.skeleton, x: 14, z: 42, hp: 95, speed: 3.3, atk: 12, xp: 60, tint: 0xe2e8f0, scale: 1.35, isBoss: false },
+    { name: 'Rebind Anomaly', url: MODEL_CATALOG.enemies.alien, x: 0, z: -31, hp: 145, speed: 3.1, atk: 13, xp: 100, tint: 0x38bdf8, scale: 1.4, isBoss: false },
     { name: 'Corrupted Tower Warden', url: MODEL_CATALOG.enemies.orc, x: 0, z: -26, hp: 360, speed: 2.9, atk: 19, xp: 240, tint: 0x7e22ce, scale: 2.15, isBoss: true },
   ];
 
@@ -753,6 +1056,7 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
       hpBarFill,
       position: new THREE.Vector3(ec.x, gy, ec.z),
       homePosition: new THREE.Vector3(ec.x, gy, ec.z),
+      yaw: 0,
       hp: ec.hp,
       maxHp: ec.hp,
       speed: ec.speed,
@@ -819,6 +1123,10 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     medPods,
     pylons,
     enemies,
+    wildlife,
+    npcs,
+    vehicles,
+    crates,
     towerRings,
     towerCore,
     towerBeam,

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Activity,
   BatteryCharging,
+  Car,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -16,6 +17,7 @@ import {
   Home,
   MapPin,
   Music,
+  PlusSquare,
   RotateCcw,
   Save,
   Settings,
@@ -38,6 +40,7 @@ import {
   ElementDomain,
   MinimapSnapshot,
   MissionObjective,
+  ModuleId,
   MusicTrackId,
   NearbyPrompt,
   PlayerStats,
@@ -77,8 +80,9 @@ interface StoryHUDProps {
   onToggleMap: () => void;
   onToggleSkills: () => void;
   onBuyItem: (itemId: string) => void;
-  onUseConsumable: (kind: 'med' | 'cell' | 'antidote') => void;
+  onUseConsumable: (kind: 'med' | 'cell' | 'antidote' | 'trauma' | 'stamina' | 'battery') => void;
   onUnlockSkill: (id: SkillId) => void;
+  onToggleModule: (id: ModuleId) => void;
   onSelectWeapon: (id?: WeaponId) => void;
   onRunTraining: (id: TrainingDrillDef['id']) => void;
   onToggleCipher: () => void;
@@ -138,6 +142,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
   onBuyItem,
   onUseConsumable,
   onUnlockSkill,
+  onToggleModule,
   onSelectWeapon,
   onRunTraining,
   onToggleCipher,
@@ -292,6 +297,29 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
               </div>
             </div>
 
+            {/* Stamina & Surge */}
+            <div className="mt-1.5">
+              <div className="flex justify-between text-[10px] tabular-nums text-zinc-400">
+                <span className="flex items-center gap-1">
+                  <span>STAMINA</span>
+                  {stats.staminaBoostTimer > 0 && (
+                    <span className="rounded bg-amber-500/20 px-1 text-[9px] font-bold text-amber-300">
+                      SURGE {Math.ceil(stats.staminaBoostTimer)}s
+                    </span>
+                  )}
+                </span>
+                <span>
+                  {Math.round(stats.stamina)} / {stats.maxStamina}
+                </span>
+              </div>
+              <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+                <div
+                  className="h-full bg-amber-400 transition-all duration-150"
+                  style={{ width: `${Math.max(0, (stats.stamina / stats.maxStamina) * 100)}%` }}
+                />
+              </div>
+            </div>
+
             {/* Bio-Status & Contamination */}
             <div className="mt-1.5">
               <div className="flex items-center justify-between text-[10px]">
@@ -337,6 +365,15 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                 {activeWeapon.name} [Tab]
               </button>
             </div>
+
+            {stats.inVehicle && stats.vehicleName && (
+              <div className="mt-1.5 flex items-center justify-center gap-1.5 rounded border border-cyan-500/50 bg-cyan-950/55 px-2 py-1 text-[10px] font-bold tracking-wide text-cyan-200">
+                <Car className="h-3 w-3" />
+                <span>
+                  Driving: {stats.vehicleName} · [E] Exit · Space Boost
+                </span>
+              </div>
+            )}
 
             {parkourStateLabel && (
               <div className="mt-1.5 rounded border border-emerald-500/40 bg-emerald-950/50 px-2 py-1 text-center text-[10px] font-bold tracking-wide text-emerald-300">
@@ -419,6 +456,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
           <SkillTreeModal
             stats={stats}
             onUnlockSkill={onUnlockSkill}
+            onToggleModule={onToggleModule}
             onSelectWeapon={(id) => onSelectWeapon(id)}
             onRunTraining={onRunTraining}
             onClose={onToggleSkills}
@@ -828,6 +866,39 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                   </button>
                   <button
                     type="button"
+                    onClick={() => onUseConsumable('trauma')}
+                    disabled={
+                      stats.traumaKits <= 0 ||
+                      (stats.hp >= stats.maxHp && stats.disease === 'none' && stats.stamina >= stats.maxStamina)
+                    }
+                    title="Full Trauma Med-Kit [6] (100% HP + Stamina + Cure)"
+                    className="flex items-center gap-1 rounded-lg border border-emerald-400/50 bg-emerald-950/50 px-2 py-1 text-xs font-semibold text-emerald-200 hover:border-emerald-300 disabled:opacity-40"
+                  >
+                    <PlusSquare className="h-3 w-3" />
+                    <span>[6] {stats.traumaKits}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onUseConsumable('stamina')}
+                    disabled={stats.staminaBoosts <= 0}
+                    title="Adrenaline Stamina Surge [O] (18s Unlimited Stamina)"
+                    className="flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-950/40 px-2 py-1 text-xs font-semibold text-amber-300 hover:border-amber-400 disabled:opacity-40"
+                  >
+                    <Zap className="h-3 w-3" />
+                    <span>[O] {stats.staminaBoosts}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onUseConsumable('battery')}
+                    disabled={stats.batteryCharge < 15 || stats.energy >= stats.maxEnergy}
+                    title="Drain Rechargeable Battery Pack [I] into Sleeve Energy"
+                    className="flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-950/40 px-2 py-1 text-xs font-semibold text-cyan-300 hover:border-cyan-400 disabled:opacity-40"
+                  >
+                    <BatteryCharging className="h-3 w-3" />
+                    <span>[I] {Math.round(stats.batteryCharge)}%</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={onToggleSkills}
                     className="flex items-center gap-1 rounded-lg border border-purple-500/50 bg-purple-950/50 px-2 py-1 text-xs font-semibold text-purple-200 hover:border-purple-400"
                   >
@@ -912,7 +983,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                 </div>
 
                 <div className="w-full text-center text-[10px] text-zinc-400">
-                  WASD Move · Shift Sprint · Space Jump/Climb/Mantle · Space×2 or [P] Glide · Ctrl Slide/Drop · Tab Weapon · T Skills · M Map · B Shop · V Cam
+                  WASD Move · Shift Sprint · Space Jump/Climb/Mantle · [P] Glide · Ctrl Slide/Drop · [E] Drive/Loot/Talk · [6] Trauma · [O] Surge · [I] Battery · Tab Weapon · T Skills · M Map · B Shop
                 </div>
               </div>
             )}

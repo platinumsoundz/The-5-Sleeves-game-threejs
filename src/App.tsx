@@ -12,6 +12,7 @@ import {
   GameMode,
   MinimapSnapshot,
   MissionObjective,
+  ModuleId,
   MusicTrackId,
   NearbyPrompt,
   PlayerStats,
@@ -38,11 +39,17 @@ const INITIAL_STATS: PlayerStats = {
   maxHp: 100,
   energy: 100,
   maxEnergy: 100,
+  stamina: 100,
+  maxStamina: 100,
+  staminaBoostTimer: 0,
+  batteryCharge: 100,
   xp: 0,
   level: 1,
   nextLevelXp: 100,
   skillPoints: 1,
   unlockedSkills: [],
+  unlockedModules: [],
+  equippedModules: [],
   activeWeapon: 'pulse-blaster',
   unlockedWeapons: ['pulse-blaster'],
   wantedLevel: 0,
@@ -51,6 +58,8 @@ const INITIAL_STATS: PlayerStats = {
   defense: 4,
   speedBonus: 0,
   medPacks: 1,
+  traumaKits: 1,
+  staminaBoosts: 1,
   energyCells: 1,
   antidotes: 1,
   disease: 'none',
@@ -77,6 +86,8 @@ const INITIAL_STATS: PlayerStats = {
   isGliding: false,
   isSliding: false,
   isGrounded: true,
+  inVehicle: false,
+  vehicleName: null,
   cameraMode: 'third-person',
 };
 
@@ -118,6 +129,10 @@ const INITIAL_MINIMAP: MinimapSnapshot = {
   pylons: [],
   medPods: [],
   covers: [],
+  vehicles: [],
+  npcs: [],
+  wildlife: [],
+  crates: [],
 };
 
 const INITIAL_CIPHER_LOGS: CipherLogEntry[] = [
@@ -420,6 +435,7 @@ export function App() {
           onBuyItem={(itemId) => engineRef.current?.buyShopItem(itemId)}
           onUseConsumable={(kind) => engineRef.current?.useConsumable(kind)}
           onUnlockSkill={(id: SkillId) => engineRef.current?.unlockSkill(id)}
+          onToggleModule={(id: ModuleId) => engineRef.current?.unlockOrToggleModule(id)}
           onSelectWeapon={(id?: WeaponId) => engineRef.current?.selectWeapon(id)}
           onRunTraining={(id: TrainingDrillDef['id']) => engineRef.current?.runTrainingDrill(id)}
           onToggleCipher={() => setCipherOpen((v) => !v)}

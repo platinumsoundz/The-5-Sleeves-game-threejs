@@ -12,6 +12,7 @@ import {
   GameMode,
   MinimapSnapshot,
   MissionObjective,
+  ModuleId,
   NearbyPrompt,
   PlayerStats,
   SkillId,
@@ -29,6 +30,7 @@ import {
   FIGHTER_ROSTER,
   FIGHTING_STAGES,
   MODEL_CATALOG,
+  MODULES_CATALOG,
   SHOP_ITEMS,
   SKILL_TREE,
   TRAINING_DRILLS,
@@ -44,8 +46,10 @@ import {
   buildCharacterFromConfig,
   createCipherOrbMesh,
   setRigDomainColor,
+  swapRigWeapon,
 } from './characterBuilder';
 import { ThirdPersonPlayerController } from './controller';
+import { VehicleEntity, WorldAIHandler } from './aiHandler';
 import { WorldHandles, buildWorlds, createContactShadowTexture, groundHeightAt } from './worldBuilder';
 
 const STORY_SAVE_STORAGE_KEY = 'five_sleeves_story_save_v2';
@@ -57,6 +61,7 @@ interface Projectile {
   damage: number;
   domain: ElementDomain;
   fromPlayer: boolean;
+  fromSentry?: boolean;
   owner?: 'p1' | 'p2';
 }
 
@@ -158,6 +163,10 @@ export class FiveSleevesEngine {
   private dashIframes = 0;
   private drillCooldown = 0;
   private heatScore = 0;
+  private recentShotTimer = 0;
+  private vehicleRamCooldown = 0;
+  private aiHandler = new WorldAIHandler();
+  private activeVehicle: VehicleEntity | null = null;
   private playerAttackTimer = 0;
   private playerCastTimer = 0;
   private playerHitFlash = 0;
@@ -180,11 +189,17 @@ export class FiveSleevesEngine {
     maxHp: 100,
     energy: 100,
     maxEnergy: 100,
+    stamina: 100,
+    maxStamina: 100,
+    staminaBoostTimer: 0,
+    batteryCharge: 100,
     xp: 0,
     level: 1,
     nextLevelXp: 100,
     skillPoints: 1,
     unlockedSkills: [],
+    unlockedModules: [],
+    equippedModules: [],
     activeWeapon: 'pulse-blaster',
     unlockedWeapons: ['pulse-blaster'],
     wantedLevel: 0,
@@ -193,6 +208,8 @@ export class FiveSleevesEngine {
     defense: 4,
     speedBonus: 0,
     medPacks: 1,
+    traumaKits: 1,
+    staminaBoosts: 1,
     energyCells: 1,
     antidotes: 1,
     disease: 'none',
@@ -219,6 +236,8 @@ export class FiveSleevesEngine {
     isGliding: false,
     isSliding: false,
     isGrounded: true,
+    inVehicle: false,
+    vehicleName: null,
     cameraMode: 'third-person',
   };
 
@@ -257,7 +276,6 @@ export class FiveSleevesEngine {
   private wallRunNotified = false;
   private lastPromptKey = '';
   private lastBossActive = false;
-  private scoutTalkCount = 0;
 
   constructor(container: HTMLElement, callbacks: EngineCallbacks) {
     this.container = container;
@@ -482,6 +500,7 @@ export class FiveSleevesEngine {
     this.playerRig.root.rotation.y = this.controller.yaw;
     this.scene.add(this.playerRig.root);
     setRigDomainColor(this.playerRig, this.stats.activeDomain);
+    void swapRigWeapon(this.playerRig, WEAPONS_CATALOG[this.stats.activeWeapon].weaponModelPath);
   }
 
   public async rebuildCustomPreview(config: CharacterConfig): Promise<void> {
@@ -521,6 +540,8 @@ export class FiveSleevesEngine {
     if (item.id === 'med-pack') this.stats.medPacks += 1;
     else if (item.id === 'energy-cell') this.stats.energyCells += 1;
     else if (item.id === 'antidote-vial') this.stats.antidotes += 1;
+    else if (item.id === 'trauma-kit') this.stats.traumaKits += 1;
+    else if (item.id === 'stamina-boost') this.stats.staminaBoosts += 1;
     else {
       this.stats.ownedUpgrades.push(item.id);
       if (item.id === 'gale-bracer') this.stats.attack += 8;
@@ -538,6 +559,9 @@ export class FiveSleevesEngine {
         this.stats.maxEnergy += 30;
         this.stats.energy = this.stats.maxEnergy;
       }
+      if (item.id === 'battery-overhaul') {
+        this.stats.batteryCharge = 100;
+      }
     }
 
     soundFX.playCoin();
@@ -546,7 +570,7 @@ export class FiveSleevesEngine {
     return true;
   }
 
-  public useConsumable(kind: 'med' | 'cell' | 'antidote'): void {
+  public useConsumable(kind: 'med' | 'cell' | 'antidote' | 'trauma' | 'stamina' | 'battery'): void {
     if (kind === 'med') {
       if (this.stats.medPacks <= 0 || (this.stats.hp >= this.stats.maxHp && this.stats.contamination <= 0)) return;
       this.stats.medPacks -= 1;
@@ -554,6 +578,47 @@ export class FiveSleevesEngine {
       this.stats.contamination = Math.max(0, this.stats.contamination - 35);
       soundFX.playHeal();
       this.emitDamageNumber(this.controller.position.clone().setY(this.controller.position.y + 1.8), '+55 HP', '#4ade80');
+      this.callbacks.onStatsChange({ ...this.stats });
+    } else if (kind === 'trauma') {
+      if (this.stats.traumaKits <= 0) return;
+      if (this.stats.hp >= this.stats.maxHp && this.stats.disease === 'none' && this.stats.stamina >= this.stats.maxStamina) return;
+      this.stats.traumaKits -= 1;
+      this.stats.hp = this.stats.maxHp;
+      this.stats.stamina = this.stats.maxStamina;
+      this.stats.disease = 'none';
+      this.stats.contamination = 0;
+      this.syncControllerSpeed();
+      soundFX.playHeal();
+      this.spawnSparks(this.controller.position.clone().setY(this.controller.position.y + 1.1), 0x4ade80, 18);
+      this.emitDamageNumber(this.controller.position.clone().setY(this.controller.position.y + 1.9), 'FULL TRAUMA HEAL!', '#4ade80');
+      this.callbacks.onCipherComms('REBIND', 'Full Trauma Med-Kit deployed: 100% HP, Stamina restored & toxins cleared.');
+      this.callbacks.onStatsChange({ ...this.stats });
+    } else if (kind === 'stamina') {
+      if (this.stats.staminaBoosts <= 0) return;
+      this.stats.staminaBoosts -= 1;
+      this.stats.stamina = this.stats.maxStamina;
+      this.stats.staminaBoostTimer = 18;
+      this.syncControllerSpeed();
+      soundFX.playLevelUp();
+      this.spawnSparks(this.controller.position.clone().setY(this.controller.position.y + 1.0), 0xfacc15, 14);
+      this.emitDamageNumber(this.controller.position.clone().setY(this.controller.position.y + 1.9), 'ADRENALINE SURGE!', '#facc15');
+      this.callbacks.onCipherComms('REBIND', 'Adrenaline Stamina Surge active (18s unlimited stamina & +25% agility).');
+      this.callbacks.onStatsChange({ ...this.stats });
+    } else if (kind === 'battery') {
+      if (this.stats.batteryCharge < 15) {
+        this.callbacks.onCipherComms('REBIND', 'Battery Pack recharging — wait for charge or step near Sanctuary/Pylons.');
+        return;
+      }
+      if (this.stats.energy >= this.stats.maxEnergy) {
+        this.callbacks.onCipherComms('REBIND', 'Sleeve Energy capacitor is already full.');
+        return;
+      }
+      const transfer = Math.min(this.stats.batteryCharge, this.stats.maxEnergy - this.stats.energy);
+      this.stats.batteryCharge = Math.max(0, this.stats.batteryCharge - transfer);
+      this.stats.energy = Math.min(this.stats.maxEnergy, this.stats.energy + transfer);
+      soundFX.playCipherBlip();
+      this.spawnSparks(this.controller.position.clone().setY(this.controller.position.y + 1.1), 0x38bdf8, 12);
+      this.emitDamageNumber(this.controller.position.clone().setY(this.controller.position.y + 1.8), `+${Math.round(transfer)} BATTERY`, '#38bdf8');
       this.callbacks.onStatsChange({ ...this.stats });
     } else if (kind === 'cell') {
       if (this.stats.energyCells <= 0 || this.stats.energy >= this.stats.maxEnergy) return;
@@ -578,6 +643,70 @@ export class FiveSleevesEngine {
     }
   }
 
+  public unlockOrToggleModule(moduleId: ModuleId): boolean {
+    const mod = MODULES_CATALOG[moduleId];
+    if (!mod) return false;
+
+    const alreadyUnlocked = this.stats.unlockedModules.includes(moduleId);
+    if (!alreadyUnlocked) {
+      if (this.stats.skillPoints < mod.cost) {
+        this.callbacks.onCipherComms('REBIND', `Need ${mod.cost} Skill Points to unlock ${mod.name}.`);
+        return false;
+      }
+      this.stats.skillPoints -= mod.cost;
+      this.stats.unlockedModules.push(moduleId);
+      soundFX.playLevelUp();
+      if (this.stats.equippedModules.length < 3) {
+        this.applyModuleEquipState(moduleId, true);
+      }
+      this.callbacks.onCipherComms('CIPHER', `Module unlocked: ${mod.name} (${mod.statLabel}).`);
+      this.callbacks.onStatsChange({ ...this.stats });
+      return true;
+    }
+
+    const isEquipped = this.stats.equippedModules.includes(moduleId);
+    if (isEquipped) {
+      this.applyModuleEquipState(moduleId, false);
+      soundFX.playCipherBlip();
+      this.callbacks.onCipherComms('REBIND', `Unequipped module: ${mod.name}.`);
+      this.callbacks.onStatsChange({ ...this.stats });
+      return true;
+    }
+
+    if (this.stats.equippedModules.length >= 3) {
+      this.callbacks.onCipherComms('REBIND', 'Maximum 3 Sleeve Modules equipped — unequip one slot first.');
+      return false;
+    }
+
+    this.applyModuleEquipState(moduleId, true);
+    soundFX.playCipherBlip();
+    this.callbacks.onCipherComms('REBIND', `Equipped module: ${mod.name}.`);
+    this.callbacks.onStatsChange({ ...this.stats });
+    return true;
+  }
+
+  private applyModuleEquipState(moduleId: ModuleId, equip: boolean): void {
+    const sign = equip ? 1 : -1;
+    if (equip) {
+      if (!this.stats.equippedModules.includes(moduleId)) {
+        this.stats.equippedModules.push(moduleId);
+      }
+    } else {
+      this.stats.equippedModules = this.stats.equippedModules.filter((id) => id !== moduleId);
+    }
+
+    if (moduleId === 'kinetic-recoil') this.stats.attack += 5 * sign;
+    if (moduleId === 'cryo-filter') this.stats.defense += 5 * sign;
+    if (moduleId === 'dynamo-battery') {
+      this.stats.maxEnergy = Math.max(100, this.stats.maxEnergy + 25 * sign);
+      this.stats.energy = Math.min(this.stats.maxEnergy, this.stats.energy + (equip ? 25 : 0));
+    }
+    if (moduleId === 'aero-thruster') {
+      this.stats.speedBonus = Math.max(0, this.stats.speedBonus + 1.2 * sign);
+      this.syncControllerSpeed();
+    }
+  }
+
   public unlockSkill(skillId: SkillId): boolean {
     const node = SKILL_TREE.find((s) => s.id === skillId);
     if (!node) return false;
@@ -599,15 +728,15 @@ export class FiveSleevesEngine {
     if (skillId === 'double-jump') this.controller.allowDoubleJump = true;
     if (skillId === 'scatter-shotgun' && !this.stats.unlockedWeapons.includes('scatter-shotgun')) {
       this.stats.unlockedWeapons.push('scatter-shotgun');
-      this.stats.activeWeapon = 'scatter-shotgun';
+      this.selectWeapon('scatter-shotgun');
     }
     if (skillId === 'thermal-carbine' && !this.stats.unlockedWeapons.includes('thermal-carbine')) {
       this.stats.unlockedWeapons.push('thermal-carbine');
-      this.stats.activeWeapon = 'thermal-carbine';
+      this.selectWeapon('thermal-carbine');
     }
     if (skillId === 'rail-cannon' && !this.stats.unlockedWeapons.includes('cipher-rail')) {
       this.stats.unlockedWeapons.push('cipher-rail');
-      this.stats.activeWeapon = 'cipher-rail';
+      this.selectWeapon('cipher-rail');
     }
 
     soundFX.playLevelUp();
@@ -625,8 +754,11 @@ export class FiveSleevesEngine {
       const idx = this.stats.unlockedWeapons.indexOf(this.stats.activeWeapon);
       this.stats.activeWeapon = this.stats.unlockedWeapons[(idx + 1) % this.stats.unlockedWeapons.length];
     }
-    soundFX.playCipherBlip();
     const info = WEAPONS_CATALOG[this.stats.activeWeapon];
+    if (this.playerRig) {
+      void swapRigWeapon(this.playerRig, info.weaponModelPath);
+    }
+    soundFX.playCipherBlip();
     this.callbacks.onCipherComms('REBIND', `Weapon equipped: ${info.name}.`);
     this.callbacks.onStatsChange({ ...this.stats });
   }
@@ -673,8 +805,9 @@ export class FiveSleevesEngine {
 
   private syncControllerSpeed(): void {
     const diseaseMult = this.stats.disease === 'chill-fever' ? 0.78 : 1;
-    this.controller.movementSpeed = (5.5 + this.stats.speedBonus) * diseaseMult;
-    this.controller.sprintSpeed = (8.8 + this.stats.speedBonus * 1.25) * diseaseMult;
+    const surgeMult = this.stats.staminaBoostTimer > 0 ? 1.25 : 1;
+    this.controller.movementSpeed = (5.5 + this.stats.speedBonus) * diseaseMult * surgeMult;
+    this.controller.sprintSpeed = (8.8 + this.stats.speedBonus * 1.25) * diseaseMult * surgeMult;
   }
 
   public saveStoryProgress(): void {
@@ -687,15 +820,22 @@ export class FiveSleevesEngine {
         maxHp: this.stats.maxHp,
         energy: this.stats.energy,
         maxEnergy: this.stats.maxEnergy,
+        stamina: this.stats.stamina,
+        maxStamina: this.stats.maxStamina,
+        batteryCharge: this.stats.batteryCharge,
         coins: this.stats.coins,
         attack: this.stats.attack,
         defense: this.stats.defense,
         speedBonus: this.stats.speedBonus,
         medPacks: this.stats.medPacks,
+        traumaKits: this.stats.traumaKits,
+        staminaBoosts: this.stats.staminaBoosts,
         energyCells: this.stats.energyCells,
         antidotes: this.stats.antidotes,
         skillPoints: this.stats.skillPoints,
         unlockedSkills: this.stats.unlockedSkills,
+        unlockedModules: this.stats.unlockedModules,
+        equippedModules: this.stats.equippedModules,
         activeWeapon: this.stats.activeWeapon,
         unlockedWeapons: this.stats.unlockedWeapons,
         ownedUpgrades: this.stats.ownedUpgrades,
@@ -733,21 +873,31 @@ export class FiveSleevesEngine {
       this.stats.hp = Math.min(this.stats.maxHp, save.hp ?? this.stats.maxHp);
       this.stats.maxEnergy = save.maxEnergy ?? 100;
       this.stats.energy = Math.min(this.stats.maxEnergy, save.energy ?? this.stats.maxEnergy);
+      this.stats.maxStamina = save.maxStamina ?? 100;
+      this.stats.stamina = Math.min(this.stats.maxStamina, save.stamina ?? 100);
+      this.stats.batteryCharge = save.batteryCharge ?? 100;
       this.stats.coins = save.coins ?? 0;
       this.stats.attack = save.attack ?? 18;
       this.stats.defense = save.defense ?? 4;
       this.stats.speedBonus = save.speedBonus ?? 0;
       this.stats.medPacks = save.medPacks ?? 1;
+      this.stats.traumaKits = save.traumaKits ?? 1;
+      this.stats.staminaBoosts = save.staminaBoosts ?? 1;
       this.stats.energyCells = save.energyCells ?? 1;
       this.stats.antidotes = save.antidotes ?? 1;
       this.stats.skillPoints = save.skillPoints ?? 1;
       this.stats.unlockedSkills = Array.isArray(save.unlockedSkills) ? save.unlockedSkills : [];
+      this.stats.unlockedModules = Array.isArray(save.unlockedModules) ? save.unlockedModules : [];
+      this.stats.equippedModules = Array.isArray(save.equippedModules) ? save.equippedModules : [];
       this.stats.unlockedWeapons = Array.isArray(save.unlockedWeapons) && save.unlockedWeapons.length > 0
         ? save.unlockedWeapons
         : ['pulse-blaster'];
       this.stats.activeWeapon = save.activeWeapon && this.stats.unlockedWeapons.includes(save.activeWeapon)
         ? save.activeWeapon
         : 'pulse-blaster';
+      if (this.playerRig) {
+        void swapRigWeapon(this.playerRig, WEAPONS_CATALOG[this.stats.activeWeapon].weaponModelPath);
+      }
       this.controller.allowDoubleJump = this.stats.unlockedSkills.includes('double-jump');
       this.stats.ownedUpgrades = Array.isArray(save.ownedUpgrades) ? save.ownedUpgrades : [];
       this.stats.pylonsActivated = Array.isArray(save.pylonsActivated) ? save.pylonsActivated : [];
@@ -790,16 +940,23 @@ export class FiveSleevesEngine {
     } catch {
       // Ignore
     }
+    this.exitVehicle();
     this.stats = {
       hp: 100,
       maxHp: 100,
       energy: 100,
       maxEnergy: 100,
+      stamina: 100,
+      maxStamina: 100,
+      staminaBoostTimer: 0,
+      batteryCharge: 100,
       xp: 0,
       level: 1,
       nextLevelXp: 100,
       skillPoints: 1,
       unlockedSkills: [],
+      unlockedModules: [],
+      equippedModules: [],
       activeWeapon: 'pulse-blaster',
       unlockedWeapons: ['pulse-blaster'],
       wantedLevel: 0,
@@ -808,6 +965,8 @@ export class FiveSleevesEngine {
       defense: 4,
       speedBonus: 0,
       medPacks: 1,
+      traumaKits: 1,
+      staminaBoosts: 1,
       energyCells: 1,
       antidotes: 1,
       disease: 'none',
@@ -834,6 +993,8 @@ export class FiveSleevesEngine {
       isGliding: false,
       isSliding: false,
       isGrounded: true,
+      inVehicle: false,
+      vehicleName: null,
       cameraMode: 'third-person',
     };
     this.heatScore = 0;
@@ -842,7 +1003,10 @@ export class FiveSleevesEngine {
     this.towerStabilizeAnnounced = false;
     this.wallRunNotified = false;
     this.controller.reset(0, 0, 16, Math.PI);
-    if (this.playerRig) setRigDomainColor(this.playerRig, 'wind');
+    if (this.playerRig) {
+      setRigDomainColor(this.playerRig, 'wind');
+      void swapRigWeapon(this.playerRig, WEAPONS_CATALOG['pulse-blaster'].weaponModelPath);
+    }
     if (this.world) {
       for (const c of this.world.coins) {
         if (c.isDrop) this.world.storyGroup.remove(c.mesh);
@@ -856,6 +1020,11 @@ export class FiveSleevesEngine {
         p.activated = false;
         (p.crystal.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.45;
         (p.ring.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.4;
+      }
+      for (const cr of this.world.crates) {
+        cr.opened = false;
+        (cr.ringMesh.material as THREE.MeshStandardMaterial).color.setHex(0x38bdf8);
+        (cr.ringMesh.material as THREE.MeshStandardMaterial).emissive.setHex(0x0284c7);
       }
     }
     this.emitMissions();
@@ -1173,6 +1342,9 @@ export class FiveSleevesEngine {
       if (e.code === 'KeyE') this.performStoryInteract();
       if (e.code === 'KeyV') this.toggleCameraPerspective();
       if (e.code === 'KeyH') this.useConsumable('med');
+      if (e.code === 'Digit6') this.useConsumable('trauma');
+      if (e.code === 'KeyO') this.useConsumable('stamina');
+      if (e.code === 'KeyI') this.useConsumable('battery');
       if (e.code === 'KeyG') this.useConsumable('cell');
       if (e.code === 'KeyN') this.useConsumable('antidote');
       if (e.code === 'Digit1') this.setDomain('wind');
@@ -1338,8 +1510,10 @@ export class FiveSleevesEngine {
     const energyCost = Math.ceil(weapon.energyCost * discount);
     if (this.blasterCooldown > 0 || this.stats.energy < energyCost) return;
 
-    this.blasterCooldown = weapon.cooldown;
+    const rateMult = this.stats.equippedModules.includes('kinetic-recoil') ? 0.85 : 1;
+    this.blasterCooldown = weapon.cooldown * rateMult;
     this.playerAttackTimer = 0.16;
+    this.recentShotTimer = 2.2;
     this.stats.energy = Math.max(0, this.stats.energy - energyCost);
     soundFX.playBlaster();
 
@@ -1542,12 +1716,37 @@ export class FiveSleevesEngine {
     this.emitDamageNumber(new THREE.Vector3(cx, cy + 2.1, cz), 'COVER DEPLOYED', '#34d399');
   }
 
+  private exitVehicle(): void {
+    if (!this.activeVehicle) return;
+    const v = this.activeVehicle;
+    v.occupied = false;
+    v.speed = 0;
+    this.activeVehicle = null;
+    this.stats.inVehicle = false;
+    this.stats.vehicleName = null;
+    const sideX = v.position.x + Math.cos(v.yaw) * 2.1;
+    const sideZ = v.position.z - Math.sin(v.yaw) * 2.1;
+    this.controller.reset(sideX, groundHeightAt(sideX, sideZ), sideZ, v.yaw);
+    if (this.playerRig) {
+      this.playerRig.root.visible = this.mode === 'story' && this.stats.cameraMode !== 'first-person';
+    }
+    this.playerShadow.visible = this.mode === 'story';
+    soundFX.playLand();
+    this.callbacks.onStatsChange({ ...this.stats });
+  }
+
   private performStoryInteract(): void {
     if (!this.world) return;
+    if (this.activeVehicle) {
+      const exitedName = this.activeVehicle.name;
+      this.exitVehicle();
+      this.callbacks.onCipherComms('REBIND', `Exited ${exitedName}.`);
+      return;
+    }
+
     const pos = this.controller.position;
     const distToCipher = Math.hypot(pos.x - -4.8, pos.z - 12.5);
     const distToTower = Math.hypot(pos.x - 0, pos.z - -13);
-    const distToScout = Math.hypot(pos.x - this.world.scoutPosition.x, pos.z - this.world.scoutPosition.z);
 
     if (distToCipher < 3.5) {
       soundFX.playCipherBlip();
@@ -1555,17 +1754,72 @@ export class FiveSleevesEngine {
       return;
     }
 
-    if (distToScout < 3.5) {
-      soundFX.playCipherBlip();
-      this.scoutTalkCount += 1;
-      const lines = [
-        'Settlement Scout: Four Elemental Pylons surround the settlement. Align them, then push north to Tower 01!',
-        'Settlement Scout: Press [B] to open the Rebind Supply Shop — spend Shards on Bracers, Armor, and Med-Packs.',
-        'Settlement Scout: Beware the Corrupted Tower Warden guarding the north spire. Use Sleeve blasts [K] to keep distance.',
-      ];
-      this.callbacks.onCipherComms('SCOUT', lines[(this.scoutTalkCount - 1) % lines.length]);
-      this.callbacks.onInteractCipher();
-      return;
+    // Check Supply Crates
+    for (const crate of this.world.crates) {
+      if (!crate.opened && Math.hypot(pos.x - crate.position.x, pos.z - crate.position.z) < 3.4) {
+        crate.opened = true;
+        (crate.ringMesh.material as THREE.MeshStandardMaterial).color.setHex(0x22c55e);
+        (crate.ringMesh.material as THREE.MeshStandardMaterial).emissive.setHex(0x16a34a);
+        this.stats.coins += 2;
+        this.awardXp(55);
+        if (crate.lootKind === 'trauma') {
+          this.stats.traumaKits += 1;
+          this.callbacks.onCipherComms('REBIND', `${crate.label}: Found Full Trauma Med-Kit [6] & +2 Shards!`);
+        } else if (crate.lootKind === 'stamina') {
+          this.stats.staminaBoosts += 1;
+          this.callbacks.onCipherComms('REBIND', `${crate.label}: Found Adrenaline Stamina Surge [O] & +2 Shards!`);
+        } else if (crate.lootKind === 'battery') {
+          this.stats.batteryCharge = 100;
+          this.stats.energyCells += 1;
+          this.callbacks.onCipherComms('REBIND', `${crate.label}: Battery Pack charged 100%, +1 Capacitor & +2 Shards!`);
+        } else {
+          this.stats.skillPoints += 1;
+          this.callbacks.onCipherComms('CIPHER', `${crate.label}: Recovered Module Data Core (+1 Skill Point & +2 Shards)!`);
+        }
+        soundFX.playLevelUp();
+        this.spawnSparks(crate.position.clone().setY(crate.position.y + 1.0), 0x38bdf8, 18);
+        this.emitDamageNumber(crate.position.clone().setY(crate.position.y + 1.6), 'CRATE LOOTED!', '#38bdf8');
+        this.callbacks.onStatsChange({ ...this.stats });
+        return;
+      }
+    }
+
+    // Check Drivable Vehicles
+    for (const veh of this.world.vehicles) {
+      if (!veh.autonomous && Math.hypot(pos.x - veh.position.x, pos.z - veh.position.z) < 3.8) {
+        this.activeVehicle = veh;
+        veh.occupied = true;
+        this.stats.inVehicle = true;
+        this.stats.vehicleName = veh.name;
+        this.controller.isGliding = false;
+        this.controller.isClimbing = false;
+        this.controller.isLedgeHanging = false;
+        if (this.playerRig) this.playerRig.root.visible = false;
+        this.playerShadow.visible = false;
+        soundFX.playLevelUp();
+        this.callbacks.onCipherComms('REBIND', `Boarded ${veh.name}. Drive with [W/S/A/D], Boost [Shift], Exit [E].`);
+        this.callbacks.onStatsChange({ ...this.stats });
+        return;
+      }
+    }
+
+    // Check Friendly Story-Reactive NPCs
+    for (const npc of this.world.npcs) {
+      if (Math.hypot(pos.x - npc.position.x, pos.z - npc.position.z) < 3.6) {
+        soundFX.playCipherBlip();
+        const line = this.aiHandler.getStoryDialogue(npc, {
+          playerHpRatio: this.stats.hp / Math.max(1, this.stats.maxHp),
+          playerDisease: this.stats.disease,
+          towerStabilized: this.stats.towerStabilized,
+          playerWantedLevel: this.stats.wantedLevel,
+          weather: this.weather,
+        });
+        this.callbacks.onCipherComms(npc.role === 'scout' ? 'SCOUT' : 'REBIND', line);
+        if (npc.role === 'scout') {
+          this.callbacks.onInteractCipher();
+        }
+        return;
+      }
     }
 
     for (const pylon of this.world.pylons) {
@@ -1693,9 +1947,40 @@ export class FiveSleevesEngine {
     }
   }
 
+  private applyPlayerDamage(rawAmount: number, isBoss: boolean): void {
+    if (this.dashIframes > 0) {
+      this.emitDamageNumber(this.controller.position.clone().setY(this.controller.position.y + 1.9), 'EVADED!', '#38bdf8');
+      return;
+    }
+    const vehicleArmor = this.activeVehicle ? 4 : 0;
+    const dmgTaken = Math.max(2, rawAmount - Math.floor((this.stats.defense + vehicleArmor) * 0.5));
+    this.stats.hp = Math.max(0, this.stats.hp - dmgTaken);
+    this.playerHitFlash = 0.2;
+    if (this.stats.immunityTimer <= 0 && this.stats.disease === 'none') {
+      this.stats.contamination = Math.min(100, this.stats.contamination + 14);
+    }
+    soundFX.playHit(isBoss);
+    this.spawnSparks(this.controller.position.clone().setY(this.controller.position.y + 1.0), 0xef4444, 8);
+    this.emitDamageNumber(
+      this.controller.position.clone().setY(this.controller.position.y + 1.9),
+      `-${dmgTaken}`,
+      '#f87171',
+    );
+    if (this.stats.hp <= 0) {
+      this.exitVehicle();
+      this.stats.hp = this.stats.maxHp;
+      this.stats.stamina = this.stats.maxStamina;
+      this.heatScore = 0;
+      this.stats.wantedLevel = 0;
+      this.controller.reset(0, 0, 16, Math.PI);
+      this.callbacks.onCipherComms('CIPHER', 'Emergency Rebind tether triggered — pulled you back to the plaza.');
+    }
+  }
+
   private awardXp(amount: number): void {
-    const bonusMult = this.stats.unlockedSkills.includes('scavenger-instinct') ? 1.25 : 1;
-    this.stats.xp += Math.round(amount * bonusMult);
+    const scavBonus = this.stats.unlockedSkills.includes('scavenger-instinct') ? 0.25 : 0;
+    const scannerBonus = this.stats.equippedModules.includes('tactical-scanner') ? 0.2 : 0;
+    this.stats.xp += Math.round(amount * (1 + scavBonus + scannerBonus));
     while (this.stats.xp >= this.stats.nextLevelXp) {
       this.stats.xp -= this.stats.nextLevelXp;
       this.stats.level += 1;
@@ -2057,6 +2342,8 @@ export class FiveSleevesEngine {
     if (this.blasterCooldown > 0) this.blasterCooldown -= dt;
     if (this.dashIframes > 0) this.dashIframes -= dt;
     if (this.drillCooldown > 0) this.drillCooldown -= dt;
+    if (this.recentShotTimer > 0) this.recentShotTimer = Math.max(0, this.recentShotTimer - dt);
+    if (this.vehicleRamCooldown > 0) this.vehicleRamCooldown = Math.max(0, this.vehicleRamCooldown - dt);
     if (this.stats.dashCooldown > 0) this.stats.dashCooldown = Math.max(0, this.stats.dashCooldown - dt);
     if (this.stats.kickCooldown > 0) this.stats.kickCooldown = Math.max(0, this.stats.kickCooldown - dt);
     if (this.stats.slamCooldown > 0) this.stats.slamCooldown = Math.max(0, this.stats.slamCooldown - dt);
@@ -2065,6 +2352,13 @@ export class FiveSleevesEngine {
     if (this.playerAttackTimer > 0) this.playerAttackTimer -= dt;
     if (this.playerCastTimer > 0) this.playerCastTimer -= dt;
     if (this.playerHitFlash > 0) this.playerHitFlash -= dt;
+
+    if (this.stats.staminaBoostTimer > 0) {
+      this.stats.staminaBoostTimer = Math.max(0, this.stats.staminaBoostTimer - dt);
+      if (this.stats.staminaBoostTimer === 0) {
+        this.syncControllerSpeed();
+      }
+    }
 
     // Auto-Weather Cycle
     if (this.autoWeatherCycle) {
@@ -2088,30 +2382,107 @@ export class FiveSleevesEngine {
 
     const moveX = (this.keys['KeyD'] || this.keys['ArrowRight'] ? 1 : 0) - (this.keys['KeyA'] || this.keys['ArrowLeft'] ? 1 : 0);
     const moveZ = (this.keys['KeyW'] || this.keys['ArrowUp'] ? 1 : 0) - (this.keys['KeyS'] || this.keys['ArrowDown'] ? 1 : 0);
-    const sprint = Boolean(this.keys['ShiftLeft'] || this.keys['ShiftRight']);
+    const wantsSprint = Boolean(this.keys['ShiftLeft'] || this.keys['ShiftRight']);
 
     if (this.keys['KeyQ']) this.controller.cameraYaw += dt * 2.2;
     if (this.keys['KeyC']) this.controller.cameraYaw -= dt * 2.2;
 
     const prevPos = _vec3B.copy(this.controller.position);
-    this.controller.update(
-      dt,
-      {
-        moveX,
-        moveZ,
-        jumpPressed: this.jumpQueued,
-        dropPressed: this.dropQueued,
-        slidePressed: this.slideQueued,
-        glideTogglePressed: this.glideQueued,
-        sprint,
-      },
-      groundHeightAt,
-      this.world.colliders,
-    );
-    this.jumpQueued = false;
-    this.dropQueued = false;
-    this.slideQueued = false;
-    this.glideQueued = false;
+
+    if (this.activeVehicle) {
+      // Drivable Vehicle Physics
+      const v = this.activeVehicle;
+      const throttle = moveZ;
+      const steer = moveX;
+      const topSpeed = v.maxSpeed * (wantsSprint ? 1.32 : 1.0);
+      const targetSpeed = throttle * topSpeed;
+      v.speed = THREE.MathUtils.damp(v.speed, targetSpeed, throttle !== 0 ? 4.5 : 3.0, dt);
+
+      if (Math.abs(v.speed) > 0.35) {
+        const turnSign = v.speed >= 0 ? 1 : -1;
+        v.yaw -= steer * turnSign * 2.15 * dt;
+      }
+
+      v.position.x += Math.sin(v.yaw) * v.speed * dt;
+      v.position.z += Math.cos(v.yaw) * v.speed * dt;
+      const distSq = v.position.x * v.position.x + v.position.z * v.position.z;
+      if (distSq > 80 * 80) {
+        const d = Math.sqrt(distSq);
+        v.position.x *= 80 / d;
+        v.position.z *= 80 / d;
+        v.speed *= 0.25;
+      }
+      v.position.y = groundHeightAt(v.position.x, v.position.z);
+      v.mesh.position.copy(v.position);
+      v.mesh.rotation.y = v.yaw;
+      for (const wheel of v.wheels) {
+        wheel.rotation.x += v.speed * dt * 1.4;
+      }
+
+      this.controller.position.set(v.position.x, v.position.y + 0.4, v.position.z);
+      this.controller.yaw = v.yaw;
+      this.controller.cameraYaw = THREE.MathUtils.damp(this.controller.cameraYaw, v.yaw + Math.PI, 2.8, dt);
+
+      // Vehicle Ram Damage against Enemies
+      if (Math.abs(v.speed) > 7.5 && this.vehicleRamCooldown <= 0) {
+        for (const enemy of this.world.enemies) {
+          if (!enemy.alive) continue;
+          if (enemy.position.distanceTo(v.position) < 2.5) {
+            this.vehicleRamCooldown = 0.45;
+            this.damageEnemy(enemy, Math.round(28 + Math.abs(v.speed) * 1.6), 0xf59e0b, true);
+            break;
+          }
+        }
+      }
+
+      this.jumpQueued = false;
+      this.dropQueued = false;
+      this.slideQueued = false;
+      this.glideQueued = false;
+    } else {
+      const canSprint = wantsSprint && (this.stats.stamina > 2 || this.stats.staminaBoostTimer > 0);
+      this.controller.update(
+        dt,
+        {
+          moveX,
+          moveZ,
+          jumpPressed: this.jumpQueued,
+          dropPressed: this.dropQueued,
+          slidePressed: this.slideQueued,
+          glideTogglePressed: this.glideQueued,
+          sprint: canSprint,
+        },
+        groundHeightAt,
+        this.world.colliders,
+        82,
+      );
+      this.jumpQueued = false;
+      this.dropQueued = false;
+      this.slideQueued = false;
+      this.glideQueued = false;
+    }
+
+    // Stamina Drain & Regeneration
+    const horizSpeed = this.activeVehicle
+      ? Math.abs(this.activeVehicle.speed)
+      : Math.hypot(this.controller.velocity.x, this.controller.velocity.z);
+    const aeroMult = this.stats.equippedModules.includes('aero-thruster') ? 0.6 : 1.0;
+    const isDrainingStamina =
+      !this.activeVehicle &&
+      this.stats.staminaBoostTimer <= 0 &&
+      ((wantsSprint && horizSpeed > 1.2) ||
+        this.controller.gluedToWall ||
+        this.controller.isClimbing ||
+        this.controller.isGliding);
+
+    if (isDrainingStamina) {
+      const drainRate = (this.controller.isGliding ? 8.5 : 14.5) * aeroMult;
+      this.stats.stamina = Math.max(0, this.stats.stamina - drainRate * dt);
+    } else {
+      const regenBase = this.controller.isGrounded || this.activeVehicle ? 19 : 9.5;
+      const sanctuaryMult = this.stats.zoneId === 'sanctuary' ? 1.45 : 1.0;
+      this.stats.stamina = Math.min(this.stats.maxStamina, this.stats.stamina + regenBase * sanctuaryMult * dt);
+    }
 
     // Update Biome Zone & Sanctuary Effects
     const currentZone = this.resolveZone(this.controller.position.x, this.controller.position.z);
@@ -2121,6 +2492,18 @@ export class FiveSleevesEngine {
       const zMeta = WORLD_ZONES[currentZone];
       this.callbacks.onCipherComms('REBIND', `Entered ${zMeta.name} — ${zMeta.subtitle}`);
     }
+
+    // Rechargeable Battery Pack Auto-Recharge
+    let batteryRate = currentZone === 'sanctuary' ? 5.8 : 2.4;
+    for (const p of this.world.pylons) {
+      if (p.activated && p.position.distanceTo(this.controller.position) < 9.5) {
+        batteryRate += 5.0;
+        break;
+      }
+    }
+    if (this.stats.ownedUpgrades.includes('battery-overhaul')) batteryRate *= 1.8;
+    if (this.stats.equippedModules.includes('dynamo-battery')) batteryRate *= 1.6;
+    this.stats.batteryCharge = Math.min(100, this.stats.batteryCharge + batteryRate * dt);
 
     if (this.stats.immunityTimer > 0) {
       this.stats.immunityTimer = Math.max(0, this.stats.immunityTimer - dt);
@@ -2165,6 +2548,9 @@ export class FiveSleevesEngine {
       if (this.stats.ownedUpgrades.includes('bio-filter')) {
         hazardRate *= 0.4;
       }
+      if (this.stats.equippedModules.includes('cryo-filter')) {
+        hazardRate *= 0.55;
+      }
 
       if (hazardRate > 0 && this.stats.disease === 'none') {
         this.stats.contamination = Math.min(100, this.stats.contamination + hazardRate * dt);
@@ -2201,13 +2587,13 @@ export class FiveSleevesEngine {
       }
     }
 
-    this.stats.isWallRunning = this.controller.gluedToWall;
-    this.stats.isClimbing = this.controller.isClimbing;
-    this.stats.isLedgeHanging = this.controller.isLedgeHanging;
-    this.stats.isGliding = this.controller.isGliding;
-    this.stats.isSliding = this.controller.isSliding;
-    this.stats.isGrounded = this.controller.isGrounded;
-    if (this.controller.gluedToWall || this.controller.isClimbing || this.controller.isSliding) {
+    this.stats.isWallRunning = !this.activeVehicle && this.controller.gluedToWall;
+    this.stats.isClimbing = !this.activeVehicle && this.controller.isClimbing;
+    this.stats.isLedgeHanging = !this.activeVehicle && this.controller.isLedgeHanging;
+    this.stats.isGliding = !this.activeVehicle && this.controller.isGliding;
+    this.stats.isSliding = !this.activeVehicle && this.controller.isSliding;
+    this.stats.isGrounded = this.activeVehicle ? true : this.controller.isGrounded;
+    if (!this.activeVehicle && (this.controller.gluedToWall || this.controller.isClimbing || this.controller.isSliding)) {
       if (this.controller.gluedToWall || this.controller.isClimbing) {
         this.stats.wallRunDistance += this.controller.position.distanceTo(prevPos);
       }
@@ -2228,36 +2614,37 @@ export class FiveSleevesEngine {
       }
     }
 
-    this.playerRig.root.position.copy(this.controller.position);
-    this.playerRig.root.rotation.y = this.controller.yaw;
+    if (!this.activeVehicle) {
+      this.playerRig.root.position.copy(this.controller.position);
+      this.playerRig.root.rotation.y = this.controller.yaw;
 
-    const groundY = groundHeightAt(this.controller.position.x, this.controller.position.z);
-    this.playerShadow.position.set(this.controller.position.x, groundY + 0.03, this.controller.position.z);
-    const heightGap = Math.max(0, this.controller.position.y - groundY);
-    const shadowScale = Math.max(0.35, 1 - heightGap * 0.18);
-    this.playerShadow.scale.setScalar(shadowScale);
+      const groundY = groundHeightAt(this.controller.position.x, this.controller.position.z);
+      this.playerShadow.position.set(this.controller.position.x, groundY + 0.03, this.controller.position.z);
+      const heightGap = Math.max(0, this.controller.position.y - groundY);
+      const shadowScale = Math.max(0.35, 1 - heightGap * 0.18);
+      this.playerShadow.scale.setScalar(shadowScale);
 
-    const horizSpeed = Math.hypot(this.controller.velocity.x, this.controller.velocity.z);
-    animateCharacterRig(
-      this.playerRig,
-      {
-        speed: horizSpeed,
-        isGrounded: this.controller.isGrounded,
-        isWallRunning: this.controller.gluedToWall,
-        isClimbing: this.controller.isClimbing,
-        isLedgeHanging: this.controller.isLedgeHanging,
-        isGliding: this.controller.isGliding,
-        isSliding: this.controller.isSliding,
-        isVaulting: this.controller.vaultTimer > 0,
-        wallSide: this.controller.wallSide,
-        attackTimer: this.playerAttackTimer,
-        castTimer: this.playerCastTimer,
-        isBlocking: false,
-        hitFlashTimer: this.playerHitFlash,
-        elapsed,
-      },
-      dt,
-    );
+      animateCharacterRig(
+        this.playerRig,
+        {
+          speed: horizSpeed,
+          isGrounded: this.controller.isGrounded,
+          isWallRunning: this.controller.gluedToWall,
+          isClimbing: this.controller.isClimbing,
+          isLedgeHanging: this.controller.isLedgeHanging,
+          isGliding: this.controller.isGliding,
+          isSliding: this.controller.isSliding,
+          isVaulting: this.controller.vaultTimer > 0,
+          wallSide: this.controller.wallSide,
+          attackTimer: this.playerAttackTimer,
+          castTimer: this.playerCastTimer,
+          isBlocking: false,
+          hitFlashTimer: this.playerHitFlash,
+          elapsed,
+        },
+        dt,
+      );
+    }
 
     const orbGoalX = this.controller.position.x - Math.cos(this.controller.yaw) * 0.75;
     const orbGoalZ = this.controller.position.z + Math.sin(this.controller.yaw) * 0.75;
@@ -2273,7 +2660,7 @@ export class FiveSleevesEngine {
       if (coin.collected) continue;
       coin.mesh.rotation.y += dt * 2.4;
       coin.mesh.position.y = coin.position.y + Math.sin(elapsed * 3 + coin.position.x) * 0.15;
-      if (coin.position.distanceTo(this.controller.position.clone().setY(this.controller.position.y + 0.9)) < 1.55) {
+      if (coin.position.distanceTo(this.controller.position.clone().setY(this.controller.position.y + 0.9)) < 1.8) {
         coin.collected = true;
         coin.mesh.visible = false;
         this.stats.coins += 1;
@@ -2295,7 +2682,7 @@ export class FiveSleevesEngine {
       pod.mesh.children[0].rotation.y += dt * 1.8;
       if (
         (this.stats.hp < this.stats.maxHp || this.stats.contamination > 0 || this.stats.disease !== 'none') &&
-        pod.position.distanceTo(this.controller.position) < 1.65
+        pod.position.distanceTo(this.controller.position) < 1.8
       ) {
         this.stats.hp = Math.min(this.stats.maxHp, this.stats.hp + 35);
         this.stats.contamination = Math.max(0, this.stats.contamination - 50);
@@ -2310,92 +2697,93 @@ export class FiveSleevesEngine {
       }
     }
 
-    // Animate Elemental Pylons
+    // Animate Elemental Pylons & Supply Crates
     for (const pylon of this.world.pylons) {
       pylon.crystal.rotation.y += dt * (pylon.activated ? 2.6 : 0.9);
       pylon.crystal.position.y = 1.8 + Math.sin(elapsed * 2.5 + pylon.position.x) * 0.14;
     }
-
-    // Enemy AI, Boss Tracking & World-Space Health Bars
-    let bossNear = false;
-    const heatSpeedBoost = 1 + this.stats.wantedLevel * 0.08;
-    for (const enemy of this.world.enemies) {
-      if (!enemy.alive) {
-        enemy.respawnTimer -= dt;
-        if (enemy.respawnTimer <= 0) {
-          enemy.alive = true;
-          enemy.hp = enemy.maxHp;
-          enemy.hpBarFill.scale.x = 1;
-          enemy.hpBarFill.position.x = 0;
-          enemy.position.copy(enemy.homePosition);
-          enemy.mesh.position.copy(enemy.homePosition);
-          enemy.mesh.visible = true;
-        }
-        continue;
+    for (const crate of this.world.crates) {
+      if (!crate.opened) {
+        crate.ringMesh.rotation.z += dt * 1.6;
       }
-
-      if (enemy.hitFlash > 0) enemy.hitFlash -= dt;
-      if (enemy.attackCooldown > 0) enemy.attackCooldown -= dt;
-
-      const distToPlayer = enemy.position.distanceTo(this.controller.position);
-      if (enemy.isBoss && distToPlayer < 22) {
-        bossNear = true;
-        this.lastBossActive = true;
-        this.callbacks.onBossChange({
-          active: true,
-          name: enemy.name,
-          hp: enemy.hp,
-          maxHp: enemy.maxHp,
-        });
-      }
-
-      const aggroRadius = enemy.isBoss ? 18 : 13 + this.stats.wantedLevel * 1.4;
-      const hitReach = enemy.isBoss ? 2.2 : 1.55;
-      if (distToPlayer < aggroRadius && distToPlayer > hitReach) {
-        _vec3A.subVectors(this.controller.position, enemy.position).setY(0).normalize();
-        const nextEx = enemy.position.x + _vec3A.x * enemy.speed * heatSpeedBoost * dt;
-        const nextEz = enemy.position.z + _vec3A.z * enemy.speed * heatSpeedBoost * dt;
-        const blockedByCover = this.deployableCovers.some(
-          (c) => nextEx >= c.collider.minX - 0.5 && nextEx <= c.collider.maxX + 0.5 && nextEz >= c.collider.minZ - 0.5 && nextEz <= c.collider.maxZ + 0.5,
-        );
-        if (!blockedByCover) {
-          enemy.position.x = nextEx;
-          enemy.position.z = nextEz;
-          enemy.position.y = groundHeightAt(enemy.position.x, enemy.position.z);
-        }
-        enemy.mesh.rotation.y = Math.atan2(_vec3A.x, _vec3A.z);
-      } else if (distToPlayer <= hitReach + 0.1 && enemy.attackCooldown <= 0) {
-        enemy.attackCooldown = enemy.isBoss ? 1.5 : 1.35;
-        if (this.dashIframes > 0) {
-          this.emitDamageNumber(this.controller.position.clone().setY(this.controller.position.y + 1.9), 'EVADED!', '#38bdf8');
-          continue;
-        }
-        const dmgTaken = Math.max(2, enemy.attackPower - Math.floor(this.stats.defense * 0.5));
-        this.stats.hp = Math.max(0, this.stats.hp - dmgTaken);
-        this.playerHitFlash = 0.2;
-        if (this.stats.immunityTimer <= 0 && this.stats.disease === 'none') {
-          this.stats.contamination = Math.min(100, this.stats.contamination + 16);
-        }
-        soundFX.playHit(enemy.isBoss);
-        this.spawnSparks(this.controller.position.clone().setY(this.controller.position.y + 1.0), 0xef4444, 8);
-        this.emitDamageNumber(
-          this.controller.position.clone().setY(this.controller.position.y + 1.9),
-          `-${dmgTaken}`,
-          '#f87171',
-        );
-        if (this.stats.hp <= 0) {
-          this.stats.hp = this.stats.maxHp;
-          this.heatScore = 0;
-          this.stats.wantedLevel = 0;
-          this.controller.reset(0, 0, 16, Math.PI);
-          this.callbacks.onCipherComms('CIPHER', 'Emergency Rebind tether triggered — pulled you back to the plaza.');
-        }
-      }
-      enemy.mesh.position.copy(enemy.position);
-      enemy.hpBarGroup.lookAt(this.camera.position);
     }
 
-    if (!bossNear && this.lastBossActive) {
+    // Autonomous World AI Handler (Wildlife, Story-Reactive NPCs, Patrol Vehicles & Hostiles)
+    const aiCtx = {
+      dt,
+      elapsed,
+      playerPos: this.controller.position,
+      playerRecentShot: this.recentShotTimer > 0,
+      playerWantedLevel: this.stats.wantedLevel,
+      playerHpRatio: this.stats.hp / Math.max(1, this.stats.maxHp),
+      playerDisease: this.stats.disease,
+      towerStabilized: this.stats.towerStabilized,
+      weather: this.weather,
+      groundHeightAt,
+      deployableCovers: this.deployableCovers,
+      onSentryFire: (origin: THREE.Vector3, dir: THREE.Vector3, colorHex: number) => {
+        const boltGroup = new THREE.Group();
+        const bolt = new THREE.Mesh(
+          new THREE.SphereGeometry(0.14, 8, 8),
+          new THREE.MeshBasicMaterial({ color: colorHex }),
+        );
+        boltGroup.add(bolt);
+        boltGroup.position.copy(origin);
+        this.scene.add(boltGroup);
+        this.projectiles.push({
+          mesh: boltGroup,
+          velocity: dir.clone().multiplyScalar(22),
+          life: 1.2,
+          damage: 14,
+          domain: 'wind',
+          fromPlayer: false,
+          fromSentry: true,
+        });
+      },
+      onEnemyFire: (origin: THREE.Vector3, dir: THREE.Vector3, damage: number, colorHex: number) => {
+        const boltGroup = new THREE.Group();
+        const bolt = new THREE.Mesh(
+          new THREE.SphereGeometry(0.16, 8, 8),
+          new THREE.MeshBasicMaterial({ color: colorHex }),
+        );
+        boltGroup.add(bolt);
+        boltGroup.position.copy(origin);
+        this.scene.add(boltGroup);
+        this.projectiles.push({
+          mesh: boltGroup,
+          velocity: dir.clone().multiplyScalar(17),
+          life: 1.35,
+          damage,
+          domain: 'fire',
+          fromPlayer: false,
+          fromSentry: false,
+        });
+      },
+      onPlayerDamage: (amount: number, isBoss: boolean) => {
+        this.applyPlayerDamage(amount, isBoss);
+      },
+    };
+
+    this.aiHandler.updateWildlife(this.world.wildlife, aiCtx);
+    this.aiHandler.updateFriendlyNpcs(this.world.npcs, this.world.enemies, aiCtx);
+    this.aiHandler.updateAutonomousVehicles(this.world.vehicles, aiCtx);
+    const { bossNear } = this.aiHandler.updateEnemies(this.world.enemies, aiCtx);
+
+    for (const enemy of this.world.enemies) {
+      if (enemy.alive) {
+        enemy.hpBarGroup.lookAt(this.camera.position);
+      }
+    }
+
+    if (bossNear) {
+      this.lastBossActive = true;
+      this.callbacks.onBossChange({
+        active: true,
+        name: bossNear.name,
+        hp: bossNear.hp,
+        maxHp: bossNear.maxHp,
+      });
+    } else if (this.lastBossActive) {
       this.lastBossActive = false;
       this.callbacks.onBossChange({ active: false, name: '', hp: 0, maxHp: 1 });
     }
@@ -2403,21 +2791,48 @@ export class FiveSleevesEngine {
     // Nearby Interactive Prompts
     const distCipher = Math.hypot(this.controller.position.x - -4.8, this.controller.position.z - 12.5);
     const distTower = Math.hypot(this.controller.position.x - 0, this.controller.position.z - -13);
-    const distScout = Math.hypot(
-      this.controller.position.x - this.world.scoutPosition.x,
-      this.controller.position.z - this.world.scoutPosition.z,
-    );
     let nextPrompt: NearbyPrompt = { type: null, label: '' };
-    if (distCipher < 3.5) {
+
+    if (this.activeVehicle) {
+      nextPrompt = { type: 'vehicle', targetId: this.activeVehicle.id, label: `[E] Exit ${this.activeVehicle.name}` };
+    } else if (distCipher < 3.5) {
       nextPrompt = { type: 'cipher', label: '[E] Open Cipher Terminal' };
-    } else if (distScout < 3.5) {
-      nextPrompt = { type: 'scout', label: '[E] Talk to Settlement Scout' };
     } else if (distTower < 5.5) {
       nextPrompt = {
         type: 'tower',
         label: this.stats.towerStabilized ? '[E] Inspect Stabilised Tower' : '[E] Stabilise Rebind Tower 01',
       };
-    } else {
+    }
+
+    if (!nextPrompt.type) {
+      for (const crate of this.world.crates) {
+        if (!crate.opened && Math.hypot(this.controller.position.x - crate.position.x, this.controller.position.z - crate.position.z) < 3.4) {
+          nextPrompt = { type: 'crate', targetId: crate.id, label: `[E] Loot ${crate.label}` };
+          break;
+        }
+      }
+    }
+    if (!nextPrompt.type) {
+      for (const veh of this.world.vehicles) {
+        if (!veh.autonomous && Math.hypot(this.controller.position.x - veh.position.x, this.controller.position.z - veh.position.z) < 3.8) {
+          nextPrompt = { type: 'vehicle', targetId: veh.id, label: `[E] Drive ${veh.name}` };
+          break;
+        }
+      }
+    }
+    if (!nextPrompt.type) {
+      for (const npc of this.world.npcs) {
+        if (Math.hypot(this.controller.position.x - npc.position.x, this.controller.position.z - npc.position.z) < 3.6) {
+          nextPrompt = {
+            type: npc.role === 'scout' ? 'scout' : 'npc',
+            targetId: npc.id,
+            label: `[E] Talk to ${npc.name}`,
+          };
+          break;
+        }
+      }
+    }
+    if (!nextPrompt.type) {
       for (const pylon of this.world.pylons) {
         if (Math.hypot(this.controller.position.x - pylon.position.x, this.controller.position.z - pylon.position.z) < 3.4) {
           nextPrompt = {
@@ -2457,7 +2872,7 @@ export class FiveSleevesEngine {
       this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, targetZ, 8, dt);
       this.camera.lookAt(this.controller.position.x, this.controller.position.y + 0.8, this.controller.position.z);
     } else {
-      const dist = this.controller.cameraDistance;
+      const dist = this.activeVehicle ? Math.max(this.controller.cameraDistance, 7.6) : this.controller.cameraDistance;
       const camX =
         this.controller.position.x +
         Math.sin(this.controller.cameraYaw) * Math.cos(this.controller.cameraPitch) * dist;
@@ -2510,6 +2925,26 @@ export class FiveSleevesEngine {
         covers: this.deployableCovers.map((c) => ({
           x: c.position.x,
           z: c.position.z,
+        })),
+        vehicles: this.world.vehicles.filter((v) => !v.autonomous).map((v) => ({
+          x: v.position.x,
+          z: v.position.z,
+          occupied: v.occupied,
+        })),
+        npcs: this.world.npcs.map((n) => ({
+          x: n.position.x,
+          z: n.position.z,
+          role: n.role,
+        })),
+        wildlife: this.world.wildlife.map((w) => ({
+          x: w.position.x,
+          z: w.position.z,
+          kind: w.kind,
+        })),
+        crates: this.world.crates.filter((cr) => !cr.opened).map((cr) => ({
+          x: cr.position.x,
+          z: cr.position.z,
+          opened: cr.opened,
         })),
       });
     }
@@ -2707,7 +3142,7 @@ export class FiveSleevesEngine {
       p.mesh.rotation.z += dt * 8;
 
       let hit = false;
-      if (this.mode === 'story' && p.fromPlayer && this.world) {
+      if (this.mode === 'story' && (p.fromPlayer || p.fromSentry) && this.world) {
         for (const enemy of this.world.enemies) {
           if (!enemy.alive) continue;
           const dist = enemy.position.clone().setY(enemy.position.y + 0.9).distanceTo(p.mesh.position);
@@ -2716,6 +3151,19 @@ export class FiveSleevesEngine {
             hit = true;
             break;
           }
+        }
+      } else if (this.mode === 'story' && !p.fromPlayer && !p.fromSentry && this.world) {
+        const px = p.mesh.position.x;
+        const pz = p.mesh.position.z;
+        const hitCover = this.deployableCovers.some(
+          (c) => px >= c.collider.minX - 0.3 && px <= c.collider.maxX + 0.3 && pz >= c.collider.minZ - 0.3 && pz <= c.collider.maxZ + 0.3,
+        );
+        if (hitCover) {
+          this.spawnSparks(p.mesh.position.clone(), 0x10b981, 8);
+          hit = true;
+        } else if (p.mesh.position.distanceTo(this.controller.position.clone().setY(this.controller.position.y + 1.0)) < 1.15) {
+          this.applyPlayerDamage(p.damage, false);
+          hit = true;
         }
       } else if (this.mode === 'fighting' && this.fightState.phase === 'fight') {
         if (p.owner === 'p1') {

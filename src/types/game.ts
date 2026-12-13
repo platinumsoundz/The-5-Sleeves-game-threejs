@@ -20,6 +20,17 @@ export type MusicTrackId = 'off' | 'settlement' | 'tower' | 'cipher' | 'arena';
 
 export type WeaponId = 'pulse-blaster' | 'scatter-shotgun' | 'thermal-carbine' | 'cipher-rail';
 
+export type ModuleId =
+  | 'kinetic-recoil'
+  | 'dynamo-battery'
+  | 'aero-thruster'
+  | 'cryo-filter'
+  | 'tactical-scanner';
+
+export type WildlifeKind = 'deer' | 'wolf' | 'falcon' | 'ash-rat';
+export type NpcRole = 'scout' | 'medic' | 'quartermaster' | 'sentry';
+export type VehicleKind = 'hover-rover' | 'ash-buggy' | 'patrol-drone';
+
 export type SkillBranch = 'brawler' | 'arsenal' | 'tactician';
 
 export type SkillId =
@@ -57,8 +68,17 @@ export interface WeaponInfo {
   spread: number;
   speed: number;
   colorHex: number;
+  weaponModelPath: string;
   description: string;
   requiredSkill?: SkillId;
+}
+
+export interface ModuleDef {
+  id: ModuleId;
+  name: string;
+  cost: number;
+  summary: string;
+  statLabel: string;
 }
 
 export interface TrainingDrillDef {
@@ -116,11 +136,17 @@ export interface PlayerStats {
   maxHp: number;
   energy: number;
   maxEnergy: number;
+  stamina: number;
+  maxStamina: number;
+  staminaBoostTimer: number;
+  batteryCharge: number;
   xp: number;
   level: number;
   nextLevelXp: number;
   skillPoints: number;
   unlockedSkills: SkillId[];
+  unlockedModules: ModuleId[];
+  equippedModules: ModuleId[];
   activeWeapon: WeaponId;
   unlockedWeapons: WeaponId[];
   wantedLevel: number;
@@ -129,6 +155,8 @@ export interface PlayerStats {
   defense: number;
   speedBonus: number;
   medPacks: number;
+  traumaKits: number;
+  staminaBoosts: number;
   energyCells: number;
   antidotes: number;
   disease: DiseaseKind;
@@ -155,6 +183,8 @@ export interface PlayerStats {
   isGliding: boolean;
   isSliding: boolean;
   isGrounded: boolean;
+  inVehicle: boolean;
+  vehicleName: string | null;
   cameraMode: CameraPerspective;
 }
 
@@ -182,6 +212,10 @@ export interface MinimapSnapshot {
   pylons: { x: number; z: number; color: string; activated: boolean; label?: string }[];
   medPods: { x: number; z: number; ready: boolean }[];
   covers?: { x: number; z: number }[];
+  vehicles?: { x: number; z: number; occupied: boolean }[];
+  npcs?: { x: number; z: number; role: NpcRole }[];
+  wildlife?: { x: number; z: number; kind: WildlifeKind }[];
+  crates?: { x: number; z: number; opened: boolean }[];
 }
 
 export interface CipherLogEntry {
@@ -233,7 +267,7 @@ export interface FightingState {
 }
 
 export interface NearbyPrompt {
-  type: 'cipher' | 'tower' | 'scout' | 'pylon' | null;
+  type: 'cipher' | 'tower' | 'scout' | 'npc' | 'pylon' | 'vehicle' | 'crate' | null;
   label: string;
   targetId?: string;
 }
@@ -246,15 +280,22 @@ export interface StorySaveData {
   maxHp: number;
   energy: number;
   maxEnergy: number;
+  stamina?: number;
+  maxStamina?: number;
+  batteryCharge?: number;
   coins: number;
   attack: number;
   defense: number;
   speedBonus: number;
   medPacks: number;
+  traumaKits?: number;
+  staminaBoosts?: number;
   energyCells: number;
   antidotes?: number;
   skillPoints?: number;
   unlockedSkills?: SkillId[];
+  unlockedModules?: ModuleId[];
+  equippedModules?: ModuleId[];
   activeWeapon?: WeaponId;
   unlockedWeapons?: WeaponId[];
   ownedUpgrades: string[];

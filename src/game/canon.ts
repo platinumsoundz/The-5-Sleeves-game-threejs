@@ -6,6 +6,8 @@ import {
   ElementDomain,
   FighterOption,
   FightingStageId,
+  ModuleDef,
+  ModuleId,
   MusicTrackId,
   ShopItem,
   SkillNodeDef,
@@ -142,6 +144,30 @@ export const SHOP_ITEMS: ShopItem[] = [
     kind: 'upgrade',
     statEffect: '-60% Contagion Rate',
   },
+  {
+    id: 'trauma-kit',
+    name: 'Full Trauma Med-Kit',
+    description: 'Surgical Rebind kit that restores 100% HP, cures active diseases, and restores Stamina [6].',
+    cost: 4,
+    kind: 'consumable',
+    statEffect: 'Full Heal + Cure',
+  },
+  {
+    id: 'stamina-boost',
+    name: 'Adrenaline Stamina Surge',
+    description: 'Stim injector restoring 100% Stamina with 18s unlimited sprint & +25% agility [O].',
+    cost: 2,
+    kind: 'consumable',
+    statEffect: '18s Unlimited Stamina',
+  },
+  {
+    id: 'battery-overhaul',
+    name: 'High-Yield Battery Cell',
+    description: 'Upgrades your Rechargeable Battery Pack [I] to charge 80% faster everywhere.',
+    cost: 5,
+    kind: 'upgrade',
+    statEffect: '+80% Battery Recharge',
+  },
 ];
 
 export const WEATHER_OPTIONS: { id: WeatherKind; label: string; effect: string }[] = [
@@ -243,6 +269,7 @@ export const WEAPONS_CATALOG: Record<WeaponId, WeaponInfo> = {
     spread: 0,
     speed: 30,
     colorHex: 0x38bdf8,
+    weaponModelPath: '/assets/models/weapons/k-blaster-blaster-a.glb',
     description: 'Standard sidearm firing rapid hydro-plasma bolts.',
   },
   'scatter-shotgun': {
@@ -256,6 +283,7 @@ export const WEAPONS_CATALOG: Record<WeaponId, WeaponInfo> = {
     spread: 0.22,
     speed: 26,
     colorHex: 0xf59e0b,
+    weaponModelPath: '/assets/models/weapons/k-blaster-blaster-d.glb',
     description: '5-pellet close-range spread blast built for crowd control.',
     requiredSkill: 'scatter-shotgun',
   },
@@ -270,6 +298,7 @@ export const WEAPONS_CATALOG: Record<WeaponId, WeaponInfo> = {
     spread: 0.05,
     speed: 34,
     colorHex: 0xf97316,
+    weaponModelPath: '/assets/models/weapons/q-guns50-assaultrifle-1.glb',
     description: 'High-rate twin-bolt assault carbine for sustained firefights.',
     requiredSkill: 'thermal-carbine',
   },
@@ -284,6 +313,7 @@ export const WEAPONS_CATALOG: Record<WeaponId, WeaponInfo> = {
     spread: 0,
     speed: 44,
     colorHex: 0xa855f7,
+    weaponModelPath: '/assets/models/weapons/q-guns50-pistol-1.glb',
     description: 'Heavy holographic lance dealing massive precision damage.',
     requiredSkill: 'rail-cannon',
   },
@@ -295,6 +325,46 @@ export const WEAPON_LIST: WeaponInfo[] = [
   WEAPONS_CATALOG['thermal-carbine'],
   WEAPONS_CATALOG['cipher-rail'],
 ];
+
+export const MODULES_CATALOG: Record<ModuleId, ModuleDef> = {
+  'kinetic-recoil': {
+    id: 'kinetic-recoil',
+    name: 'Kinetic Recoil Stabiliser',
+    cost: 3,
+    summary: 'Boosts all weapon & melee attack power and tightens rapid-fire cycling.',
+    statLabel: '+15% Damage & Fire Rate',
+  },
+  'dynamo-battery': {
+    id: 'dynamo-battery',
+    name: 'Dynamo Battery Module',
+    cost: 3,
+    summary: 'Auto-trickles charge into your Rechargeable Battery Pack [I] and expands Max Energy.',
+    statLabel: '+60% Battery Charge & +25 Eng',
+  },
+  'aero-thruster': {
+    id: 'aero-thruster',
+    name: 'Aero Micro-Thrusters',
+    cost: 3,
+    summary: 'Reduces Stamina drain while sprinting/gliding and boosts top movement agility.',
+    statLabel: '+18% Agility & -40% Stamina Cost',
+  },
+  'cryo-filter': {
+    id: 'cryo-filter',
+    name: 'Cryo-Bio Scrub Module',
+    cost: 3,
+    summary: 'Hardens Sleeve plating against storms, Ash-Rot spores, and hostile hits.',
+    statLabel: '+5 Defence & -45% Contagion',
+  },
+  'tactical-scanner': {
+    id: 'tactical-scanner',
+    name: 'Cipher Pulse Scanner',
+    cost: 2,
+    summary: 'Reveals wildlife, vehicles, friendly NPCs, and Supply Crates on Sector Radar & Map.',
+    statLabel: '+20% XP & Full Recon Ping',
+  },
+};
+
+export const MODULE_LIST: ModuleDef[] = Object.values(MODULES_CATALOG);
 
 export const SKILL_TREE: SkillNodeDef[] = [
   // Branch 1: Brawler & Fighting Moves

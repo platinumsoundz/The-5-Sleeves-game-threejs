@@ -484,12 +484,14 @@ export async function buildCharacterFromConfig(config: CharacterConfig): Promise
   sleeveGlowLight.position.set(0.36, 0.94, 0.08);
   bodyGroup.add(sleeveGlowLight);
 
+  weaponAnchor.position.set(-0.34, 0.96, 0.24);
+  bodyGroup.add(weaponAnchor);
+
   if (config.weaponModel && config.weaponModel !== 'none') {
     const weapon = await modelManager.load(config.weaponModel, { scale: 0.72 });
     if (weapon) {
-      weapon.position.set(-0.34, 0.96, 0.24);
       weapon.rotation.y = Math.PI;
-      bodyGroup.add(weapon);
+      weaponAnchor.add(weapon);
     }
   }
 
@@ -533,6 +535,18 @@ export function setRigDomainColor(rig: ArticulatedCharacter, domain: ElementDoma
         mat.emissive.setHex(info.emissiveHex);
       }
     });
+  }
+}
+
+export async function swapRigWeapon(rig: ArticulatedCharacter, weaponModelPath: string): Promise<void> {
+  while (rig.weaponAnchor.children.length > 0) {
+    rig.weaponAnchor.remove(rig.weaponAnchor.children[0]);
+  }
+  if (!weaponModelPath || weaponModelPath === 'none') return;
+  const weapon = await modelManager.load(weaponModelPath, { scale: rig.isProcedural ? 0.75 : 0.72 });
+  if (weapon) {
+    weapon.rotation.y = Math.PI;
+    rig.weaponAnchor.add(weapon);
   }
 }
 

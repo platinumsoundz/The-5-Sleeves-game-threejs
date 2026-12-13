@@ -9,10 +9,10 @@ interface WorldMapModalProps {
   onClose: () => void;
 }
 
-const WORLD_MIN_X = -32;
-const WORLD_MAX_X = 32;
-const WORLD_MIN_Z = -34;
-const WORLD_MAX_Z = 30;
+const WORLD_MIN_X = -68;
+const WORLD_MAX_X = 68;
+const WORLD_MIN_Z = -64;
+const WORLD_MAX_Z = 60;
 
 function mapPercent(x: number, z: number): { left: string; top: string } {
   const px = Math.min(98, Math.max(2, ((x - WORLD_MIN_X) / (WORLD_MAX_X - WORLD_MIN_X)) * 100));
@@ -31,6 +31,10 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
   const cipherPt = mapPercent(-4.8, 12.5);
   const scoutPt = mapPercent(5.5, 14.5);
   const sanctuaryPt = mapPercent(0, 14);
+  const trainingPt = mapPercent(7.4, 17.5);
+  const westDeckPt = mapPercent(-30, 9.5);
+  const eastDeckPt = mapPercent(31, -3);
+  const northDeckPt = mapPercent(0, -34.5);
 
   return (
     <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-zinc-950/85 p-4">
@@ -41,9 +45,9 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
               <Compass className="h-4 w-4" />
             </span>
             <div>
-              <h3 className="text-base font-bold text-white">Sector 01 Tactical World Map</h3>
+              <h3 className="text-base font-bold text-white">Sector 01 Open-World Tactical Map</h3>
               <p className="text-xs text-zinc-400">
-                2036 Post-Collapse Layout · Safe Sanctuary, Elemental Pylons &amp; Tower 01 [M]
+                2036 Post-Collapse Open World · Sanctuary, Crater Outpost, Hydro Docks, Vehicles &amp; Tower 01 [M]
               </p>
             </div>
           </div>
@@ -70,18 +74,28 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
               }}
             />
 
+            {/* Sector Transit Roadways */}
+            <div
+              className="pointer-events-none absolute bg-zinc-800/75"
+              style={{ left: '47%', top: '6%', width: '6%', height: '86%' }}
+            />
+            <div
+              className="pointer-events-none absolute bg-zinc-800/75"
+              style={{ left: '8%', top: '56%', width: '84%', height: '6%' }}
+            />
+
             {/* North Tower Sector 01 Zone */}
             <div
               className="pointer-events-none absolute border border-purple-500/40 bg-purple-950/35"
-              style={{ left: '15%', top: '3%', width: '70%', height: '33%' }}
+              style={{ left: '16%', top: '3%', width: '68%', height: '34%' }}
             >
-              <span className="p-2 text-[10px] font-bold text-purple-300">North Tower Sector 01</span>
+              <span className="p-2 text-[10px] font-bold text-purple-300">North Tower Sector 01 &amp; Citadel</span>
             </div>
 
             {/* West Blighted Ashlands */}
             <div
               className="pointer-events-none absolute border border-amber-500/35 bg-amber-950/25"
-              style={{ left: '2%', top: '37%', width: '31%', height: '58%' }}
+              style={{ left: '2%', top: '38%', width: '34%', height: '56%' }}
             >
               <span className="p-2 text-[10px] font-bold text-amber-300">West Blighted Ashlands</span>
             </div>
@@ -89,7 +103,7 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
             {/* East Storm & Forge Ridge */}
             <div
               className="pointer-events-none absolute border border-sky-500/35 bg-sky-950/25"
-              style={{ right: '2%', top: '37%', width: '31%', height: '58%' }}
+              style={{ right: '2%', top: '38%', width: '34%', height: '56%' }}
             >
               <span className="block p-2 text-right text-[10px] font-bold text-sky-300">
                 East Storm &amp; Forge Ridge
@@ -102,13 +116,38 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
               style={{
                 left: sanctuaryPt.left,
                 top: sanctuaryPt.top,
-                width: '38%',
-                height: '38%',
+                width: '28%',
+                height: '30%',
               }}
             >
-              <div className="mt-2 text-center text-[10px] font-bold text-emerald-300">
-                Settlement Sanctuary (Safe)
+              <div className="mt-1.5 text-center text-[10px] font-bold text-emerald-300">
+                Sanctuary (Safe)
               </div>
+            </div>
+
+            {/* Glider Launch Decks */}
+            {[
+              { pt: westDeckPt, label: 'Ashlands Glider Tower' },
+              { pt: eastDeckPt, label: 'Forge Skyline Deck' },
+              { pt: northDeckPt, label: 'Citadel Lookout' },
+            ].map((deck, idx) => (
+              <div
+                key={`deck-${idx}`}
+                className="absolute -translate-x-1/2 -translate-y-1/2"
+                style={deck.pt}
+                title={deck.label}
+              >
+                <div className="h-3 w-3 rounded-sm border border-sky-200 bg-sky-500/80" />
+              </div>
+            ))}
+
+            {/* Training Dojo Pad */}
+            <div
+              className="absolute -translate-x-1/2 -translate-y-1/2"
+              style={trainingPt}
+              title="Sanctuary Training Dojo Pad"
+            >
+              <div className="h-3 w-3 rounded-full border border-amber-200 bg-amber-500/80" />
             </div>
 
             {/* Rebind Tower 01 */}
@@ -193,6 +232,66 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
                 className="absolute h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-emerald-400"
                 style={mapPercent(c.x, c.z)}
               />
+            ))}
+
+            {/* Unopened Supply Crates */}
+            {(minimap.crates ?? [])
+              .filter((cr) => !cr.opened)
+              .map((cr, idx) => (
+                <div
+                  key={`map-crate-${idx}`}
+                  className="absolute -translate-x-1/2 -translate-y-1/2"
+                  style={mapPercent(cr.x, cr.z)}
+                  title="Rebind Supply Crate [E]"
+                >
+                  <div className="h-2.5 w-2.5 rotate-45 border border-cyan-200 bg-cyan-400" />
+                </div>
+              ))}
+
+            {/* Friendly NPCs */}
+            {(minimap.npcs ?? []).map((npc, idx) => (
+              <div
+                key={`map-npc-${idx}`}
+                className="absolute -translate-x-1/2 -translate-y-1/2"
+                style={mapPercent(npc.x, npc.z)}
+                title={`Friendly NPC (${npc.role})`}
+              >
+                <div className="h-2.5 w-2.5 rounded-full border border-white bg-sky-400" />
+              </div>
+            ))}
+
+            {/* Vehicles */}
+            {(minimap.vehicles ?? []).map((veh, idx) => (
+              <div
+                key={`map-veh-${idx}`}
+                className="absolute -translate-x-1/2 -translate-y-1/2"
+                style={mapPercent(veh.x, veh.z)}
+                title={veh.occupied ? 'Active Vehicle' : 'Autonomous / Drivable Vehicle [E]'}
+              >
+                <div
+                  className={`h-2.5 w-3.5 rounded-sm border ${
+                    veh.occupied ? 'border-white bg-cyan-300' : 'border-amber-200 bg-amber-400'
+                  }`}
+                />
+              </div>
+            ))}
+
+            {/* Wildlife */}
+            {(minimap.wildlife ?? []).map((ani, idx) => (
+              <div
+                key={`map-wild-${idx}`}
+                className="absolute -translate-x-1/2 -translate-y-1/2"
+                style={mapPercent(ani.x, ani.z)}
+                title={`Wildlife: ${ani.kind}`}
+              >
+                <div
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    stats.equippedModules.includes('tactical-scanner')
+                      ? 'bg-lime-300 ring-1 ring-lime-200/70'
+                      : 'bg-lime-400/70'
+                  }`}
+                />
+              </div>
             ))}
 
             {/* Enemies & Boss */}
@@ -307,6 +406,22 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
                 <div className="flex items-center gap-2">
                   <span className="h-2.5 w-2.5 rounded-sm bg-sky-400" />
                   Cipher Terminal
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="h-2.5 w-2.5 rounded-sm border border-sky-200 bg-sky-500/80" />
+                  Glider Decks
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="h-2 w-3 rounded-sm border border-amber-200 bg-amber-400" />
+                  Vehicles
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="h-2 w-2 rotate-45 border border-cyan-200 bg-cyan-400" />
+                  Supply Crates
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="h-2 w-2 rounded-full bg-lime-400" />
+                  Wildlife &amp; NPCs
                 </div>
               </div>
             </div>

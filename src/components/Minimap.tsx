@@ -6,7 +6,7 @@ interface MinimapProps {
 }
 
 const RADAR_RADIUS = 56;
-const WORLD_RANGE = 32;
+const WORLD_RANGE = 66;
 
 function toRadarOffset(dx: number, dz: number): { x: number; y: number; clamped: boolean } {
   const scale = RADAR_RADIUS / WORLD_RANGE;
@@ -75,6 +75,59 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot }) => {
             <div
               key={`coin-${idx}`}
               className="absolute h-1 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-emerald-400"
+              style={{ left: pt.x, top: pt.y }}
+            />
+          );
+        })}
+
+        {/* Unopened Supply Crates */}
+        {(snapshot.crates ?? [])
+          .filter((cr) => !cr.opened)
+          .map((cr, idx) => {
+            const pt = toRadarOffset(cr.x - snapshot.playerX, cr.z - snapshot.playerZ);
+            if (pt.clamped) return null;
+            return (
+              <div
+                key={`crate-${idx}`}
+                className="absolute h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-cyan-400"
+                style={{ left: pt.x, top: pt.y }}
+              />
+            );
+          })}
+
+        {/* Vehicles */}
+        {(snapshot.vehicles ?? []).map((veh, idx) => {
+          const pt = toRadarOffset(veh.x - snapshot.playerX, veh.z - snapshot.playerZ);
+          return (
+            <div
+              key={`veh-${idx}`}
+              className={`absolute h-1.5 w-2 -translate-x-1/2 -translate-y-1/2 rounded-sm ${
+                veh.occupied ? 'bg-cyan-300' : 'bg-amber-400'
+              }`}
+              style={{ left: pt.x, top: pt.y }}
+            />
+          );
+        })}
+
+        {/* Friendly NPCs & Wildlife */}
+        {(snapshot.npcs ?? []).map((npc, idx) => {
+          const pt = toRadarOffset(npc.x - snapshot.playerX, npc.z - snapshot.playerZ);
+          if (pt.clamped) return null;
+          return (
+            <div
+              key={`npc-${idx}`}
+              className="absolute h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-sky-400"
+              style={{ left: pt.x, top: pt.y }}
+            />
+          );
+        })}
+        {(snapshot.wildlife ?? []).map((ani, idx) => {
+          const pt = toRadarOffset(ani.x - snapshot.playerX, ani.z - snapshot.playerZ);
+          if (pt.clamped) return null;
+          return (
+            <div
+              key={`wild-${idx}`}
+              className="absolute h-1 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-lime-400"
               style={{ left: pt.x, top: pt.y }}
             />
           );

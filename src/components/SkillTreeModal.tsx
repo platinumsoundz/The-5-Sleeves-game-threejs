@@ -1,11 +1,12 @@
 import React from 'react';
-import { Award, Crosshair, Dumbbell, Flame, Shield, Sparkles, Swords, X } from 'lucide-react';
-import { PlayerStats, SkillBranch, SkillId, TrainingDrillDef, WeaponId } from '../types/game';
-import { SKILL_TREE, TRAINING_DRILLS, WEAPON_LIST } from '../game/canon';
+import { Award, Cpu, Crosshair, Dumbbell, Flame, Shield, Sparkles, Swords, X } from 'lucide-react';
+import { ModuleId, PlayerStats, SkillBranch, SkillId, TrainingDrillDef, WeaponId } from '../types/game';
+import { MODULE_LIST, SKILL_TREE, TRAINING_DRILLS, WEAPON_LIST } from '../game/canon';
 
 interface SkillTreeModalProps {
   stats: PlayerStats;
   onUnlockSkill: (id: SkillId) => void;
+  onToggleModule: (id: ModuleId) => void;
   onSelectWeapon: (id: WeaponId) => void;
   onRunTraining: (id: TrainingDrillDef['id']) => void;
   onClose: () => void;
@@ -35,6 +36,7 @@ const BRANCHES: { id: SkillBranch; title: string; subtitle: string; icon: React.
 export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
   stats,
   onUnlockSkill,
+  onToggleModule,
   onSelectWeapon,
   onRunTraining,
   onClose,
@@ -182,6 +184,69 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
                 </div>
               );
             })}
+          </div>
+
+          {/* Equipable Sleeve Modules (Max 3 Active) */}
+          <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3.5">
+            <div className="mb-2.5 flex items-center justify-between">
+              <h4 className="flex items-center gap-1.5 text-xs font-bold text-white">
+                <Cpu className="h-4 w-4 text-cyan-400" />
+                Equipable Sleeve Modules (Hardware Augments)
+              </h4>
+              <span className="text-[11px] font-semibold tabular-nums text-cyan-300">
+                Slots: {stats.equippedModules.length} / 3 Active
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+              {MODULE_LIST.map((mod) => {
+                const unlocked = stats.unlockedModules.includes(mod.id);
+                const equipped = stats.equippedModules.includes(mod.id);
+                const slotsFull = !equipped && stats.equippedModules.length >= 3;
+                const canAction = unlocked ? !slotsFull : stats.skillPoints >= mod.cost;
+                return (
+                  <div
+                    key={mod.id}
+                    className={`flex flex-col justify-between rounded-xl border p-2.5 transition ${
+                      equipped
+                        ? 'border-cyan-400 bg-cyan-950/35'
+                        : unlocked
+                          ? 'border-zinc-700 bg-zinc-900/80'
+                          : 'border-zinc-800 bg-zinc-950/75'
+                    }`}
+                  >
+                    <div>
+                      <div className="text-xs font-bold text-white">{mod.name}</div>
+                      <div className="mt-0.5 text-[10px] font-semibold text-cyan-300">{mod.statLabel}</div>
+                      <p className="mt-1 text-[11px] leading-snug text-zinc-400">{mod.summary}</p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!canAction}
+                      onClick={() => onToggleModule(mod.id)}
+                      className={`mt-2.5 w-full rounded-lg py-1 text-[11px] font-bold transition ${
+                        equipped
+                          ? 'border border-cyan-400/60 bg-cyan-900/60 text-cyan-200 hover:bg-cyan-900'
+                          : unlocked
+                            ? slotsFull
+                              ? 'border border-zinc-800 bg-zinc-900 text-zinc-500'
+                              : 'bg-cyan-500 text-zinc-950 hover:bg-cyan-400'
+                            : canAction
+                              ? 'bg-purple-500 text-white hover:bg-purple-400'
+                              : 'border border-zinc-800 bg-zinc-900 text-zinc-500'
+                      }`}
+                    >
+                      {equipped
+                        ? 'Equipped (Click Remove)'
+                        : unlocked
+                          ? slotsFull
+                            ? 'Slots Full (3/3)'
+                            : 'Equip Module'
+                          : `Unlock (${mod.cost} SP)`}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
           {/* Sanctuary Training Drills */}

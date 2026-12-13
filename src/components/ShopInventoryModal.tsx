@@ -6,7 +6,7 @@ import { SHOP_ITEMS } from '../game/canon';
 interface ShopInventoryModalProps {
   stats: PlayerStats;
   onBuyItem: (itemId: string) => void;
-  onUseConsumable: (kind: 'med' | 'cell' | 'antidote') => void;
+  onUseConsumable: (kind: 'med' | 'cell' | 'antidote' | 'trauma' | 'stamina' | 'battery') => void;
   onClose: () => void;
 }
 
@@ -140,6 +140,53 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                 className="rounded-lg border border-teal-500/40 bg-teal-950/50 px-2.5 py-1 text-xs font-semibold text-teal-300 hover:border-teal-400 disabled:opacity-40"
               >
                 Use
+              </button>
+            </div>
+            <div className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
+              <div>
+                <div className="text-xs font-bold text-white">Trauma Kit [6]</div>
+                <div className="text-[10px] text-zinc-400">Owned: {stats.traumaKits} • 100% Heal</div>
+              </div>
+              <button
+                type="button"
+                disabled={
+                  stats.traumaKits <= 0 ||
+                  (stats.hp >= stats.maxHp && stats.disease === 'none' && stats.stamina >= stats.maxStamina)
+                }
+                onClick={() => onUseConsumable('trauma')}
+                className="rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-2.5 py-1 text-xs font-semibold text-emerald-300 hover:border-emerald-400 disabled:opacity-40"
+              >
+                Use
+              </button>
+            </div>
+            <div className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
+              <div>
+                <div className="text-xs font-bold text-white">Stamina Surge [O]</div>
+                <div className="text-[10px] text-zinc-400">Owned: {stats.staminaBoosts} • 18s Sprint</div>
+              </div>
+              <button
+                type="button"
+                disabled={stats.staminaBoosts <= 0}
+                onClick={() => onUseConsumable('stamina')}
+                className="rounded-lg border border-amber-500/40 bg-amber-950/50 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:border-amber-400 disabled:opacity-40"
+              >
+                Use
+              </button>
+            </div>
+            <div className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
+              <div>
+                <div className="text-xs font-bold text-white">Battery Pack [I]</div>
+                <div className="text-[10px] text-zinc-400">
+                  Charge: {Math.round(stats.batteryCharge)}% • Recharges
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={stats.batteryCharge < 15 || stats.energy >= stats.maxEnergy}
+                onClick={() => onUseConsumable('battery')}
+                className="rounded-lg border border-cyan-500/40 bg-cyan-950/50 px-2.5 py-1 text-xs font-semibold text-cyan-300 hover:border-cyan-400 disabled:opacity-40"
+              >
+                Drain
               </button>
             </div>
           </div>
