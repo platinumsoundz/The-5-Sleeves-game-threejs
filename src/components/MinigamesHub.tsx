@@ -9,6 +9,16 @@ import {
   sanitizeMinigameDomain, scoreCatch,
   type CastZone, type FishDef, type MinigamesBest, type ReelJudgement,
 } from '../game/minigames';
+import {
+  LANTERN_MAX_SCORE, LANTERN_PAIR_COUNT, createLanternSession, loadLanternDrift,
+  recordLanternSession, saveLanternDrift,
+  type LanternDriftState, type LanternSession, type LanternSnapshot,
+} from '../game/lanternDrift';
+import {
+  PULSE_COUNT, PULSE_MAX_SCORE, createPulseSession, loadPulseBell,
+  recordPulseSession, savePulseBell,
+  type PulseBellState, type PulseSession,
+} from '../game/pulseBell';
 import { UnityBackground } from './UnityBackground';
 import { useFocusTrap } from './accessibility';
 
@@ -21,7 +31,7 @@ interface MinigamesHubProps {
   onClose: () => void;
 }
 
-type Phase = 'hub' | 'casting' | 'waiting' | 'bite' | 'reeling' | 'result';
+type Phase = 'hub' | 'casting' | 'waiting' | 'bite' | 'reeling' | 'result' | 'lantern' | 'lantern-result' | 'pulse' | 'pulse-result';
 
 interface CastResult {
   caught: boolean;
@@ -57,6 +67,25 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
   const [reelWidth, setReelWidth] = useState(30);
   const [hits, setHits] = useState(0);
   const [misses, setMisses] = useState(0);
+  // Lantern Drift Pairs (lanternDrift.ts): same seeded deck/scoring as
+  // the 3D game; its record lives in its own local store.
+  const [lanternRecord, setLanternRecord] = useState<LanternDriftState>(
+    () => loadLanternDrift(window.localStorage),
+  );
+  const [lanternSnap, setLanternSnap] = useState<LanternSnapshot | null>(null);
+  const [lanternFeedback, setLanternFeedback] = useState('');
+  const [lanternResult, setLanternResult] = useState<string | null>(null);
+  const lanternSessionRef = useRef<LanternSession | null>(null);
+  // Pylon Pulse Rhythm (pulseBell.ts): same seeded plan/judging as the
+  // 3D game's Ember Bell; its record lives in its own local store.
+  const [pulseRecord, setPulseRecord] = useState<PulseBellState>(
+    () => loadPulseBell(window.localStorage),
+  );
+  const [pulseFeedback, setPulseFeedback] = useState('');
+  const [pulseLit, setPulseLit] = useState(false);
+  const [pulseResult, setPulseResult] = useState<string | null>(null);
+  const pulseSessionRef = useRef<PulseSession | null>(null);
+  const pulseStartedAtRef = useRef(0);
 
   const panelRef = useRef<HTMLDivElement | null>(null);
   const actionRef = useRef<HTMLButtonElement | null>(null);
@@ -227,6 +256,101 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
     reducedMotion, reelCentre, reelWidth, stopSweep,
   ]);
 
+  const startLantern = useCallback(() => {
+    const session = createLanternSession(Math.floor(Math.random() * 0x100000000));
+    lanternSessionRef.current = session;
+    setLanternSnap(session ? session.snapshot() : null);
+    setLanternResult(null);
+    setLanternFeedback('Twelve lanterns drift face-down. Flip two at a time to light all six pairs.');
+    setPhase('lantern');
+  }, []);
+
+  const flipLantern = useCallback((index: number) => {
+    const session = lanternSessionRef.current;
+    if (!session) return;
+    const flip = session.flip(index);
+    if (!flip) return;
+    if (flip.complete) {
+      const recorded = recordLanternSession(lanternRecord, session.payload());
+      if (recorded) {
+        saveLanternDrift(window.localStorage, recorded.state);
+        setLanternRecord(recorded.state);
+        setLanternResult(
+          `All ${LANTERN_PAIR_COUNT} pairs lit with ${recorded.result.mismatches} mismatches `
+          + `for ${recorded.result.score} of ${LANTERN_MAX_SCORE} points · grade `
+          + `${recorded.result.grade} — ${recorded.result.label}. ${recorded.result.reward}.`
+          + (recorded.result.personalBest ? ' New personal best!' : ''),
+        );
+      }
+      lanternSessionRef.current = null;
+      setLanternSnap(null);
+      setPhase('lantern-result');
+      return;
+    }
+    setLanternSnap(session.snapshot());
+    setLanternFeedback(flip.state === 'match'
+      ? `${flip.name} pair lit! ${flip.matchedPairs} of ${LANTERN_PAIR_COUNT} pairs · score ${flip.score}.`
+      : flip.state === 'mismatch'
+        ? `${flip.name} does not match — both lanterns dim. Memorise them, then flip again. Score ${flip.score}.`
+        : `${flip.name} glows. Find its pair.`);
+  }, [lanternRecord]);
+
+  const startPulse = useCallback(() => {
+    clearTimers();
+    const session = createPulseSession(Math.floor(Math.random() * 0x100000000));
+    pulseSessionRef.current = session;
+    setPulseResult(null);
+    setPulseLit(false);
+    setPulseFeedback(`Pulse 1 of ${PULSE_COUNT} is coming — strike as the bell flashes.`);
+    setPhase('pulse');
+    if (!session) return;
+    pulseStartedAtRef.current = performance.now();
+    const flashMs = reducedMotion ? 420 : 220;
+    session.plan().forEach((targetMs, index) => {
+      timersRef.current.push(window.setTimeout(() => {
+        if (pulseSessionRef.current !== session) return;
+        setPulseLit(true);
+        if (session.pulseIndex === index) {
+          setPulseFeedback(`Pulse ${index + 1} of ${PULSE_COUNT} — strike now! Score ${session.score}.`);
+        }
+        timersRef.current.push(window.setTimeout(() => setPulseLit(false), flashMs));
+      }, targetMs));
+    });
+  }, [clearTimers, reducedMotion]);
+
+  const strikePulse = useCallback(() => {
+    const session = pulseSessionRef.current;
+    if (!session) return;
+    const strike = session.strike(performance.now() - pulseStartedAtRef.current);
+    if (!strike) {
+      setPulseFeedback('Too soon — wait for the next pulse to land, then strike.');
+      return;
+    }
+    if (strike.complete) {
+      clearTimers();
+      const recorded = recordPulseSession(pulseRecord, session.payload());
+      if (recorded) {
+        savePulseBell(window.localStorage, recorded.state);
+        setPulseRecord(recorded.state);
+        setPulseResult(
+          `${recorded.result.perfects} of ${PULSE_COUNT} pulses perfect for `
+          + `${recorded.result.score} of ${PULSE_MAX_SCORE} points · grade `
+          + `${recorded.result.grade} — ${recorded.result.label}. ${recorded.result.reward}.`
+          + (recorded.result.personalBest ? ' New personal best!' : ''),
+        );
+      }
+      pulseSessionRef.current = null;
+      setPulseLit(false);
+      setPhase('pulse-result');
+      return;
+    }
+    const earlyLate = strike.offsetMs === 0 ? 'dead on'
+      : strike.offsetMs < 0 ? `${-strike.offsetMs}ms early` : `${strike.offsetMs}ms late`;
+    setPulseFeedback(
+      `Pulse ${strike.pulse}: ${strike.tier} (${earlyLate}) +${strike.points}. Score ${strike.score}. Next pulse coming…`,
+    );
+  }, [clearTimers, pulseRecord]);
+
   const chooseAttunement = (domain: ElementDomain) => {
     const safe = sanitizeMinigameDomain(domain);
     setAttunement(safe);
@@ -262,12 +386,16 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
           <div>
             <div className="sleeves-kicker">Guild Minigames • Display-Only Trials</div>
             <h2 id="minigames-title" className="sleeves-heading mt-1">
-              {phase === 'hub' ? 'Minigames Hub' : 'Sleeve Fishing'}
+              {phase === 'hub' ? 'Minigames Hub' : phase.startsWith('lantern') ? 'Lantern Drift Pairs' : phase.startsWith('pulse') ? 'Pylon Pulse Rhythm' : 'Sleeve Fishing'}
             </h2>
             <p className="mt-1 max-w-xl text-xs leading-relaxed text-zinc-300">
               {phase === 'hub'
-                ? 'One playable trial and locked shell slots for trials still to come. Records stay on this device.'
-                : 'Time the cast, wait for the bite, then land three reel hits. Leaving mid-cast abandons it.'}
+                ? 'Three playable trials and a locked shell slot for a trial still to come. Records stay on this device.'
+                : phase.startsWith('lantern')
+                  ? 'Flip two lanterns at a time and light all six pairs. Leaving mid-board abandons it.'
+                  : phase.startsWith('pulse')
+                    ? 'Strike as each of the eight pulses lands. Leaving mid-session abandons it.'
+                  : 'Time the cast, wait for the bite, then land three reel hits. Leaving mid-cast abandons it.'}
             </p>
           </div>
           <button type="button" onClick={onClose} className="sleeves-chip inline-flex items-center gap-1.5">
@@ -325,7 +453,9 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
                 >
                   <span className="sleeves-arena-rung-no" aria-hidden="true">
                     {slot.status === 'playable'
-                      ? <Fish className="mx-auto h-6 w-6" />
+                      ? (slot.id === 'lantern-drift-pairs'
+                        ? <Sparkles className="mx-auto h-6 w-6" />
+                        : <Fish className="mx-auto h-6 w-6" />)
                       : <Lock className="mx-auto h-6 w-6" />}
                   </span>
                   <span className="min-w-0 flex-1">
@@ -338,7 +468,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
                   {slot.status === 'playable' ? (
                     <button
                       type="button"
-                      onClick={startCast}
+                      onClick={slot.id === 'lantern-drift-pairs' ? startLantern : slot.id === 'pylon-pulse-rhythm' ? startPulse : startCast}
                       className="sleeves-chip sleeves-chip-active sleeves-arena-challenge inline-flex items-center gap-1.5"
                     >
                       <Waves className="h-3.5 w-3.5" aria-hidden="true" /> Play
@@ -421,6 +551,114 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
             <p className="text-[11px] text-zinc-400">
               Press Space, Enter, or tap the button. Timing is everything.
             </p>
+          </div>
+        )}
+
+        {phase === 'lantern' && lanternSnap && (
+          <div className="sleeves-minigames-stage">
+            <p className="sleeves-minigames-feedback" role="status" aria-live="polite">
+              {lanternFeedback}
+            </p>
+            <p className="text-[11px] text-zinc-400" role="status">
+              {lanternSnap.matchedPairs} of {LANTERN_PAIR_COUNT} pairs lit ·{' '}
+              {lanternSnap.mismatches} mismatches · score {lanternSnap.score} of {LANTERN_MAX_SCORE}
+              {lanternRecord.bestScore !== null
+                ? ` · personal best ${lanternRecord.bestScore}` : ''}
+            </p>
+            <div className="sleeves-lantern-grid" role="group" aria-label="Lantern Drift board: twelve lanterns">
+              {lanternSnap.cards.map((card) => (
+                <button
+                  key={card.index}
+                  type="button"
+                  disabled={card.state === 'matched'}
+                  aria-pressed={card.state !== 'face-down'}
+                  aria-label={card.state === 'face-down'
+                    ? `Lantern ${card.index + 1} of 12, face down. Flip it.`
+                    : `Lantern ${card.index + 1} of 12, ${card.name}, ${card.state === 'matched' ? 'pair lit' : 'face up'}.`}
+                  onClick={() => flipLantern(card.index)}
+                  className={`sleeves-lantern-card sleeves-lantern-${card.state}`}
+                >
+                  {card.glyph ?? '✧'}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" onClick={startLantern} className="sleeves-chip inline-flex items-center gap-1.5">
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Restart board
+              </button>
+              <button type="button" onClick={() => setPhase('hub')} className="sleeves-chip inline-flex items-center gap-1.5">
+                Abandon board
+              </button>
+            </div>
+          </div>
+        )}
+
+        {phase === 'lantern-result' && (
+          <div className="sleeves-minigames-stage">
+            <p className="sleeves-minigames-feedback" role="status">{lanternResult}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" onClick={startLantern} className="sleeves-chip sleeves-chip-active inline-flex items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> Drift again
+              </button>
+              <button type="button" onClick={() => setPhase('hub')} className="sleeves-chip inline-flex items-center gap-1.5">
+                Back to hub
+              </button>
+            </div>
+          </div>
+        )}
+
+        {phase === 'pulse' && (
+          <div className="sleeves-minigames-stage">
+            <p className="sleeves-minigames-feedback" role="status" aria-live="polite">
+              {pulseFeedback}
+            </p>
+            <div
+              className={`sleeves-pulse-flash ${pulseLit ? 'sleeves-pulse-lit' : ''}`}
+              aria-hidden="true"
+            >
+              ◉
+            </div>
+            <button
+              type="button"
+              onPointerDown={(e) => { e.preventDefault(); strikePulse(); }}
+              onKeyDown={(e) => {
+                if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat) {
+                  e.preventDefault();
+                  strikePulse();
+                }
+              }}
+              className="sleeves-chip sleeves-chip-active sleeves-minigames-action"
+            >
+              Strike!
+            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => { pulseSessionRef.current = null; clearTimers(); setPhase('hub'); }}
+                className="sleeves-chip inline-flex items-center gap-1.5"
+              >
+                Abandon session
+              </button>
+              {pulseRecord.bestScore !== null && (
+                <span className="text-[11px] text-zinc-400">
+                  Personal best {pulseRecord.bestScore} of {PULSE_MAX_SCORE}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {phase === 'pulse-result' && (
+          <div className="sleeves-minigames-stage">
+            <p className="sleeves-minigames-feedback" role="status">{pulseResult}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" onClick={startPulse} className="sleeves-chip sleeves-chip-active inline-flex items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> Ring again
+              </button>
+              <button type="button" onClick={() => setPhase('hub')} className="sleeves-chip inline-flex items-center gap-1.5">
+                Back to hub
+              </button>
+            </div>
           </div>
         )}
 

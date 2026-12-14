@@ -551,3 +551,13 @@ img,canvas,video{max-width:100%}
 /* On touch devices the party bar moves above the joystick thumb zone. */
 .sleeves-touch-ui .sleeves-party{bottom:auto;top:198px;width:min(248px,calc(100vw - 24px));max-height:32dvh;overflow-y:auto}
 @media(max-height:560px){.sleeves-touch-ui .sleeves-party{display:none}}
+.sleeves-lantern-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.sleeves-lantern-card { min-height: 56px; border-radius: 10px; border: 1px solid rgba(103,232,249,.45); background: linear-gradient(160deg, rgba(36,31,77,.9), rgba(16,28,61,.9)); color: #8fd8e8; font-size: 22px; font-weight: 800; cursor: pointer; }
+.sleeves-lantern-face-up { border-color: var(--sleeves-gold); color: var(--sleeves-gold); }
+.sleeves-lantern-matched { border-color: #e8c66f; color: #f5ecd8; background: linear-gradient(160deg, rgba(77,58,20,.9), rgba(36,31,77,.9)); box-shadow: 0 0 14px rgba(232,198,111,.35); cursor: default; }
+.sleeves-lantern-card:hover:not(:disabled), .sleeves-lantern-card:focus-visible { border-color: var(--sleeves-gold); outline: 2px solid rgba(103,232,249,.5); outline-offset: 2px; }
+@media (max-width: 640px) { .sleeves-lantern-grid { grid-template-columns: repeat(3, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .sleeves-lantern-card { animation: none; transition: none; } }
+.sleeves-pulse-flash { margin: 0 auto; width: 72px; height: 72px; display: grid; place-items: center; border-radius: 50%; border: 1px solid rgba(103,232,249,.45); background: linear-gradient(160deg, rgba(36,31,77,.9), rgba(16,28,61,.9)); color: #8fd8e8; font-size: 32px; }
+.sleeves-pulse-lit { border-color: var(--sleeves-gold); color: var(--sleeves-gold); background: linear-gradient(160deg, rgba(77,58,20,.9), rgba(36,31,77,.9)); box-shadow: 0 0 22px rgba(232,198,111,.55); }
+@media (prefers-reduced-motion: reduce) { .sleeves-pulse-flash { animation: none; transition: none; } }

@@ -40,7 +40,8 @@ export interface MinigameSlot {
 }
 
 /**
- * Hub catalogue. Only Sleeve Fishing is playable; the rest are original
+ * Hub catalogue. Sleeve Fishing, Lantern Drift Pairs and Pylon Pulse
+ * Rhythm are playable; the rest are original
  * locked shell slots (no game behind them yet) so the hub layout, records
  * and save shape are proven before more games are built.
  */
@@ -54,16 +55,14 @@ export const MINIGAME_SLOTS: readonly MinigameSlot[] = [
   {
     id: 'lantern-drift-pairs',
     title: 'Lantern Drift Pairs',
-    blurb: 'A memory trial among the tower lanterns, drifting on the golden mist.',
-    status: 'locked',
-    lockHint: 'Locked shell slot — arrives in a future Guild update.',
+    blurb: 'Twelve lanterns drift face-down in the golden mist. Flip two at a time and light all six pairs; mismatches dim the score.',
+    status: 'playable',
   },
   {
     id: 'pylon-pulse-rhythm',
     title: 'Pylon Pulse Rhythm',
-    blurb: 'Strike the pylon pulses on the beat to keep the circuit singing.',
-    status: 'locked',
-    lockHint: 'Locked shell slot — arrives in a future Guild update.',
+    blurb: 'Eight pulses ring from the pylon bell. Strike as each pulse lands — the closer to the ring, the brighter the note.',
+    status: 'playable',
   },
   {
     id: 'basalt-breaker-trials',
