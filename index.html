@@ -1,8 +1,12 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-GB">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Serif:wght@600;800&display=swap" rel="stylesheet" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#09090b" />
     <title>The 5 Sleeves Game</title>
     <meta
       name="description"
@@ -13,9 +17,10 @@
       property="og:description"
       content="A 3D action adventure and fighting game set in the 2036 post-collapse 5 Sleeves universe featuring Story Mode, 3D Fighting Mode, and Custom Character Studio."
     />
-  </head>
+  <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"></head>
   <body class="bg-zinc-950 text-zinc-100 antialiased overflow-hidden select-none">
     <div id="root"></div>
+    <noscript>The 5 Sleeves Game needs JavaScript enabled to play.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

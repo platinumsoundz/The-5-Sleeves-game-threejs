@@ -50,3 +50,15 @@ This repo is the home of the final 5 Sleeves game. It supersedes all previous 5 
 - Ajaye 3D model: v6 built in Blender from the Human Base Meshes stylised male (1.68 m, 17-bone rig). v7 to be built from the asset library. Curly hair is the main gap: the free Quaternius pack has no curly hairstyle and no Teen body.
 - Asset library landed on D: (see `docs/ASSET_LIBRARY.md`): Quaternius animations (43 actions), Shooter Asset Library (3,309 models), Unity/Godot controller templates.
 - Next: finish Ajaye v7, set up the Unity project in this repo, get Unity Starter Assets in, build story mode first, then fighting, then online.
+
+## Deployment & APK (owner deployment)
+
+Web: Vercel (Vite) — `npm run build`, output `dist`, see `vercel.json`.
+Android: Capacitor wrapper config in `capacitor.config.json`; owner build/signing steps in `docs/APK-BUILD.md`.
+
+**Decision pending:** this repo's "final game" claim vs the Unity game needs owner/Ashley confirmation before promotion or public redeployment. Nothing deploys without Ashley's explicit approval (see Working rules).
+
+## Local build status 2026-12-14 (final polish)
+Local-only work, no push from this account; other account pushes. Branches-only for Blueprint A handover work — no merge/publish without Ashley approval + Valerie go-ahead. Syntax/test-checked is not playtested.
+Includes: real BGM (Sakura Haze/Darkness Awaits/Ajaye jingle, hash-pinned; KungFu synth pending source), Unity menu backgrounds, Platinum Studioz startup video, Blueprint A mega-map (disc r4600, centre+Training Yard, settlements r2300, towers r3700, Dark region not domain), shared world design/sprites, menus/pause/skill/cash over Unity artwork with touch/mouse/arrows/WASD/D-pad, boss rush, NG+, companions+difficulty, replay/ghost, story, cosmetics, i18n/a11y, photo/daily, guild social, raids, marketplace, housing, mounts, minigames, season pass, region dressing, NPC dialogue/story, scenes/walk-ins/win-draw-lose where applicable.
+Owner steps: push, deploy, APK signing/appId freeze, Roblox Studio scan/DataStore/asset uploads+IDs, KungFu source, Guild canonical origin, device/phone playtest.

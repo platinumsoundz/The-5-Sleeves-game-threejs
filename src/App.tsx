@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   AtmospherePreset,
   BossStatus,
@@ -28,11 +28,128 @@ import {
   saveCustomCharacter,
 } from './game/canon';
 import { soundFX } from './game/audio';
-import { FiveSleevesEngine } from './game/FiveSleevesEngine';
+type FiveSleevesEngine = import('./game/FiveSleevesEngine').FiveSleevesEngine;
 import { MainMenu } from './components/MainMenu';
-import { StoryHUD } from './components/StoryHUD';
-import { FightingHUD } from './components/FightingHUD';
-import { CharacterStudio } from './components/CharacterStudio';
+import { UnityBackground } from './components/UnityBackground';
+import type { PanelTab } from './components/PresentationPanel';
+// saveTransfer is dynamically imported in the export/import handlers —
+// it is only needed on those clicks, not for first paint.
+
+// Heavy mode/panel UI is code-split: the menu shell loads first, and the
+// Three.js engine chunk (dynamically imported below) plus these panels are
+// fetched on demand instead of blocking first paint.
+const StoryHUD = lazy(() => import('./components/StoryHUD').then((m) => ({ default: m.StoryHUD })));
+const FightingHUD = lazy(() => import('./components/FightingHUD').then((m) => ({ default: m.FightingHUD })));
+const CharacterStudio = lazy(() => import('./components/CharacterStudio').then((m) => ({ default: m.CharacterStudio })));
+const PresentationPanel = lazy(() => import('./components/PresentationPanel').then((m) => ({ default: m.PresentationPanel })));
+const ArenaLadder = lazy(() => import('./components/ArenaLadder').then((m) => ({ default: m.ArenaLadder })));
+const BossRush = lazy(() => import('./components/BossRush').then((m) => ({ default: m.BossRush })));
+const Raid = lazy(() => import('./components/Raid').then((m) => ({ default: m.Raid })));
+const PrestigePanel = lazy(() => import('./components/PrestigePanel').then((m) => ({ default: m.PrestigePanel })));
+const Leaderboards = lazy(() => import('./components/Leaderboards').then((m) => ({ default: m.Leaderboards })));
+const GuildSocial = lazy(() => import('./components/GuildSocial').then((m) => ({ default: m.GuildSocial })));
+const Marketplace = lazy(() => import('./components/Marketplace').then((m) => ({ default: m.Marketplace })));
+const HomeBasePanel = lazy(() => import('./components/HomeBase').then((m) => ({ default: m.HomeBasePanel })));
+const MountsPanel = lazy(() => import('./components/Mounts').then((m) => ({ default: m.MountsPanel })));
+const MinigamesHub = lazy(() => import('./components/MinigamesHub').then((m) => ({ default: m.MinigamesHub })));
+const BattlePassPanel = lazy(() => import('./components/BattlePass').then((m) => ({ default: m.BattlePassPanel })));
+const ReplayControls = lazy(() => import('./components/Leaderboards').then((m) => ({ default: m.ReplayControls })));
+
+// On-demand / story-only UI: Tutorial opens from the menu button, and
+// PartyBar/WorldEventBanner only render in story mode (alongside the
+// already-lazy StoryHUD), so none of them belong in the entry chunk.
+const Tutorial = lazy(() => import('./components/Tutorial').then((m) => ({ default: m.Tutorial })));
+const PartyBar = lazy(() => import('./components/PartyBar').then((m) => ({ default: m.PartyBar })));
+const WorldEventBanner = lazy(() => import('./components/WorldEvents').then((m) => ({ default: m.WorldEventBanner })));
+const NpcStoryPanel = lazy(() => import('./components/NpcStoryPanel').then((m) => ({ default: m.NpcStoryPanel })));
+const StoryScene = lazy(() => import('./components/StoryScene').then((m) => ({ default: m.StoryScene })));
+import { sceneForQuest, type StoryScene as StorySceneDef } from './game/storyScenes';
+import type { BossRushResultsView } from './components/BossRush';
+import type { RaidResultsView, RaidStartChoice } from './components/Raid';
+import { StyleRankPlaque, PersonalBestsPanel, PhotoModeOverlay } from './components/StyleBestsPhoto';
+import {
+  loadTutorialState, saveTutorialState, shouldAutoOpenTutorial, type TutorialState,
+} from './game/tutorial';
+import { SeasonalEventCard } from './components/SeasonalEvent';
+import { createParty, type PartyState } from './game/party';
+import { DEFAULT_PHOTO, PHOTO_FILTER_CSS, loadBests, saveBests, updateBests, type PersonalBests, type PhotoState } from './game/style-bests-photo';
+import {
+  bgmCueForMode, effectiveReducedMotion, effectiveScreenShake, loadSettings, saveSettings,
+  modeTransitionKind, startupOverlayModel, startupVideoUri, STARTUP_SESSION_KEY,
+  TRANSITION_FADE_MS, unlockedAchievements, type PresentationSettings,
+} from './game/presentation';
+import {
+  loadPrestige, mergeAchievementIds, mergeBests, prestigeEligibility,
+  prestigeSummary as prestigeSummaryText, prestigeTitle, recordPrestige,
+  savePrestige, type PrestigeState,
+} from './game/prestige';
+import { StartupOverlay } from './components/StartupOverlay';
+import { I18nProvider, useI18n } from './i18n/i18n';
+import { formatNumber, translate, type LocaleCode, type MessageKey } from './i18n/locales';
+import { AnnouncerProvider, useAnnounce } from './components/accessibility';
+import { useMenuNavigation } from './components/menuNavigation';
+import {
+  ARENA_RUNGS, loadLadder, rankTitle, recordArenaResult, resetLadder, saveLadder,
+  type ArenaLadderState, type ArenaResult, type ArenaRung,
+} from './game/arenaLadder';
+import {
+  BOSS_RUSH_BOSSES, BOSS_RUSH_TOTAL, bossRushFighterConfig, formatRunTime,
+  loadBossRushBest, recordBossRushRun, resetBossRushBest, saveBossRushBest,
+  type BossRushBest,
+} from './game/bossRush';
+import {
+  addReplay, bestGhostFor, loadGhostEnabled, loadReplays, parseReplay,
+  removeReplay, replayLabel, saveGhostEnabled, saveReplays, type MatchReplay,
+} from './game/replay';
+import {
+  addArenaEntry, addBossRushEntry, addRaidEntry, clearLeaderboards, loadLeaderboards,
+  saveLeaderboards, type LeaderboardStore,
+} from './game/leaderboards';
+import {
+  RAIDS, loadRaidRecords, raidBest, raidById, raidFighterConfig, raidPhaseModifiers,
+  raidStageIndex, raidUnlocked, recordRaidRun, resetRaidRecords, saveRaidRecords,
+  totalRaidClears, type RaidDef, type RaidRecords,
+} from './game/raid';
+import { EmoteWheel, WardrobePanel, WardrobePlaque } from './components/Wardrobe';
+import { loadSeasonal, seasonalProgress, seasonalWindow } from './game/seasonal';
+import {
+  claimDailyLogin, dailyLoginSummary, loadDailyLogin, saveDailyLogin,
+  type DailyLoginState,
+} from './game/dailyLogin';
+import { createShareCardBlob } from './game/shareCard';
+import {
+  guildContribution, guildSocialSummary, loadGuildSocial, saveGuildSocial,
+  type GuildSocialState,
+} from './game/guildSocial';
+import {
+  loadMarketplace, marketplaceSummary, saveMarketplace,
+  type MarketplaceState,
+} from './game/marketplace';
+import {
+  EMPTY_EMOTE_STATE, activeEmote, emoteCooldownRemainingMs, equipCosmetic,
+  loadWardrobe, mergeWardrobeUnlocks, saveWardrobe, tryTriggerEmote,
+  wardrobeSummary as wardrobeSummaryText, wardrobeVisual,
+  type CosmeticCategory, type EmoteState, type WardrobeMilestones, type WardrobeState,
+} from './game/wardrobe';
+import {
+  homeBaseSummary as homeBaseSummaryText, loadHomeBase, mergeHomeBaseUnlocks,
+  saveHomeBase, type HomeBaseState,
+} from './game/homeBase';
+import {
+  effectiveSelectedMount, loadMounts, mergeMountUnlocks, mountSummary as mountSummaryText,
+  recordSummon, saveMounts, selectMount, type MountState,
+} from './game/mounts';
+import {
+  loadMinigamesBest, minigamesSummary, saveMinigamesBest, type MinigamesBest,
+} from './game/minigames';
+import {
+  loadNpcStory, saveNpcStory, type NpcStoryState,
+} from './game/npcStory';
+import {
+  battlePassSummary as battlePassSummaryText, claimAllBattlePassTiers,
+  claimBattlePassTier, loadBattlePass, saveBattlePass, totalBattlePassClaims,
+  type BattlePassRecords, type BattlePassState,
+} from './game/battlePass';
 
 const INITIAL_STATS: PlayerStats = {
   hp: 100,
@@ -62,6 +179,7 @@ const INITIAL_STATS: PlayerStats = {
   staminaBoosts: 1,
   energyCells: 1,
   antidotes: 1,
+  materials: { salvage: 2, fibre: 2, 'cell-scrap': 1, herb: 1 },
   disease: 'none',
   contamination: 0,
   immunityTimer: 0,
@@ -88,6 +206,10 @@ const INITIAL_STATS: PlayerStats = {
   isGrounded: true,
   inVehicle: false,
   vehicleName: null,
+  mountedId: null,
+  mountName: null,
+  mountStamina: 0,
+  mountStaminaMax: 0,
   cameraMode: 'third-person',
 };
 
@@ -153,19 +275,186 @@ const INITIAL_CIPHER_LOGS: CipherLogEntry[] = [
   },
 ];
 
+/** Announces screen changes to screen readers (polite, not on first load). */
+function ModeAnnouncer({ mode }: { mode: GameMode }) {
+  const announce = useAnnounce();
+  const { t } = useI18n();
+  const firstRef = useRef(true);
+  useEffect(() => {
+    if (firstRef.current) { firstRef.current = false; return; }
+    const key: MessageKey = mode === 'boss-rush' ? 'mode.bossRush' : mode === 'raid' ? 'mode.raid' : `mode.${mode}` as MessageKey;
+    announce(t('app.modeChanged', { mode: t(key) }));
+    // t identity changes with locale; announcing on locale change alone
+    // would be noise (the language change itself is announced in Settings).
+  }, [mode]);
+  return null;
+}
+
+/** Announces summon/dismount (incl. combat auto-dismount) to screen readers. */
+function MountAnnouncer({ mountedId, mountName }: { mountedId: string | null; mountName: string | null }) {
+  const announce = useAnnounce();
+  const prevRef = useRef<{ id: string | null; name: string | null }>({ id: null, name: null });
+  useEffect(() => {
+    const prev = prevRef.current;
+    if (mountedId && mountedId !== prev.id) {
+      announce(`${mountName ?? 'Mount'} summoned. Shift boosts on mount stamina. Comma dismounts.`);
+    } else if (!mountedId && prev.id) {
+      announce(`${prev.name ?? 'Mount'} dismissed. You are on foot.`);
+    }
+    prevRef.current = { id: mountedId, name: mountName ?? prev.name };
+  }, [mountedId, mountName, announce]);
+  return null;
+}
+
 export function App() {
+  useMenuNavigation();
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<FiveSleevesEngine | null>(null);
 
   const [mode, setMode] = useState<GameMode>('menu');
   const [assetsReady, setAssetsReady] = useState(false);
-  const [muted, setMuted] = useState(false);
-  const [cameraSensitivity, setCameraSensitivity] = useState(1.0);
+  const [settings, setSettings] = useState<PresentationSettings>(() => loadSettings());
+  // Latest settings for the async engine bootstrap (difficulty etc. may
+  // change in the menu before the Three.js chunk finishes loading).
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const muted = settings.muted;
+  const cameraSensitivity = settings.cameraSensitivity;
+  // Platinum Studioz launch overlay: once per session, skipped for
+  // reduced motion / data-saver; video only if the startup slot is
+  // runtimeEligible + hash-pinned (currently fallback logo/text).
+  const [startup] = useState(() => {
+    let alreadySeen = false;
+    try { alreadySeen = sessionStorage.getItem(STARTUP_SESSION_KEY) === '1'; } catch { /* private mode */ }
+    const connection = (navigator as Navigator & {
+      connection?: { saveData?: boolean; effectiveType?: string };
+    }).connection;
+    return startupOverlayModel({
+      reducedMotion: effectiveReducedMotion(settings),
+      saveData: connection?.saveData === true,
+      effectiveType: connection?.effectiveType ?? '',
+      alreadySeen,
+    });
+  });
+  const [startupDone, setStartupDone] = useState(false);
+  useEffect(() => {
+    try { sessionStorage.setItem(STARTUP_SESSION_KEY, '1'); } catch { /* once-per-load still holds */ }
+  }, []);
+  const startupUri = startupVideoUri();
+  // Menu<->game fade veil (skipped under reduced motion).
+  const [veilKind, setVeilKind] = useState<'menu-to-game' | 'game-to-menu' | null>(null);
+  const prevModeRef = useRef<GameMode>('menu');
+  useEffect(() => {
+    const kind = modeTransitionKind(prevModeRef.current, mode);
+    prevModeRef.current = mode;
+    if (!kind || effectiveReducedMotion(settings)) return;
+    setVeilKind(kind);
+    const timer = window.setTimeout(() => setVeilKind(null), TRANSITION_FADE_MS + 60);
+    return () => window.clearTimeout(timer);
+    // settings is read for the reduced-motion guard at transition time only
+  }, [mode]);
   const [atmosphere, setAtmosphere] = useState<AtmospherePreset>('daylight');
   const [rainEnabled, setRainEnabled] = useState(false);
   const [weather, setWeather] = useState<WeatherKind>('clear');
   const [autoWeather, setAutoWeather] = useState(true);
   const [musicTrack, setMusicTrack] = useState<MusicTrackId>('off');
+  const [panelTab, setPanelTab] = useState<PanelTab | null>(null);
+  const [bests, setBests] = useState<PersonalBests>(() => loadBests());
+  const [photo, setPhoto] = useState<PhotoState>(DEFAULT_PHOTO);
+  // Daily login streak + display-only plaques (UTC, on-device; see
+  // dailyLogin.ts). Claiming grants nothing and sends nothing.
+  const [dailyLogin, setDailyLogin] = useState<DailyLoginState>(() => loadDailyLogin());
+  const [dailyLoginNotice, setDailyLoginNotice] = useState('');
+  const [party, setParty] = useState<PartyState>(() => createParty([]));
+  const [tutorial, setTutorial] = useState<TutorialState>(() => loadTutorialState());
+  const [tutorialOpen, setTutorialOpen] = useState(() => shouldAutoOpenTutorial(loadTutorialState()));
+  const [ladder, setLadder] = useState<ArenaLadderState>(() => loadLadder());
+  // Active ladder match: rung being fought, fighter choice, banked result.
+  const [arenaRun, setArenaRun] = useState<{ rung: number; useCustom: boolean; result: ArenaResult | null } | null>(null);
+  const arenaRecordedRef = useRef<string | null>(null);
+  // Boss Rush: personal best plus the live run (boss index, run clock start,
+  // splits, banked results). activeBossRunIdRef guards the delayed
+  // next-boss / results transitions so abandoning or restarting a run can
+  // never let a stale timer advance the wrong run.
+  // New Game+ / Prestige record (tier, carried achievements/cosmetics/bests).
+  const [prestige, setPrestige] = useState<PrestigeState>(() => loadPrestige());
+  const [prestigeOpen, setPrestigeOpen] = useState(false);
+  const [bossBest, setBossBest] = useState<BossRushBest>(() => loadBossRushBest());
+  const [bossRun, setBossRun] = useState<{
+    runId: number;
+    bossIndex: number;
+    useCustom: boolean;
+    startedAtMs: number;
+    bossesCleared: number;
+    splitsMs: number[];
+    finalElapsedMs: number | null;
+    results: BossRushResultsView | null;
+  } | null>(null);
+  const [runClockMs, setRunClockMs] = useState(0);
+  const bossRunIdRef = useRef(0);
+  const activeBossRunIdRef = useRef<number | null>(null);
+  const bossRecordedRef = useRef<string | null>(null);
+  const bossTimeoutRef = useRef<number | null>(null);
+  // Raid / World Boss: records plus the live attempt (raid, phase index,
+  // run-clock start, splits, banked results), guarded like Boss Rush so a
+  // stale timer can never advance an abandoned/restarted attempt.
+  const [raidRecords, setRaidRecords] = useState<RaidRecords>(() => loadRaidRecords());
+  const [raidRun, setRaidRun] = useState<{
+    runId: number;
+    raidId: string;
+    phaseIndex: number;
+    useCustom: boolean;
+    difficulty: RaidStartChoice['difficulty'];
+    ngTier: number;
+    startedAtMs: number;
+    phasesCleared: number;
+    splitsMs: number[];
+    finalElapsedMs: number | null;
+    results: RaidResultsView | null;
+  } | null>(null);
+  const [raidClockMs, setRaidClockMs] = useState(0);
+  const raidRunIdRef = useRef(0);
+  const activeRaidRunIdRef = useRef<number | null>(null);
+  const raidRecordedRef = useRef<string | null>(null);
+  const raidTimeoutRef = useRef<number | null>(null);
+  // Records & Replays: local leaderboard history, replay/ghost library,
+  // ghost-racer toggle and replay playback chrome state.
+  const [leaderboards, setLeaderboards] = useState<LeaderboardStore>(() => loadLeaderboards());
+  const [replays, setReplays] = useState<MatchReplay[]>(() => loadReplays());
+  const [ghostEnabled, setGhostEnabled] = useState<boolean>(() => loadGhostEnabled());
+  const [recordsOpen, setRecordsOpen] = useState(false);
+  const [replayNotice, setReplayNotice] = useState('');
+  const [playback, setPlayback] = useState<{
+    replay: MatchReplay; progressMs: number; playing: boolean; speed: number;
+  } | null>(null);
+  const lastReplayRef = useRef<MatchReplay | null>(null);
+
+  const closeTutorial = useCallback((furthestStep: number) => {
+    setTutorial((prev) => {
+      const next = { ...prev, seen: true, step: Math.max(prev.step, furthestStep) };
+      saveTutorialState(next);
+      return next;
+    });
+    setTutorialOpen(false);
+  }, []);
+
+  const completeTutorial = useCallback(() => {
+    setTutorial((prev) => {
+      const next = { seen: true, completed: true, step: prev.step };
+      saveTutorialState(next);
+      return next;
+    });
+    setTutorialOpen(false);
+  }, []);
+  const [, setSystemMotionTick] = useState(0);
+
+  useEffect(() => {
+    const query = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (!query) return;
+    const onChange = () => setSystemMotionTick((v) => v + 1);
+    query.addEventListener?.('change', onChange);
+    return () => query.removeEventListener?.('change', onChange);
+  }, []);
 
   const [stats, setStats] = useState<PlayerStats>(INITIAL_STATS);
   const [missions, setMissions] = useState<MissionObjective[]>([]);
@@ -180,6 +469,46 @@ export function App() {
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [cipherLogs, setCipherLogs] = useState<CipherLogEntry[]>(INITIAL_CIPHER_LOGS);
 
+  // Wardrobe cosmetics + emotes (display-only, zero gameplay stats).
+  const [wardrobe, setWardrobe] = useState<WardrobeState>(() => loadWardrobe());
+  // Guild/clan + friends local shell (display-only, this device only).
+  const [guildSocial, setGuildSocial] = useState<GuildSocialState>(() => loadGuildSocial());
+  const [guildOpen, setGuildOpen] = useState(false);
+  // Trading/marketplace local shell (display-only drafts + watchlist;
+  // inventory counts derive from stats, never from this slot).
+  const [marketplace, setMarketplace] = useState<MarketplaceState>(() => loadMarketplace());
+  const [marketplaceOpen, setMarketplaceOpen] = useState(false);
+  // Home Base housing shell (display-only plot; unlocks derive from the
+  // same milestones as the wardrobe — see homeBase.ts).
+  const [homeBase, setHomeBase] = useState<HomeBaseState>(() => loadHomeBase());
+  const [homeBaseOpen, setHomeBaseOpen] = useState(false);
+  const [homeBaseNotice, setHomeBaseNotice] = useState('');
+  const [wardrobeOpen, setWardrobeOpen] = useState(false);
+  const [wardrobeNotice, setWardrobeNotice] = useState('');
+  // Mounts & summonable vehicles (story traversal; unlocks derive from the
+  // same milestones as the wardrobe — see mounts.ts).
+  const [mounts, setMounts] = useState<MountState>(() => loadMounts());
+  const [mountsOpen, setMountsOpen] = useState(false);
+  // Guild Minigames hub shell (Sleeve Fishing playable, locked slots beside
+  // it; display-only records on this device — see minigames.ts).
+  const [minigamesBest, setMinigamesBest] = useState<MinigamesBest>(() => loadMinigamesBest());
+  const [minigamesOpen, setMinigamesOpen] = useState(false);
+  // Battle pass / season pass display-only shell (free track plaques
+  // tied to the seasonal festival; see battlePass.ts).
+  const [battlePass, setBattlePass] = useState<BattlePassState>(() => loadBattlePass());
+  const [battlePassOpen, setBattlePassOpen] = useState(false);
+  // Branching NPC dialogue / region chapters / schedules (display-only).
+  const [npcStory, setNpcStory] = useState<NpcStoryState>(() => loadNpcStory());
+  const [npcStoryOpen, setNpcStoryOpen] = useState(false);
+  const [npcDialogueId, setNpcDialogueId] = useState<string | null>(null);
+  // Staged story/NPC dialogue scene (storyScenes.ts): presentation only,
+  // skippable, camera staged in-engine; grants/completes nothing.
+  const [activeStoryScene, setActiveStoryScene] = useState<StorySceneDef | null>(null);
+  const [mountNotice, setMountNotice] = useState('');
+  const [seasonalBadges, setSeasonalBadges] = useState<string[]>(() => loadSeasonal().badges);
+  const [emoteState, setEmoteState] = useState<EmoteState>(EMPTY_EMOTE_STATE);
+  const [emoteOpen, setEmoteOpen] = useState(false);
+  const [emoteNowMs, setEmoteNowMs] = useState(() => Date.now());
   const [activeHeroName, setActiveHeroName] = useState('Ajaye');
   const [customConfig, setCustomConfig] = useState<CharacterConfig>(() => loadSavedCustomCharacter());
   const [savedNotice, setSavedNotice] = useState(false);
@@ -198,11 +527,212 @@ export function App() {
     }, 750);
   }, []);
 
+  // Wardrobe unlock milestones: every source the game already records.
+  const wardrobeMilestones: WardrobeMilestones = {
+    achievementIds: mergeAchievementIds(
+      prestige.carriedAchievementIds,
+      unlockedAchievements(stats, fightState),
+    ),
+    arenaHighestCleared: ladder.highestCleared,
+    bossRushBestBossesCleared: bossBest.bestBossesCleared,
+    bossRushClears: bossBest.clears,
+    prestigeHighestTier: prestige.highestTier,
+    seasonalBadges,
+  };
+  // Season-pass progress derives from the same records, plus daily
+  // plaques and the live festival's objectives. Points are never stored.
+  const battlePassWindow = seasonalWindow();
+  const battlePassObjectives = battlePassWindow.active
+    ? seasonalProgress(battlePassWindow, loadSeasonal(), stats)
+    : [];
+  const battlePassObjectivesComplete = battlePassObjectives.filter((o) => o.complete).length;
+  const battlePassRecords: BattlePassRecords = {
+    ...wardrobeMilestones,
+    dailyTotalClaims: dailyLogin.totalClaims,
+    seasonalObjectivesComplete: battlePassObjectivesComplete,
+    seasonalObjectivesTotal: battlePassObjectives.length,
+  };
+  const battlePassAchievementKey = wardrobeMilestones.achievementIds.join(',');
+  const handleClaimBattlePassTier = useCallback((tierId: string): boolean => {
+    const result = claimBattlePassTier(battlePass, battlePassWindow, battlePassRecords, tierId);
+    if (!result.claimed) return false;
+    saveBattlePass(result.state);
+    setBattlePass(result.state);
+    soundFX.playCipherBlip();
+    appendCipherLog('REBIND', `Season Pass tier ${result.tier.tier} plaque claimed (${battlePassWindow.event.title}). Display-only — no stats, no cost.`);
+    return true;
+    // battlePassWindow/battlePassRecords are rebuilt each render from the
+    // primitive records below.
+  }, [battlePass, battlePassWindow.instance, battlePassWindow.active,
+    battlePassAchievementKey, ladder.highestCleared, bossBest.bestBossesCleared,
+    bossBest.clears, prestige.highestTier, seasonalBadges, dailyLogin.totalClaims,
+    battlePassObjectivesComplete, appendCipherLog]);
+  const handleClaimAllBattlePass = useCallback((): number => {
+    const { state: next, claimedCount } = claimAllBattlePassTiers(
+      battlePass, battlePassWindow, battlePassRecords,
+    );
+    if (claimedCount === 0) return 0;
+    saveBattlePass(next);
+    setBattlePass(next);
+    soundFX.playCipherBlip();
+    appendCipherLog('REBIND', `Season Pass: ${claimedCount} tier plaque${claimedCount === 1 ? '' : 's'} claimed (${battlePassWindow.event.title}). Display-only — no stats, no cost.`);
+    return claimedCount;
+    // See handleClaimBattlePassTier for the dependency note.
+  }, [battlePass, battlePassWindow.instance, battlePassWindow.active,
+    battlePassAchievementKey, ladder.highestCleared, bossBest.bestBossesCleared,
+    bossBest.clears, prestige.highestTier, seasonalBadges, dailyLogin.totalClaims,
+    battlePassObjectivesComplete, appendCipherLog]);
+  const selectedMount = effectiveSelectedMount(mounts, wardrobeMilestones);
+  const selectedMountId = selectedMount?.id ?? null;
+  const selectedMountRef = useRef(selectedMountId);
+  selectedMountRef.current = selectedMountId;
+  const wardrobeVisualNow = wardrobeVisual(wardrobe, wardrobeMilestones);
+  const wardrobeVisualRef = useRef(wardrobeVisualNow);
+  wardrobeVisualRef.current = wardrobeVisualNow;
+  const wardrobeAchievementKey = wardrobeMilestones.achievementIds.join(',');
+
+  // Bank milestone-derived unlocks into the persisted wardrobe slot so a
+  // later story reset can never re-lock them; announce each batch once.
+  useEffect(() => {
+    const { state: next, newlyUnlocked } = mergeWardrobeUnlocks(wardrobe, wardrobeMilestones);
+    if (newlyUnlocked.length === 0) return;
+    saveWardrobe(next);
+    setWardrobe(next);
+    const names = newlyUnlocked.map((c) => c.name).join(', ');
+    setWardrobeNotice(`Wardrobe unlocked: ${names} (display-only).`);
+    appendCipherLog('REBIND', `Wardrobe unlocked: ${names}. Display-only — no stats, no cost.`);
+    // wardrobeMilestones is rebuilt each render; its primitive fields are
+    // the real dependencies.
+  }, [wardrobe, wardrobeAchievementKey, ladder.highestCleared, bossBest.bestBossesCleared,
+    bossBest.clears, prestige.highestTier, seasonalBadges, appendCipherLog]);
+
+  useEffect(() => {
+    if (!wardrobeNotice) return;
+    const timer = window.setTimeout(() => setWardrobeNotice(''), 7000);
+    return () => window.clearTimeout(timer);
+  }, [wardrobeNotice]);
+
+  // Bank milestone-derived home-base unlocks into the persisted slot so a
+  // later story reset can never re-lock them; announce each batch once.
+  useEffect(() => {
+    const { state: next, newlyUnlocked } = mergeHomeBaseUnlocks(homeBase, wardrobeMilestones);
+    if (newlyUnlocked.length === 0) return;
+    saveHomeBase(next);
+    setHomeBase(next);
+    const names = newlyUnlocked.map((item) => item.name).join(', ');
+    setHomeBaseNotice(`Home Base unlocked: ${names} (display-only).`);
+    appendCipherLog('REBIND', `Home Base unlocked: ${names}. Display-only — no stats, no cost.`);
+    // wardrobeMilestones is rebuilt each render; its primitive fields are
+    // the real dependencies.
+  }, [homeBase, wardrobeAchievementKey, ladder.highestCleared, bossBest.bestBossesCleared,
+    bossBest.clears, prestige.highestTier, seasonalBadges, appendCipherLog]);
+
+  useEffect(() => {
+    if (!homeBaseNotice) return;
+    const timer = window.setTimeout(() => setHomeBaseNotice(''), 7000);
+    return () => window.clearTimeout(timer);
+  }, [homeBaseNotice]);
+
+  // Bank milestone-derived mount unlocks into the persisted slot so a
+  // later story reset can never re-lock them; announce each batch once.
+  useEffect(() => {
+    const { state: next, newlyUnlocked } = mergeMountUnlocks(mounts, wardrobeMilestones);
+    if (newlyUnlocked.length === 0 && next === mounts) return;
+    saveMounts(next);
+    setMounts(next);
+    if (newlyUnlocked.length > 0) {
+      const names = newlyUnlocked.map((m) => m.name).join(', ');
+      setMountNotice(`Mount unlocked: ${names} — summon with [,] in Story Mode.`);
+      appendCipherLog('REBIND', `Mount unlocked: ${names}. Select it in Mounts, summon with [,] in Story Mode.`);
+    }
+    // wardrobeMilestones is rebuilt each render; its primitive fields are
+    // the real dependencies.
+  }, [mounts, wardrobeAchievementKey, ladder.highestCleared, bossBest.bestBossesCleared,
+    bossBest.clears, prestige.highestTier, seasonalBadges, appendCipherLog]);
+
+  useEffect(() => {
+    if (!mountNotice) return;
+    const timer = window.setTimeout(() => setMountNotice(''), 7000);
+    return () => window.clearTimeout(timer);
+  }, [mountNotice]);
+
+  // Push the selected mount (+ reduced-motion) into the engine; it only
+  // ever summons this mount, and only in story mode out of combat.
+  const mountReducedMotion = effectiveReducedMotion(settings);
+  useEffect(() => {
+    engineRef.current?.setSelectedMount(selectedMountId, mountReducedMotion);
+  }, [selectedMountId, mountReducedMotion]);
+
+  const handleSelectMount = useCallback((mountId: string) => {
+    setMounts((prev) => {
+      const { state: next, selected } = selectMount(prev, wardrobeMilestones, mountId);
+      if (selected) {
+        saveMounts(next);
+        soundFX.playCipherBlip();
+      }
+      return next;
+    });
+    // wardrobeMilestones is rebuilt each render; select reads the latest.
+  }, [wardrobeAchievementKey, ladder.highestCleared, bossBest.bestBossesCleared,
+    bossBest.clears, prestige.highestTier, seasonalBadges]);
+
+  const handleToggleMount = useCallback(() => {
+    const result = engineRef.current?.toggleMount();
+    if (result?.mounted) {
+      setMounts((prev) => {
+        const next = recordSummon(prev);
+        saveMounts(next);
+        return next;
+      });
+    }
+  }, []);
+
+  // Push the equipped look onto the player-side rigs whenever it changes.
+  useEffect(() => {
+    engineRef.current?.setWardrobeVisual(wardrobeVisualNow);
+    // wardrobeVisualNow is rebuilt each render; compare by value instead.
+  }, [wardrobeVisualNow.outfitColor, wardrobeVisualNow.palettePrimary,
+    wardrobeVisualNow.paletteSecondary, wardrobeVisualNow.auraColor]);
+
+  const handleEquipCosmetic = useCallback((category: CosmeticCategory, cosmeticId: string) => {
+    setWardrobe((prev) => {
+      const { state: next, equipped } = equipCosmetic(prev, wardrobeMilestones, category, cosmeticId);
+      if (equipped) {
+        saveWardrobe(next);
+        soundFX.playCipherBlip();
+      }
+      return next;
+    });
+    // wardrobeMilestones is rebuilt each render; equip reads the latest.
+  }, [wardrobeAchievementKey, ladder.highestCleared, bossBest.bestBossesCleared,
+    bossBest.clears, prestige.highestTier, seasonalBadges]);
+
+  const handleEmote = useCallback((emoteId: string) => {
+    const reducedMotion = effectiveReducedMotion(settings);
+    const result = tryTriggerEmote(emoteState, emoteId, Date.now(), reducedMotion);
+    if (!result.accepted) return; // cooldown/unknown: wheel shows the wait
+    setEmoteState(result.state);
+    setEmoteNowMs(Date.now());
+    setEmoteOpen(false);
+    engineRef.current?.playEmote(result.emote.pose, result.emote.durationMs, reducedMotion);
+  }, [emoteState, settings]);
+
+  // Tick while an emote bubble/cooldown is live so both expire on time.
+  useEffect(() => {
+    if (emoteState.cooldownUntilMs <= Date.now() && emoteState.endsAtMs <= Date.now()) return;
+    const interval = window.setInterval(() => setEmoteNowMs(Date.now()), 100);
+    return () => window.clearInterval(interval);
+  }, [emoteState]);
+
   useEffect(() => {
     const mount = canvasMountRef.current;
     if (!mount) return;
 
-    const engine = new FiveSleevesEngine(mount, {
+    let engine: FiveSleevesEngine | null = null;
+    let cancelled = false;
+    void import('./game/FiveSleevesEngine').then(({ FiveSleevesEngine: Engine }) => {
+      if (cancelled) return;
+      engine = new Engine(mount, {
       onStatsChange: (next) => setStats(next),
       onMissionsChange: (next) => setMissions(next),
       onFightingChange: (next) => setFightState(next),
@@ -211,25 +741,70 @@ export function App() {
       onDamageNumber: (dmg) => pushDamageNumber(dmg),
       onMinimapUpdate: (snap) => setMinimap(snap),
       onCipherComms: (speaker, text) => appendCipherLog(speaker, text),
+      onNpcDialogue: (npc) => {
+        setNpcDialogueId(npc.id);
+        setNpcStoryOpen(true);
+      },
       onInteractCipher: () => {
         setCipherOpen(true);
         appendCipherLog('CIPHER', 'Not Valerie. Not a copy. Cipher. Diagnostic link is open.');
       },
       onAssetReady: () => setAssetsReady(true),
+      onReplayRecorded: (replay) => {
+        // Sealed before the match-over state emits, so the arena/boss-rush
+        // banking effects below can link this replay to their entry.
+        lastReplayRef.current = replay;
+        setReplays((prev) => saveReplays(addReplay(prev, replay)));
+      },
+      onReplayProgress: (progressMs, _durationMs, finished) => {
+        setPlayback((prev) => (prev
+          ? { ...prev, progressMs, playing: finished ? false : prev.playing }
+          : prev));
+      },
+        onPartyChange: (next) => setParty(next),
+      });
+      engineRef.current = engine;
+      engine.setCameraSensitivity(settingsRef.current.cameraSensitivity);
+      engine.setScreenShakeEnabled(effectiveScreenShake(settingsRef.current));
+      engine.setDifficulty(settingsRef.current.difficulty);
+      engine.setWardrobeVisual(wardrobeVisualRef.current);
+      engine.setSelectedMount(selectedMountRef.current, effectiveReducedMotion(settingsRef.current));
     });
 
-    engineRef.current = engine;
-
     return () => {
-      engine.dispose();
+      cancelled = true;
+      engine?.dispose();
       engineRef.current = null;
     };
   }, [appendCipherLog, pushDamageNumber]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (mode === 'story') {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || (e.target instanceof HTMLElement && e.target.isContentEditable)) return;
+      // While a modal dialog is open, game shortcuts must not fire behind
+      // it (Escape still closes; the dialog's focus trap handles the rest).
+      if (activeStoryScene) return; // scene owns keyboard/gamepad until closed
+      if ((panelTab || recordsOpen || prestigeOpen || wardrobeOpen || guildOpen || marketplaceOpen || homeBaseOpen || mountsOpen || minigamesOpen || battlePassOpen || tutorialOpen || npcStoryOpen) && e.code !== 'Escape') return;
+      if ((mode === 'story' || mode === 'fighting') && e.code === 'KeyP') {
+        setPhoto((v) => ({ ...v, open: !v.open }));
+      } else if (e.code === 'Period' && !panelTab && !wardrobeOpen && !recordsOpen && !prestigeOpen && !guildOpen && !marketplaceOpen && !homeBaseOpen && !mountsOpen && !minigamesOpen && !battlePassOpen) {
+        setEmoteOpen((v) => !v);
+      } else if (e.code === 'Escape') {
+        setPanelTab(null);
+        setRecordsOpen(false);
+        setPrestigeOpen(false);
+        setWardrobeOpen(false);
+        setMarketplaceOpen(false);
+        setHomeBaseOpen(false);
+        setMountsOpen(false);
+        setMinigamesOpen(false);
+        setBattlePassOpen(false);
+        setGuildOpen(false);
+        setNpcStoryOpen(false);
+        setEmoteOpen(false);
+        setPhoto((v) => (v.open ? { ...v, open: false } : v));
+        setShopOpen(false); setMapOpen(false); setSkillsOpen(false);
+      } else if (mode === 'story') {
         if (e.code === 'KeyB') {
           setShopOpen((v) => !v);
           setMapOpen(false);
@@ -242,37 +817,76 @@ export function App() {
           setSkillsOpen((v) => !v);
           setShopOpen(false);
           setMapOpen(false);
-        } else if (e.code === 'Escape') {
-          setShopOpen(false);
-          setMapOpen(false);
-          setSkillsOpen(false);
+        } else if (e.code === 'Comma' && !e.repeat) {
+          // Summon/dismount the selected mount (all letters are taken;
+          // comma sits beside the emote period key).
+          handleToggleMount();
         }
-      } else if (e.code === 'Escape') {
-        setShopOpen(false);
-        setMapOpen(false);
-        setSkillsOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mode]);
+  }, [mode, panelTab, wardrobeOpen, recordsOpen, prestigeOpen, guildOpen, marketplaceOpen, homeBaseOpen, mountsOpen, minigamesOpen, battlePassOpen, tutorialOpen, npcStoryOpen, activeStoryScene, handleToggleMount]);
+
+  useEffect(() => {
+    setBests((prev) => {
+      const next = updateBests(prev, stats, fightState);
+      if (next !== prev) saveBests(next);
+      return next;
+    });
+  }, [stats, fightState]);
+
+  useEffect(() => {
+    saveSettings(settings);
+    soundFX.setMusicVolume(settings.musicVolume);
+    soundFX.setSfxVolume(settings.sfxVolume);
+    soundFX.setMuted(settings.muted);
+    engineRef.current?.setCameraSensitivity(settings.cameraSensitivity);
+    engineRef.current?.setScreenShakeEnabled(effectiveScreenShake(settings));
+    engineRef.current?.setDifficulty(settings.difficulty);
+    const root = document.documentElement;
+    root.style.fontSize = settings.textSize === 'extra-large' ? '125%' : settings.textSize === 'large' ? '112.5%' : '';
+    root.classList.toggle('sleeves-high-contrast-root', settings.highContrast);
+    return () => { root.style.fontSize = ''; root.classList.remove('sleeves-high-contrast-root'); };
+  }, [settings]);
 
   const handleSelectMode = (nextMode: GameMode) => {
+    if (settings.autoBgm) {
+      const cue = bgmCueForMode(nextMode);
+      setMusicTrack(cue.fallbackTrack);
+      soundFX.setBgmCue(cue);
+    }
     soundFX.playCipherBlip();
+    if (nextMode !== 'fighting') {
+      setPlayback(null);
+      setArenaRun(null);
+      // Leaving to any screen abandons a live Boss Rush run / Raid attempt
+      // (unrecorded). Raid results reach the lobby via setMode directly,
+      // so a banked result is never cleared by this path.
+      setBossRun(null);
+      activeBossRunIdRef.current = null;
+      setRaidRun(null);
+      activeRaidRunIdRef.current = null;
+      if (raidTimeoutRef.current !== null) window.clearTimeout(raidTimeoutRef.current);
+    }
     setMode(nextMode);
+    setMarketplaceOpen(false);
+    setHomeBaseOpen(false);
+    setMountsOpen(false);
+    setMinigamesOpen(false);
     setShopOpen(false);
     setMapOpen(false);
     setSkillsOpen(false);
     if (nextMode === 'customizer') {
       engineRef.current?.rebuildCustomPreview(customConfig);
     }
-    engineRef.current?.setMode(nextMode);
+    // Arena Ladder / Boss Rush / Raid screens sit over the fighting backdrop.
+    engineRef.current?.setMode(nextMode === 'arena' || nextMode === 'boss-rush' || nextMode === 'raid' ? 'fighting' : nextMode);
+    if (nextMode === 'raid') engineRef.current?.getParty();
   };
 
   const handleToggleMute = () => {
-    const next = !muted;
-    setMuted(next);
-    soundFX.setMuted(next);
+    setSettings((prev) => ({ ...prev, muted: !prev.muted }));
   };
 
   const handleMusicTrackChange = (track: MusicTrackId) => {
@@ -305,8 +919,7 @@ export function App() {
   };
 
   const handleCameraSensitivityChange = (val: number) => {
-    setCameraSensitivity(val);
-    engineRef.current?.setCameraSensitivity(val);
+    setSettings((prev) => ({ ...prev, cameraSensitivity: val }));
   };
 
   const handleCipherCommand = (cmd: 'scan' | 'identity' | 'collapse') => {
@@ -361,8 +974,410 @@ export function App() {
     vsMode: FightVsMode,
     stageId: FightingStageId,
   ) => {
+    // Rematch from a ladder result restarts the same rung with its modifiers.
+    if (vsMode === 'arena-ladder' && arenaRun) {
+      startArenaRung(arenaRun.rung, arenaRun.useCustom);
+      return;
+    }
+    // Restart from a Boss Rush match restarts the whole run from boss 1.
+    if (vsMode === 'boss-rush' && bossRun) {
+      startBossRush(bossRun.useCustom);
+      return;
+    }
+    // Restart from a Raid phase restarts the whole attempt from phase 1.
+    if (vsMode === 'raid' && raidRun) {
+      startRaid({
+        raidId: raidRun.raidId, useCustom: raidRun.useCustom,
+        difficulty: raidRun.difficulty, ngTier: raidRun.ngTier,
+      });
+      return;
+    }
     engineRef.current?.startFightMatch(p1, opponentId, vsMode, stageId);
   };
+
+  const startArenaRung = useCallback((rungNumber: number, useCustom: boolean) => {
+    const rung: ArenaRung | undefined = ARENA_RUNGS.find((r) => r.rung === rungNumber);
+    if (!rung) return;
+    arenaRecordedRef.current = null;
+    setBossRun(null);
+    activeBossRunIdRef.current = null;
+    setRaidRun(null);
+    activeRaidRunIdRef.current = null;
+    setArenaRun({ rung: rungNumber, useCustom, result: null });
+    setMode('fighting');
+    engineRef.current?.setMode('fighting');
+    // Optimistic intro so the select screen never flashes behind the ladder.
+    setFightState((prev) => ({
+      ...prev, phase: 'intro', vsMode: 'arena-ladder', stageId: rung.stageId,
+      arcadeStage: rung.rung, arcadeTotalStages: ARENA_RUNGS.length, winner: null,
+      bannerText: `RUNG ${rung.rung} — ${rung.title.toUpperCase()}`,
+    }));
+    const config = useCustom ? customConfig : AJAYE_CANON_CONFIG;
+    engineRef.current?.setPendingGhost(
+      ghostEnabled ? bestGhostFor(replays, 'arena-ladder', rung.rung) : null,
+    );
+    void engineRef.current?.startFightMatch(config, rung.opponentId, 'arena-ladder', rung.stageId, rung.rung, {
+      p2HpMultiplier: rung.p2HpMultiplier,
+      timerSeconds: rung.timerSeconds,
+      p1StartEnergy: rung.p1StartEnergy,
+      aiAggroBonus: rung.aiAggroBonus,
+      bannerLabel: `RUNG ${rung.rung}/${ARENA_RUNGS.length} — ${rung.title.toUpperCase()}`,
+      totalStages: ARENA_RUNGS.length,
+    });
+  }, [customConfig, ghostEnabled, replays]);
+
+  // Bank a ladder result exactly once when the match ends.
+  useEffect(() => {
+    if (!arenaRun || arenaRun.result) return;
+    if (fightState.phase !== 'match-over' || !fightState.winner || fightState.vsMode !== 'arena-ladder') return;
+    const key = `${arenaRun.rung}-${fightState.p1Wins}-${fightState.p2Wins}-${fightState.winner}`;
+    if (arenaRecordedRef.current === key) return;
+    arenaRecordedRef.current = key;
+    const result = recordArenaResult(ladder, arenaRun.rung, {
+      won: fightState.winner === 'p1',
+      p1Hp: fightState.p1Hp,
+      p1Combo: fightState.p1Combo,
+      timer: fightState.timer,
+      p1Wins: fightState.p1Wins,
+    });
+    saveLadder(result.state);
+    setLadder(result.state);
+    const replay = lastReplayRef.current;
+    const linkedReplay = replay
+      && replay.context.vsMode === 'arena-ladder'
+      && replay.context.stageIndex === arenaRun.rung
+      && Date.now() - Date.parse(replay.createdAt) < 30_000
+      ? replay
+      : null;
+    setLeaderboards((prev) => saveLeaderboards(addArenaEntry(prev, {
+      id: `arena-${Date.now().toString(36)}`,
+      at: new Date().toISOString(),
+      rung: arenaRun.rung,
+      rungTitle: ARENA_RUNGS[arenaRun.rung - 1]?.title ?? `Rung ${arenaRun.rung}`,
+      won: fightState.winner === 'p1',
+      pointsEarned: result.pointsEarned,
+      p1Hp: Math.max(0, Math.round(fightState.p1Hp)),
+      bestCombo: linkedReplay?.result.bestCombo ?? fightState.p1Combo,
+      timerLeft: Math.max(0, Math.round(fightState.timer)),
+      newlyCleared: result.newlyCleared,
+      replayId: linkedReplay?.id ?? null,
+    })));
+    setArenaRun((run) => (run ? { ...run, result } : run));
+  }, [arenaRun, fightState, ladder]);
+
+  const handleArenaNext = useCallback(() => {
+    if (!arenaRun) return;
+    startArenaRung(Math.min(ARENA_RUNGS.length, arenaRun.rung + 1), arenaRun.useCustom);
+  }, [arenaRun, startArenaRung]);
+
+  const handleBackToLadder = useCallback(() => {
+    setArenaRun(null);
+    setMode('arena');
+    engineRef.current?.setMode('fighting');
+  }, []);
+
+  const startBoss = useCallback((
+    useCustom: boolean,
+    bossIndex: number,
+    runId: number,
+    startedAtMs: number,
+    splitsMs: number[],
+    bossesCleared: number,
+  ) => {
+    const boss = BOSS_RUSH_BOSSES[bossIndex];
+    if (!boss) return;
+    activeBossRunIdRef.current = runId;
+    setArenaRun(null);
+    setRaidRun(null);
+    activeRaidRunIdRef.current = null;
+    setBossRun({
+      runId, bossIndex, useCustom, startedAtMs, bossesCleared, splitsMs,
+      finalElapsedMs: null, results: null,
+    });
+    setRunClockMs(Math.max(0, Date.now() - startedAtMs));
+    setMode('fighting');
+    engineRef.current?.setMode('fighting');
+    // Optimistic intro so the select screen never flashes between bosses.
+    setFightState((prev) => ({
+      ...prev, phase: 'intro', vsMode: 'boss-rush', stageId: boss.stageId,
+      arcadeStage: boss.boss, arcadeTotalStages: BOSS_RUSH_TOTAL, winner: null,
+      bannerText: `BOSS ${boss.boss}/${BOSS_RUSH_TOTAL} — ${boss.title.toUpperCase()}`,
+    }));
+    // Canon isolation: a legacy 'cipher' sleeve never enters as a domain.
+    const config = bossRushFighterConfig(useCustom ? customConfig : AJAYE_CANON_CONFIG);
+    engineRef.current?.setPendingGhost(
+      ghostEnabled ? bestGhostFor(replays, 'boss-rush', boss.boss) : null,
+    );
+    void engineRef.current?.startFightMatch(config, boss.opponentId, 'boss-rush', boss.stageId, boss.boss, {
+      p2HpMultiplier: boss.p2HpMultiplier,
+      timerSeconds: boss.timerSeconds,
+      p1StartEnergy: boss.p1StartEnergy,
+      aiAggroBonus: boss.aiAggroBonus,
+      bannerLabel: `BOSS ${boss.boss}/${BOSS_RUSH_TOTAL} — ${boss.title.toUpperCase()}`,
+      totalStages: BOSS_RUSH_TOTAL,
+    });
+  }, [customConfig, ghostEnabled, replays]);
+
+  const startBossRush = useCallback((useCustom: boolean) => {
+    bossRecordedRef.current = null;
+    if (bossTimeoutRef.current !== null) window.clearTimeout(bossTimeoutRef.current);
+    const runId = ++bossRunIdRef.current;
+    startBoss(useCustom, 0, runId, Date.now(), [], 0);
+  }, [startBoss]);
+
+  // Run clock: plain-text updates only (reduced-motion consistent), frozen
+  // the moment the run ends.
+  useEffect(() => {
+    if (!bossRun || bossRun.results || mode !== 'fighting') return;
+    if (bossRun.finalElapsedMs !== null) {
+      setRunClockMs(bossRun.finalElapsedMs);
+      return;
+    }
+    const tick = () => setRunClockMs(Math.max(0, Date.now() - bossRun.startedAtMs));
+    tick();
+    const interval = window.setInterval(tick, 250);
+    return () => window.clearInterval(interval);
+  }, [bossRun, mode]);
+
+  // Advance the run exactly once per boss match: a win chains straight into
+  // the next boss; a loss (or the final win) banks the run and shows the
+  // results screen after the match-over banner.
+  useEffect(() => {
+    if (!bossRun || bossRun.results || bossRun.finalElapsedMs !== null) return;
+    if (mode !== 'fighting') return;
+    if (fightState.phase !== 'match-over' || !fightState.winner || fightState.vsMode !== 'boss-rush') return;
+    if (fightState.arcadeStage !== bossRun.bossIndex + 1) return;
+    const key = `${bossRun.runId}-${bossRun.bossIndex}-${fightState.p1Wins}-${fightState.p2Wins}-${fightState.winner}`;
+    if (bossRecordedRef.current === key) return;
+    bossRecordedRef.current = key;
+    const { runId, useCustom, startedAtMs, bossIndex } = bossRun;
+    const elapsedMs = Math.max(0, Date.now() - startedAtMs);
+    const won = fightState.winner === 'p1';
+    const bossesCleared = bossRun.bossesCleared + (won ? 1 : 0);
+    const splitsMs = won ? [...bossRun.splitsMs, elapsedMs] : bossRun.splitsMs;
+    if (bossTimeoutRef.current !== null) window.clearTimeout(bossTimeoutRef.current);
+    if (won && bossIndex + 1 < BOSS_RUSH_TOTAL) {
+      bossTimeoutRef.current = window.setTimeout(() => {
+        if (activeBossRunIdRef.current !== runId) return;
+        startBoss(useCustom, bossIndex + 1, runId, startedAtMs, splitsMs, bossesCleared);
+      }, 1800);
+      return;
+    }
+    const result = recordBossRushRun(bossBest, { bossesCleared, elapsedMs });
+    saveBossRushBest(result.best);
+    setBossBest(result.best);
+    const replay = lastReplayRef.current;
+    const linkedReplay = replay
+      && replay.context.vsMode === 'boss-rush'
+      && replay.context.stageIndex === bossIndex + 1
+      && Date.now() - Date.parse(replay.createdAt) < 30_000
+      ? replay
+      : null;
+    setLeaderboards((prev) => saveLeaderboards(addBossRushEntry(prev, {
+      id: `boss-${runId}-${Date.now().toString(36)}`,
+      at: new Date().toISOString(),
+      bossesCleared,
+      totalBosses: BOSS_RUSH_TOTAL,
+      elapsedMs,
+      completed: result.completed,
+      rank: result.rank,
+      displayPoints: result.displayPoints,
+      replayId: linkedReplay?.id ?? null,
+    })));
+    setRunClockMs(elapsedMs);
+    setBossRun((run) => (run && run.runId === runId
+      ? { ...run, bossesCleared, splitsMs, finalElapsedMs: elapsedMs, results: { result, splitsMs, useCustom } }
+      : run));
+    bossTimeoutRef.current = window.setTimeout(() => {
+      if (activeBossRunIdRef.current !== runId) return;
+      setMode('boss-rush');
+      engineRef.current?.setMode('fighting');
+    }, 2200);
+  }, [bossRun, bossBest, fightState, mode, startBoss]);
+
+  const startRaidPhase = useCallback((
+    choice: RaidStartChoice,
+    raid: RaidDef,
+    phaseIndex: number,
+    runId: number,
+    startedAtMs: number,
+    splitsMs: number[],
+    phasesCleared: number,
+  ) => {
+    const phase = raid.phases[phaseIndex];
+    if (!phase) return;
+    activeRaidRunIdRef.current = runId;
+    setArenaRun(null);
+    setBossRun(null);
+    activeBossRunIdRef.current = null;
+    setRaidRun({
+      runId, raidId: raid.id, phaseIndex, useCustom: choice.useCustom,
+      difficulty: choice.difficulty, ngTier: choice.ngTier,
+      startedAtMs, phasesCleared, splitsMs, finalElapsedMs: null, results: null,
+    });
+    setRaidClockMs(Math.max(0, Date.now() - startedAtMs));
+    setMode('fighting');
+    engineRef.current?.setMode('fighting');
+    engineRef.current?.getParty();
+    // Optimistic intro so the select screen never flashes between phases.
+    // arcadeStage packs raid*10+phase so replays/ghosts stay per-raid.
+    setFightState((prev) => ({
+      ...prev, phase: 'intro', vsMode: 'raid', stageId: phase.stageId,
+      arcadeStage: raidStageIndex(raid, phase.phase),
+      arcadeTotalStages: raid.phases.length, winner: null,
+      bannerText: `RAID ${raid.raid} PHASE ${phase.phase}/${raid.phases.length} — ${phase.title.toUpperCase()}`,
+    }));
+    // Canon isolation: a legacy 'cipher' sleeve never enters as a domain.
+    const config = raidFighterConfig(choice.useCustom ? customConfig : AJAYE_CANON_CONFIG);
+    const mods = raidPhaseModifiers(
+      raid, phase, choice.difficulty, choice.ngTier, prestige.tier, config.sleeveDomain,
+    );
+    engineRef.current?.setPendingGhost(
+      ghostEnabled ? bestGhostFor(replays, 'raid', raidStageIndex(raid, phase.phase)) : null,
+    );
+    void engineRef.current?.startFightMatch(
+      config, phase.opponentId, 'raid', phase.stageId, raidStageIndex(raid, phase.phase), {
+        p2HpMultiplier: mods.p2HpMultiplier,
+        p2DamageMultiplier: mods.p2DamageMultiplier,
+        timerSeconds: mods.timerSeconds,
+        p1StartEnergy: mods.p1StartEnergy,
+        aiAggroBonus: mods.aiAggroBonus,
+        bannerLabel: `RAID ${raid.raid} PHASE ${phase.phase}/${raid.phases.length} — ${phase.title.toUpperCase()}`,
+        totalStages: raid.phases.length,
+      },
+    );
+  }, [customConfig, ghostEnabled, replays, prestige.tier]);
+
+  const startRaid = useCallback((choice: RaidStartChoice) => {
+    const raid = raidById(choice.raidId);
+    if (!raid || !raidUnlocked(raidRecords, raid)) return;
+    // Raid difficulty is the global difficulty setting (it also drives the
+    // CPU and party help in the engine); NG+ selection is capped at the
+    // tier actually earned and never changes the prestige record.
+    const ngTier = Math.min(Math.max(0, Math.floor(choice.ngTier) || 0), prestige.tier);
+    if (choice.difficulty !== settings.difficulty) {
+      setSettings((prev) => ({ ...prev, difficulty: choice.difficulty }));
+      engineRef.current?.setDifficulty(choice.difficulty);
+    }
+    raidRecordedRef.current = null;
+    if (raidTimeoutRef.current !== null) window.clearTimeout(raidTimeoutRef.current);
+    const runId = ++raidRunIdRef.current;
+    startRaidPhase({ ...choice, ngTier }, raid, 0, runId, Date.now(), [], 0);
+  }, [raidRecords, prestige.tier, settings.difficulty, startRaidPhase]);
+
+  // Raid run clock: plain-text updates only, frozen when the attempt ends.
+  useEffect(() => {
+    if (!raidRun || raidRun.results || mode !== 'fighting') return;
+    if (raidRun.finalElapsedMs !== null) {
+      setRaidClockMs(raidRun.finalElapsedMs);
+      return;
+    }
+    const tick = () => setRaidClockMs(Math.max(0, Date.now() - raidRun.startedAtMs));
+    tick();
+    const interval = window.setInterval(tick, 250);
+    return () => window.clearInterval(interval);
+  }, [raidRun, mode]);
+
+  // Advance the attempt exactly once per phase match: a win chains into the
+  // next phase; a wipe (or the final win) banks the attempt, links the
+  // final-phase replay to the leaderboard entry, and shows results.
+  useEffect(() => {
+    if (!raidRun || raidRun.results || raidRun.finalElapsedMs !== null) return;
+    if (mode !== 'fighting') return;
+    if (fightState.phase !== 'match-over' || !fightState.winner || fightState.vsMode !== 'raid') return;
+    const raid = raidById(raidRun.raidId);
+    if (!raid) return;
+    if (fightState.arcadeStage !== raidStageIndex(raid, raidRun.phaseIndex + 1)) return;
+    const key = `${raidRun.runId}-${raidRun.phaseIndex}-${fightState.p1Wins}-${fightState.p2Wins}-${fightState.winner}`;
+    if (raidRecordedRef.current === key) return;
+    raidRecordedRef.current = key;
+    const { runId, useCustom, difficulty, ngTier, startedAtMs, phaseIndex } = raidRun;
+    const elapsedMs = Math.max(0, Date.now() - startedAtMs);
+    const won = fightState.winner === 'p1';
+    const phasesCleared = raidRun.phasesCleared + (won ? 1 : 0);
+    const splitsMs = won ? [...raidRun.splitsMs, elapsedMs] : raidRun.splitsMs;
+    if (raidTimeoutRef.current !== null) window.clearTimeout(raidTimeoutRef.current);
+    if (won && phaseIndex + 1 < raid.phases.length) {
+      raidTimeoutRef.current = window.setTimeout(() => {
+        if (activeRaidRunIdRef.current !== runId) return;
+        startRaidPhase(
+          { raidId: raid.id, useCustom, difficulty, ngTier },
+          raid, phaseIndex + 1, runId, startedAtMs, splitsMs, phasesCleared,
+        );
+      }, 1800);
+      return;
+    }
+    const result = recordRaidRun(raidRecords, {
+      raidId: raid.id, phasesCleared, elapsedMs, difficulty, ngTier,
+    });
+    if (!result) return;
+    saveRaidRecords(result.records);
+    setRaidRecords(result.records);
+    const replay = lastReplayRef.current;
+    const linkedReplay = replay
+      && replay.context.vsMode === 'raid'
+      && replay.context.stageIndex === raidStageIndex(raid, phaseIndex + 1)
+      && Date.now() - Date.parse(replay.createdAt) < 30_000
+      ? replay
+      : null;
+    setLeaderboards((prev) => saveLeaderboards(addRaidEntry(prev, {
+      id: `raid-${runId}-${Date.now().toString(36)}`,
+      at: new Date().toISOString(),
+      raidId: raid.id,
+      raidTitle: raid.title,
+      phasesCleared,
+      totalPhases: raid.phases.length,
+      elapsedMs,
+      completed: result.completed,
+      rank: result.rank,
+      displayPoints: result.displayPoints,
+      difficulty,
+      ngTier,
+      replayId: linkedReplay?.id ?? null,
+    })));
+    setRaidClockMs(elapsedMs);
+    setRaidRun((run) => (run && run.runId === runId
+      ? { ...run, phasesCleared, splitsMs, finalElapsedMs: elapsedMs, results: { result, splitsMs, useCustom } }
+      : run));
+    raidTimeoutRef.current = window.setTimeout(() => {
+      if (activeRaidRunIdRef.current !== runId) return;
+      setMode('raid');
+      engineRef.current?.setMode('fighting');
+    }, 2200);
+  }, [raidRun, raidRecords, fightState, mode, startRaidPhase]);
+
+  const handleWatchReplay = useCallback((replay: MatchReplay) => {
+    setRecordsOpen(false);
+    setArenaRun(null);
+    setBossRun(null);
+    activeBossRunIdRef.current = null;
+    setRaidRun(null);
+    activeRaidRunIdRef.current = null;
+    if (raidTimeoutRef.current !== null) window.clearTimeout(raidTimeoutRef.current);
+    if (bossTimeoutRef.current !== null) window.clearTimeout(bossTimeoutRef.current);
+    setPlayback({ replay, progressMs: 0, playing: true, speed: 1 });
+    setMode('fighting');
+    engineRef.current?.setMode('fighting');
+    void engineRef.current?.startReplayPlayback(replay);
+  }, []);
+
+  const handleExitReplay = useCallback(() => {
+    engineRef.current?.stopReplayPlayback();
+    setPlayback(null);
+    handleSelectMode('menu');
+    setRecordsOpen(true);
+    // handleSelectMode is re-created each render; it only reads settings.
+  }, [settings]);
+
+  const handleImportReplay = useCallback(async (file: File) => {
+    const parsed = parseReplay(await file.text());
+    if (!parsed.ok) {
+      setReplayNotice(parsed.error);
+      return;
+    }
+    setReplays((prev) => saveReplays(addReplay(prev, parsed.replay)));
+    setReplayNotice(`Replay imported: ${replayLabel(parsed.replay)}. Watch it or race its ghost.`);
+  }, []);
 
   const handleCustomConfigChange = (next: CharacterConfig) => {
     setCustomConfig(next);
@@ -389,9 +1404,169 @@ export function App() {
     engineRef.current?.setMode('fighting');
   };
 
+  /**
+   * Bank a prestige: snapshot carried achievements/cosmetics/bests from
+   * the finished run BEFORE the engine resets chapter progress, let the
+   * engine verify eligibility and apply enemy scaling, then persist the
+   * prestige record. Returns false (nothing banked) when refused.
+   */
+  const handleStartPrestige = useCallback((useCustom: boolean): boolean => {
+    const engine = engineRef.current;
+    if (!engine || !prestigeEligibility(stats, prestige.tier).eligible) return false;
+    const next = recordPrestige(prestige, {
+      achievementIds: mergeAchievementIds(
+        prestige.carriedAchievementIds,
+        unlockedAchievements(stats, fightState),
+      ),
+      cosmetics: customConfig,
+      bests,
+    });
+    if (next.tier === prestige.tier) return false;
+    if (!engine.startNewGamePlus(useCustom ? customConfig : AJAYE_CANON_CONFIG)) return false;
+    // Cosmetics carry: re-assert the saved character, never wipe it.
+    saveCustomCharacter(customConfig);
+    const mergedBests = mergeBests(next.bestsSnapshot, bests);
+    saveBests(mergedBests);
+    setBests(mergedBests);
+    if (!savePrestige(next)) {
+      // The story checkpoint already mirrors the tier, so load-time
+      // reconciliation recovers it even if this slot write failed.
+      appendCipherLog('REBIND', 'Prestige slot could not be written (storage full/private mode); tier is mirrored in your story checkpoint.');
+    }
+    setPrestige(next);
+    setActiveHeroName(useCustom ? (customConfig.name || 'Custom Operative') : 'Ajaye');
+    setPrestigeOpen(false);
+    handleSelectMode('story');
+    return true;
+    // handleSelectMode is re-created each render; stats/fightState/prestige
+    // are the values this snapshot must use.
+  }, [stats, fightState, prestige, customConfig, bests, appendCipherLog]);
+
+  const [saveNotice, setSaveNotice] = useState('');
+
+  const handleClaimDailyLogin = useCallback(() => {
+    // Re-read the slot so a claim in another tab/window is honoured and
+    // today can still only ever be claimed once.
+    const result = claimDailyLogin(loadDailyLogin());
+    setDailyLogin(result.state);
+    if (!result.claimed) {
+      setDailyLoginNotice(result.reason === 'future-claim'
+        ? 'Daily plaque is locked until the stored UTC claim date.'
+        : 'Already claimed today (UTC) — come back after UTC midnight.');
+      return;
+    }
+    const persisted = saveDailyLogin(result.state);
+    soundFX.playCoin();
+    setDailyLoginNotice(
+      `Claimed ${result.reward.name} — ${result.state.streak}-day streak. Display-only plaque; nothing was granted.`
+      + (persisted ? '' : ' (Storage unavailable, so the streak may not persist on this device.)'),
+    );
+  }, []);
+
+  const handleCreateShareCard = useCallback(async (): Promise<Blob> => {
+    const sourceCanvas = engineRef.current?.captureFrame()
+      ?? canvasMountRef.current?.querySelector('canvas')
+      ?? null;
+    const domain = mode === 'fighting' ? fightState.p1Domain : stats.activeDomain;
+    // Canon: Cipher is an ally/identity, never a selectable domain, so a
+    // legacy 'cipher' value is labelled as such instead of as a Sleeve.
+    const identityLabel = domain === 'cipher'
+      ? 'Cipher — ally, not a domain'
+      : `${domain.charAt(0).toUpperCase()}${domain.slice(1)} Sleeve`;
+    const statLines = [
+      bests.bestCombo > 0 ? `Best combo ×${bests.bestCombo}` : '',
+      bests.bestStyleRank ? `Best style ${bests.bestStyleRank}` : '',
+      dailyLogin.streak > 0 ? `${dailyLogin.streak}-day daily streak` : '',
+    ].filter(Boolean);
+    return createShareCardBlob({
+      sourceCanvas,
+      photo,
+      heroName: mode === 'fighting' ? fightState.p1Name : activeHeroName,
+      subtitle: mode === 'fighting'
+        ? `Fighting · Round ${fightState.round} · ${fightState.p1Name} vs ${fightState.p2Name}`
+        : `Story · Level ${stats.level} · ${stats.defeatedCount} hostiles defeated`,
+      identityLabel,
+      statLines,
+    });
+  }, [mode, fightState, stats, bests, dailyLogin.streak, photo, activeHeroName]);
+
+  const handleExportSave = useCallback(async () => {
+    // Checkpoint live story progress first so the bundle is current.
+    engineRef.current?.saveStoryProgress();
+    saveRaidRecords(raidRecords);
+    saveWardrobe(wardrobe);
+    saveGuildSocial(guildSocial);
+    saveMarketplace(marketplace);
+    saveHomeBase(homeBase);
+    saveMounts(mounts);
+    // Dialogue/chapter progress travels once any exists; a fresh device
+    // exports no npc-story slot, exactly like pre-dialogue bundles.
+    if (npcStory.seenNodeIds.length || npcStory.readChapterIds.length) saveNpcStory(npcStory);
+    // Season-pass plaques travel once any exist; a never-claimed device
+    // exports no battle-pass slot, exactly like pre-pass bundles.
+    if (totalBattlePassClaims(battlePass) > 0) saveBattlePass(battlePass);
+    // Daily streak travels with the save once it exists; a never-claimed
+    // device exports no daily slot, exactly like pre-daily-login bundles.
+    // Never overwrite a newer streak claimed in another tab/window.
+    if (dailyLogin.totalClaims > loadDailyLogin().totalClaims) saveDailyLogin(dailyLogin);
+    const { downloadSaveExport } = await import('./game/saveTransfer');
+    const { included, skippedInvalid } = downloadSaveExport();
+    setSaveNotice(
+      included.length
+        ? `Save exported (${included.join(', ')}).${skippedInvalid.length ? ` Skipped unreadable: ${skippedInvalid.join(', ')}.` : ''}`
+        : 'No save data found on this device yet — play a mode first, then export.',
+    );
+  }, [wardrobe, guildSocial, marketplace, homeBase, mounts, dailyLogin, raidRecords, battlePass, npcStory]);
+
+  const handleImportSave = useCallback(async (file: File) => {
+    const { applySaveBundle, parseSaveBundle } = await import('./game/saveTransfer');
+    const parsed = parseSaveBundle(await file.text());
+    if (!parsed.ok) {
+      setSaveNotice(parsed.error);
+      return;
+    }
+    const when = parsed.bundle.exportedAt ? ` exported ${parsed.bundle.exportedAt.slice(0, 10)}` : '';
+    if (!window.confirm(`Import save${when}? This replaces on this device: ${parsed.labels.join(', ')}.`)) {
+      setSaveNotice('Import cancelled; your current save is unchanged.');
+      return;
+    }
+    const applied = applySaveBundle(localStorage, parsed.bundle);
+    if (!applied.ok) {
+      setSaveNotice(applied.error);
+      return;
+    }
+    setSaveNotice(`Save imported (${applied.labels.join(', ')}). Reloading…`);
+    window.setTimeout(() => window.location.reload(), 600);
+  }, []);
+
+  const shellClasses = [
+    'relative h-screen w-screen overflow-hidden bg-zinc-950',
+    settings.textSize === 'large' ? 'sleeves-text-large' : '',
+    settings.textSize === 'extra-large' ? 'sleeves-text-extra-large' : '',
+    settings.highContrast ? 'sleeves-high-contrast' : '',
+    effectiveReducedMotion(settings) ? 'sleeves-reduced-motion' : '',
+  ].join(' ');
+
+  const t = (key: MessageKey, params?: Record<string, string | number | Date>) =>
+    translate(settings.locale, key, params);
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-zinc-950">
-      <div ref={canvasMountRef} className="fixed inset-0 z-0 h-full w-full" />
+    <I18nProvider locale={settings.locale}>
+    <AnnouncerProvider>
+    <div className={shellClasses}>
+      <ModeAnnouncer mode={mode} />
+      <MountAnnouncer mountedId={stats.mountedId} mountName={stats.mountName} />
+      <a href="#game-main" className="sleeves-skip-link">{t('app.skip')}</a>
+      {veilKind && <div className="sleeves-transition-veil" data-kind={veilKind} aria-hidden="true" />}
+      {startup.show && startup.mode && !startupDone && (
+        <StartupOverlay
+          mode={startup.mode}
+          videoUri={startupUri ? `${import.meta.env.BASE_URL}${startupUri}` : null}
+          onDone={() => setStartupDone(true)}
+        />
+      )}
+      <div ref={canvasMountRef} role="img" aria-label={t('app.canvasLabel')} className="fixed inset-0 z-0 h-full w-full" style={{ filter: photo.open ? PHOTO_FILTER_CSS[photo.filter] : undefined }} />
+      <main id="game-main" aria-label={t('app.mainLabel')} tabIndex={-1}>
+      <Suspense fallback={<div className="fixed inset-0 z-30" role="status"><UnityBackground context="loading" /><div className="sleeves-glass sleeves-circuit absolute left-1/2 top-6 z-10 -translate-x-1/2 rounded-xl px-4 py-2 text-xs text-zinc-200">{t('app.loading')}</div></div>}>
 
       {mode === 'menu' && (
         <MainMenu
@@ -401,10 +1576,372 @@ export function App() {
           onToggleMute={handleToggleMute}
           musicTrack={musicTrack}
           onMusicTrackChange={handleMusicTrackChange}
+          onOpenPanel={(tab) => setPanelTab(tab)}
+          onOpenTutorial={() => setTutorialOpen(true)}
+          arenaSummary={ladder.highestCleared >= ARENA_RUNGS.length
+            ? 'Ladder cleared — Sleevebound Champion.'
+            : ladder.highestCleared > 0
+              ? `Rank: ${rankTitle(ladder)} • ${formatNumber(settings.locale, ladder.points)} pts.`
+              : 'Unranked — rung 1 awaits.'}
+          bossRushSummary={bossBest.bestTimeMs !== null
+            ? `Best clear ${formatRunTime(bossBest.bestTimeMs)} • Rank ${bossBest.bestRank ?? '—'}.`
+            : bossBest.bestBossesCleared > 0
+              ? `Best run ${bossBest.bestBossesCleared}/${BOSS_RUSH_TOTAL} bosses.`
+              : 'No run yet — boss 1 awaits.'}
+          raidSummary={totalRaidClears(raidRecords) > 0
+            ? `${totalRaidClears(raidRecords)} raid clear${totalRaidClears(raidRecords) === 1 ? '' : 's'} banked.`
+            : raidBest(raidRecords, RAIDS[0]).attempts > 0
+              ? `Best attempt ${raidBest(raidRecords, RAIDS[0]).bestPhasesCleared}/${RAIDS[0].phases.length} phases.`
+              : 'Raid I awaits — party tactics ready.'}
+          prestigeSummary={prestigeSummaryText(prestige)}
+          onOpenPrestige={() => setPrestigeOpen(true)}
+          recordsSummary={replays.length > 0
+            ? `${replays.length} replay${replays.length === 1 ? '' : 's'} saved${bossBest.bestTimeMs !== null ? ` · best clear ${formatRunTime(bossBest.bestTimeMs)}` : ''}.`
+            : leaderboards.bossRush.length + leaderboards.arena.length + (leaderboards.raid?.length ?? 0) > 0
+              ? `${leaderboards.bossRush.length + leaderboards.arena.length + (leaderboards.raid?.length ?? 0)} results ranked.`
+              : 'No records yet — finish a fight.'}
+          onOpenRecords={() => setRecordsOpen(true)}
+          wardrobeSummary={wardrobeSummaryText(wardrobe, wardrobeMilestones)}
+          onOpenWardrobe={() => setWardrobeOpen(true)}
+          guildSummary={guildSocialSummary(guildSocial, guildContribution({
+            arenaHighestCleared: ladder.highestCleared,
+            arenaWins: ladder.wins,
+            bossRushBestBossesCleared: bossBest.bestBossesCleared,
+            bossRushClears: bossBest.clears,
+            achievementCount: wardrobeMilestones.achievementIds.length,
+            prestigeTier: prestige.highestTier,
+            highestLevel: bests.highestLevel,
+            dailyTotalClaims: dailyLogin.totalClaims,
+          }))}
+          onOpenGuild={() => setGuildOpen(true)}
+          marketplaceSummary={marketplaceSummary(marketplace, stats)}
+          onOpenMarketplace={() => setMarketplaceOpen(true)}
+          homeBaseSummary={homeBaseSummaryText(homeBase, wardrobeMilestones)}
+          onOpenHomeBase={() => setHomeBaseOpen(true)}
+          mountSummary={mountSummaryText(mounts, wardrobeMilestones)}
+          onOpenMounts={() => setMountsOpen(true)}
+          minigamesSummary={minigamesSummary(minigamesBest)}
+          onOpenMinigames={() => setMinigamesOpen(true)}
+          battlePassSummary={battlePassSummaryText(battlePass, battlePassWindow, battlePassRecords)}
+          onOpenBattlePass={() => setBattlePassOpen(true)}
+          dailySummary={dailyLoginSummary(dailyLogin)}
+          onExportSave={handleExportSave}
+          onImportSave={handleImportSave}
+          saveNotice={saveNotice}
+          locale={settings.locale}
+          onLocaleChange={(locale: LocaleCode) => setSettings((prev) => ({ ...prev, locale }))}
         />
       )}
 
-      {mode === 'story' && (
+      {mode === 'menu' && prestigeOpen && (
+        <PrestigePanel
+          prestige={prestige}
+          stats={stats}
+          bests={bests}
+          unlockedAchievementCount={mergeAchievementIds(
+            prestige.carriedAchievementIds,
+            unlockedAchievements(stats, fightState),
+          ).length}
+          customName={customConfig.name}
+          customDomain={customConfig.sleeveDomain}
+          assetsReady={assetsReady}
+          onStart={handleStartPrestige}
+          onClose={() => setPrestigeOpen(false)}
+        />
+      )}
+
+{mode === 'arena' && (
+        <ArenaLadder
+          ladder={ladder}
+          customName={customConfig.name}
+          onChallenge={(rung, useCustom) => startArenaRung(rung.rung, useCustom)}
+          onReset={() => { const fresh = resetLadder(); saveLadder(fresh); setLadder(fresh); }}
+          onBackToMenu={() => handleSelectMode('menu')}
+          onOpenRecords={() => setRecordsOpen(true)}
+        />
+      )}
+
+{mode === 'boss-rush' && (
+        <BossRush
+          best={bossBest}
+          customName={customConfig.name}
+          customDomain={customConfig.sleeveDomain}
+          results={bossRun?.results ?? null}
+          onStart={startBossRush}
+          onReset={() => { const fresh = resetBossRushBest(); saveBossRushBest(fresh); setBossBest(fresh); }}
+          onBackToMenu={() => handleSelectMode('menu')}
+          onOpenRecords={() => setRecordsOpen(true)}
+        />
+      )}
+
+{mode === 'raid' && (
+        <Raid
+          records={raidRecords}
+          customName={customConfig.name}
+          customDomain={customConfig.sleeveDomain}
+          difficulty={settings.difficulty}
+          onDifficultyChange={(difficulty) => setSettings((prev) => ({ ...prev, difficulty }))}
+          earnedNgTier={prestige.tier}
+          party={party}
+          results={raidRun?.results ?? null}
+          onStart={startRaid}
+          onReset={() => { const fresh = resetRaidRecords(); saveRaidRecords(fresh); setRaidRecords(fresh); }}
+          onBackToLobby={() => {
+            setRaidRun(null);
+            activeRaidRunIdRef.current = null;
+            engineRef.current?.getParty();
+          }}
+          onBackToMenu={() => handleSelectMode('menu')}
+          onOpenRecords={() => setRecordsOpen(true)}
+        />
+      )}
+
+      {recordsOpen && (mode === 'menu' || mode === 'arena' || mode === 'boss-rush' || mode === 'raid') && (
+        <Leaderboards
+          bests={bests}
+          bossBest={bossBest}
+          ladder={ladder}
+          raidRecords={raidRecords}
+          store={leaderboards}
+          replays={replays}
+          ghostEnabled={ghostEnabled}
+          importNotice={replayNotice}
+          onToggleGhost={(enabled) => { setGhostEnabled(enabled); saveGhostEnabled(enabled); }}
+          onWatchReplay={handleWatchReplay}
+          onDeleteReplay={(id) => setReplays((prev) => saveReplays(removeReplay(prev, id)))}
+          onImportReplay={handleImportReplay}
+          onClearHistory={() => setLeaderboards(saveLeaderboards(clearLeaderboards()))}
+          onClose={() => setRecordsOpen(false)}
+        />
+      )}
+
+      {mode === 'fighting' && playback && (
+        <ReplayControls
+          replay={playback.replay}
+          progressMs={playback.progressMs}
+          playing={playback.playing}
+          speed={playback.speed}
+          onPlayPause={() => {
+            const next = !playback.playing;
+            // Restart from the top when pressing play at the end.
+            if (next && playback.progressMs >= playback.replay.durationMs) {
+              engineRef.current?.seekReplay(0);
+              setPlayback({ ...playback, progressMs: 0, playing: true });
+              engineRef.current?.setReplayPlaying(true);
+              return;
+            }
+            setPlayback({ ...playback, playing: next });
+            engineRef.current?.setReplayPlaying(next);
+          }}
+          onSpeed={(speed) => {
+            setPlayback({ ...playback, speed });
+            engineRef.current?.setReplaySpeed(speed);
+          }}
+          onSeek={(ms) => {
+            setPlayback({ ...playback, progressMs: ms });
+            engineRef.current?.seekReplay(ms);
+          }}
+          onRestart={() => {
+            setPlayback({ ...playback, progressMs: 0, playing: true });
+            engineRef.current?.seekReplay(0);
+            engineRef.current?.setReplayPlaying(true);
+          }}
+          onExit={handleExitReplay}
+        />
+      )}
+
+      {mode === 'menu' && tutorialOpen && (
+        <Tutorial
+          initialStep={tutorial.completed ? 0 : tutorial.step}
+          onClose={closeTutorial}
+          onComplete={completeTutorial}
+        />
+      )}
+
+      {mode === 'menu' && guildOpen && (
+        <GuildSocial
+          state={guildSocial}
+          playerName={activeHeroName}
+          playerIdentityLabel={stats.activeDomain === 'cipher'
+            ? 'Cipher — ally, not a domain'
+            : `${stats.activeDomain.charAt(0).toUpperCase()}${stats.activeDomain.slice(1)} Sleeve`}
+          contribution={guildContribution({
+            arenaHighestCleared: ladder.highestCleared,
+            arenaWins: ladder.wins,
+            bossRushBestBossesCleared: bossBest.bestBossesCleared,
+            bossRushClears: bossBest.clears,
+            achievementCount: wardrobeMilestones.achievementIds.length,
+            prestigeTier: prestige.highestTier,
+            highestLevel: bests.highestLevel,
+            dailyTotalClaims: dailyLogin.totalClaims,
+          })}
+          onChange={(next) => {
+            setGuildSocial(next);
+            return saveGuildSocial(next);
+          }}
+          onClose={() => setGuildOpen(false)}
+        />
+      )}
+
+      {marketplaceOpen && (mode === 'menu' || mode === 'story') && (
+        <Marketplace
+          state={marketplace}
+          stats={stats}
+          onChange={(next) => {
+            setMarketplace(next);
+            return saveMarketplace(next);
+          }}
+          onClose={() => setMarketplaceOpen(false)}
+        />
+      )}
+
+      {homeBaseOpen && (mode === 'menu' || mode === 'story') && (
+        <HomeBasePanel
+          state={homeBase}
+          milestones={wardrobeMilestones}
+          onChange={(next) => {
+            setHomeBase(next);
+            return saveHomeBase(next);
+          }}
+          onClose={() => setHomeBaseOpen(false)}
+        />
+      )}
+
+      {mountsOpen && (mode === 'menu' || mode === 'story') && (
+        <MountsPanel
+          state={mounts}
+          milestones={wardrobeMilestones}
+          inStory={mode === 'story'}
+          mountedId={stats.mountedId}
+          mountStamina={stats.mountStamina}
+          mountStaminaMax={stats.mountStaminaMax}
+          onSelect={handleSelectMount}
+          onToggleMount={() => { handleToggleMount(); setMountsOpen(false); }}
+          onClose={() => setMountsOpen(false)}
+        />
+      )}
+
+      {minigamesOpen && mode === 'menu' && (
+        <MinigamesHub
+          best={minigamesBest}
+          onChange={(next) => {
+            setMinigamesBest(next);
+            saveMinigamesBest(next);
+          }}
+          reducedMotion={effectiveReducedMotion(settings)}
+          onClose={() => setMinigamesOpen(false)}
+        />
+      )}
+
+      {battlePassOpen && mode === 'menu' && (
+        <BattlePassPanel
+          state={battlePass}
+          records={battlePassRecords}
+          win={battlePassWindow}
+          reducedMotion={effectiveReducedMotion(settings)}
+          onClaim={handleClaimBattlePassTier}
+          onClaimAll={handleClaimAllBattlePass}
+          onClose={() => setBattlePassOpen(false)}
+        />
+      )}
+
+      {wardrobeOpen && (
+        <WardrobePanel
+          state={wardrobe}
+          milestones={wardrobeMilestones}
+          heroName={activeHeroName}
+          onEquip={handleEquipCosmetic}
+          onClose={() => setWardrobeOpen(false)}
+        />
+      )}
+
+      {(mode === 'menu' || mode === 'customizer') && !wardrobeOpen && (
+        <WardrobePlaque heroName={activeHeroName} state={wardrobe} milestones={wardrobeMilestones} />
+      )}
+      {wardrobeNotice && (
+        <div className="sleeves-prestige-badge sleeves-glass sleeves-circuit" style={{ top: 68 }} role="status" aria-live="polite">
+          {wardrobeNotice}
+        </div>
+      )}
+      {homeBaseNotice && !wardrobeNotice && (
+        <div className="sleeves-prestige-badge sleeves-glass sleeves-circuit" style={{ top: 68 }} role="status" aria-live="polite">
+          {homeBaseNotice}
+        </div>
+      )}
+      {mountNotice && !wardrobeNotice && !homeBaseNotice && (
+        <div className="sleeves-prestige-badge sleeves-glass sleeves-circuit" style={{ top: 68 }} role="status" aria-live="polite">
+          {mountNotice}
+        </div>
+      )}
+      {!panelTab && !wardrobeOpen && !recordsOpen && !prestigeOpen && !guildOpen && !marketplaceOpen && !homeBaseOpen && !mountsOpen && !minigamesOpen && !battlePassOpen && !tutorialOpen
+        && !(photo.open && photo.hideUi) && !(mode === 'fighting' && playback) && (
+        <EmoteWheel
+          open={emoteOpen}
+          onToggle={() => setEmoteOpen((v) => !v)}
+          onEmote={handleEmote}
+          active={activeEmote(emoteState, emoteNowMs)}
+          cooldownRemainingMs={emoteCooldownRemainingMs(emoteState, emoteNowMs)}
+          reducedMotion={effectiveReducedMotion(settings)}
+        />
+      )}
+
+      {panelTab && (
+        <PresentationPanel
+          tab={panelTab}
+          onTabChange={setPanelTab}
+          onClose={() => setPanelTab(null)}
+          settings={settings}
+          onSettingsChange={setSettings}
+          stats={stats}
+          fightState={fightState}
+          carriedAchievementIds={prestige.carriedAchievementIds}
+          dailyLogin={dailyLogin}
+          onClaimDailyLogin={handleClaimDailyLogin}
+          dailyLoginNotice={dailyLoginNotice}
+        />
+      )}
+
+      {mode === 'menu' && <PersonalBestsPanel bests={bests} />}
+      {mode === 'story' && prestige.tier > 0 && !(photo.open && photo.hideUi) && (
+        <div
+          className="sleeves-prestige-badge sleeves-glass sleeves-circuit"
+          role="status"
+          aria-label={`New Game plus ${prestige.tier}, ${prestigeTitle(prestige.tier)}. Story enemies are prestige-scaled.`}
+        >
+          NG+{prestige.tier} • {prestigeTitle(prestige.tier)}
+        </div>
+      )}
+      {mode === 'menu' && <SeasonalEventCard stats={stats} onBadgesChange={setSeasonalBadges} />}
+      {(mode === 'story' || (mode === 'fighting' && !playback)) && !photo.open && (
+        <button className="sleeves-chip sleeves-photo-btn" onClick={() => setPhoto((v) => ({ ...v, open: true }))} aria-label={t('app.photoLabel')}>{t('app.photo')}</button>
+      )}
+      <PhotoModeOverlay photo={photo} onChange={setPhoto} onCreateShareCard={handleCreateShareCard} />
+      {mode === 'fighting' && !playback && !(photo.open && photo.hideUi) && <StyleRankPlaque fight={fightState} />}
+      {mode === 'story' && !(photo.open && photo.hideUi) && (
+        <PartyBar
+          party={party}
+          difficulty={settings.difficulty}
+          onCommand={(c, scope) => engineRef.current?.issuePartyCommand(c, scope)}
+          onCycle={() => engineRef.current?.cyclePartySelection()}
+          onSelectMember={(id) => engineRef.current?.selectPartyMember(id)}
+        />
+      )}
+      {mode === 'fighting' && raidRun && !playback && !(photo.open && photo.hideUi) && (
+        <PartyBar
+          party={party}
+          difficulty={settings.difficulty}
+          onCommand={(c, scope) => engineRef.current?.issuePartyCommand(c, scope)}
+          onCycle={() => engineRef.current?.cyclePartySelection()}
+          onSelectMember={(id) => engineRef.current?.selectPartyMember(id)}
+        />
+      )}
+      {mode === 'story' && !(photo.open && photo.hideUi) && (
+        <WorldEventBanner stats={stats} boss={bossStatus} />
+      )}
+      {mode === 'story' && !(photo.open && photo.hideUi) && (
+        <SeasonalEventCard stats={stats} compact onBadgesChange={setSeasonalBadges} />
+      )}
+      {mode === 'story' && !(photo.open && photo.hideUi) && (
         <StoryHUD
           stats={stats}
           missions={missions}
@@ -422,6 +1959,7 @@ export function App() {
             setMapOpen(false);
             setSkillsOpen(false);
           }}
+          onOpenMarketplace={() => setMarketplaceOpen(true)}
           onToggleMap={() => {
             setMapOpen((v) => !v);
             setShopOpen(false);
@@ -433,6 +1971,7 @@ export function App() {
             setMapOpen(false);
           }}
           onBuyItem={(itemId) => engineRef.current?.buyShopItem(itemId)}
+          onCraftItem={(recipeId) => engineRef.current?.craftItem(recipeId)}
           onUseConsumable={(kind) => engineRef.current?.useConsumable(kind)}
           onUnlockSkill={(id: SkillId) => engineRef.current?.unlockSkill(id)}
           onToggleModule={(id: ModuleId) => engineRef.current?.unlockOrToggleModule(id)}
@@ -460,10 +1999,57 @@ export function App() {
           muted={muted}
           onToggleMute={handleToggleMute}
           heroName={activeHeroName}
+          mountLabel={selectedMount?.name ?? null}
+          onToggleMount={handleToggleMount}
+          onOpenMounts={() => setMountsOpen(true)}
+          onOpenNpcStory={() => { setNpcDialogueId(null); setNpcStoryOpen(true); }}
         />
       )}
 
-      {mode === 'fighting' && (
+      {mode === 'story' && npcStoryOpen && (
+        <NpcStoryPanel
+          state={npcStory}
+          missions={missions}
+          towerStabilized={stats.towerStabilized}
+          minimap={minimap}
+          context={{
+            activeQuestId: missions.find((m) => m.status === 'active')?.id ?? null,
+            towerStabilized: stats.towerStabilized,
+            hpRatio: stats.hp / Math.max(1, stats.maxHp),
+            disease: stats.disease,
+            weather: stats.weather,
+            wantedLevel: stats.wantedLevel,
+          }}
+          initialNpcId={npcDialogueId}
+          onChange={(next) => { setNpcStory(next); saveNpcStory(next); }}
+          onCommendation={(label) => appendCipherLog('REBIND', label)}
+          onClose={() => setNpcStoryOpen(false)}
+        />
+      )}
+
+      {mode === 'story' && !activeStoryScene && !npcStoryOpen && !(photo.open && photo.hideUi) && (
+        <button type="button" className="sleeves-chip sleeves-photo-btn" style={{ top: 'auto', bottom: 96 }}
+          aria-label="Watch the staged story scene for the current objective. Skippable."
+          onClick={() => setActiveStoryScene(sceneForQuest(missions.find((m) => m.status === 'active')?.id ?? null))}>
+          ▶ Story scene
+        </button>
+      )}
+      {mode === 'story' && activeStoryScene && (
+        <StoryScene
+          scene={activeStoryScene}
+          reducedMotion={effectiveReducedMotion(settings)}
+          onShotChange={(shot) => engineRef.current?.setStorySceneCamera(shot, effectiveReducedMotion(settings))}
+          onClose={(result) => {
+            engineRef.current?.setStorySceneCamera(null);
+            appendCipherLog('REBIND', result === 'skipped'
+              ? `Story scene skipped: ${activeStoryScene.title}. Objective unchanged.`
+              : `Story scene complete: ${activeStoryScene.title}.`);
+            setActiveStoryScene(null);
+          }}
+        />
+      )}
+
+      {mode === 'fighting' && !playback && !(photo.open && photo.hideUi) && (
         <FightingHUD
           fightState={fightState}
           customConfig={customConfig}
@@ -480,6 +2066,25 @@ export function App() {
           onStartMatch={handleStartFightMatch}
           onTriggerAction={handleTriggerAction}
           onBackToMenu={() => handleSelectMode('menu')}
+          arenaResult={arenaRun?.result ? {
+            pointsEarned: arenaRun.result.pointsEarned,
+            newlyCleared: arenaRun.result.newlyCleared,
+            champion: arenaRun.result.champion,
+            rankTitle: arenaRun.result.rankTitle,
+          } : null}
+          onArenaNext={arenaRun?.result?.newlyCleared && arenaRun.rung < ARENA_RUNGS.length ? handleArenaNext : undefined}
+          onArenaLadder={arenaRun?.result ? handleBackToLadder : undefined}
+          bossRushHud={bossRun ? {
+            boss: bossRun.bossIndex + 1,
+            total: BOSS_RUSH_TOTAL,
+            elapsedLabel: formatRunTime(bossRun.finalElapsedMs ?? runClockMs),
+          } : null}
+          raidHud={raidRun ? {
+            phase: raidRun.phaseIndex + 1,
+            total: raidById(raidRun.raidId)?.phases.length ?? 3,
+            elapsedLabel: formatRunTime(raidRun.finalElapsedMs ?? raidClockMs),
+            raidTitle: raidById(raidRun.raidId)?.title ?? 'Raid',
+          } : null}
         />
       )}
 
@@ -494,7 +2099,11 @@ export function App() {
           savedNotice={savedNotice}
         />
       )}
+      </Suspense>
+      </main>
     </div>
+    </AnnouncerProvider>
+    </I18nProvider>
   );
 }
 

@@ -1,0 +1,2 @@
+# Animation, icons, SFX, region BGM (local, no push)
+187 transparent animation frames (17 characters x idle/walk/attack/hurt/telegraph), 35 icons (abilities/domains/items/currency/controller/UI), 20 synth SFX recipes, region BGM assignment (centre Sakura real, Dark Darkness Awaits real, Wind/Water/Earth/Fire synth-labelled, tower/arena KungFu synth until source found). Dark is identity not domain; no Cipher assets. Roblox: manifest hashes, asset IDs null pending owner upload/moderation + Studio verification. Not playtested.
