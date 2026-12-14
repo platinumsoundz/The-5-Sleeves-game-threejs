@@ -1,10 +1,24 @@
-export type GameMode = 'menu' | 'story' | 'fighting' | 'customizer';
+import type { AtlasId } from '../game/atlasMirror';
+
+export type GameMode = 'menu' | 'story' | 'fighting' | 'customizer' | 'arena' | 'boss-rush' | 'raid';
 
 export type ElementDomain = 'wind' | 'water' | 'earth' | 'fire' | 'cipher';
 
 export type CameraPerspective = 'third-person' | 'first-person' | 'top-down-25d';
 
-export type FightVsMode = 'arcade' | 'ai' | 'local-2p' | 'training';
+export type FightVsMode = 'arcade' | 'ai' | 'local-2p' | 'training' | 'arena-ladder' | 'boss-rush' | 'raid';
+
+/** Optional per-match modifiers (Arena Ladder rungs); engine clamps every value. */
+export interface FightMatchOptions {
+  p2HpMultiplier?: number;
+  /** Opponent damage multiplier (Raid difficulty/NG+ scaling); engine clamps. */
+  p2DamageMultiplier?: number;
+  timerSeconds?: number;
+  p1StartEnergy?: number;
+  aiAggroBonus?: number;
+  bannerLabel?: string;
+  totalStages?: number;
+}
 
 export type FightingStageId = 'rebind-rooftop' | 'tower-spire' | 'sanctuary-dojo';
 
@@ -113,6 +127,9 @@ export interface CharacterConfig {
   skinTone: string;
 }
 
+export type MaterialId = 'salvage' | 'fibre' | 'cell-scrap' | 'herb';
+export type MaterialInventory = Record<MaterialId, number>;
+
 export interface ShopItem {
   id: string;
   name: string;
@@ -124,11 +141,22 @@ export interface ShopItem {
 
 export interface MissionObjective {
   id: string;
+  chapter?: string;
   title: string;
   description: string;
+  hint?: string;
   current: number;
   target: number;
   completed: boolean;
+  status?: 'complete' | 'active' | 'upcoming';
+  /** Display-only reward text (e.g. a commendation). Rendering it must
+   *  never grant currency, items, XP or stats. */
+  rewardLabel?: string;
+  /** Optional Blueprint A disc-atlas location reference (see
+   *  game/atlasMirror.ts). Display/planning only; absent on old saves and
+   *  bundles, which load unchanged. Never a domain — Cipher has no atlas
+   *  id, and Dark entries carry domain: null. */
+  atlasId?: AtlasId;
 }
 
 export interface PlayerStats {
@@ -159,6 +187,7 @@ export interface PlayerStats {
   staminaBoosts: number;
   energyCells: number;
   antidotes: number;
+  materials: MaterialInventory;
   disease: DiseaseKind;
   contamination: number;
   immunityTimer: number;
@@ -185,6 +214,13 @@ export interface PlayerStats {
   isGrounded: boolean;
   inVehicle: boolean;
   vehicleName: string | null;
+  /** Summoned mount/vehicle (mounts.ts) currently ridden, if any.
+   *  Traversal only: auto-dismounts for combat and arena/fighting modes. */
+  mountedId: string | null;
+  mountName: string | null;
+  /** Selected mount's stamina pool (boost charge), 0 when none selected. */
+  mountStamina: number;
+  mountStaminaMax: number;
   cameraMode: CameraPerspective;
 }
 
@@ -213,7 +249,7 @@ export interface MinimapSnapshot {
   medPods: { x: number; z: number; ready: boolean }[];
   covers?: { x: number; z: number }[];
   vehicles?: { x: number; z: number; occupied: boolean }[];
-  npcs?: { x: number; z: number; role: NpcRole }[];
+  npcs?: { x: number; z: number; role: NpcRole; id?: string; name?: string; activity?: string; clockLabel?: string }[];
   wildlife?: { x: number; z: number; kind: WildlifeKind }[];
   crates?: { x: number; z: number; opened: boolean }[];
 }
@@ -292,6 +328,7 @@ export interface StorySaveData {
   staminaBoosts?: number;
   energyCells: number;
   antidotes?: number;
+  materials?: Partial<MaterialInventory>;
   skillPoints?: number;
   unlockedSkills?: SkillId[];
   unlockedModules?: ModuleId[];
@@ -306,4 +343,7 @@ export interface StorySaveData {
   towerStabilized: boolean;
   activeDomain: ElementDomain;
   position: { x: number; y: number; z: number };
+  /** NG+ prestige tier mirrored from the prestige slot. Optional so
+   *  pre-prestige saves load unchanged (missing/corrupt = tier 0). */
+  prestigeTier?: number;
 }

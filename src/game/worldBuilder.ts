@@ -11,6 +11,11 @@ import {
 import { DOMAINS, MODEL_CATALOG } from './canon';
 import { modelManager } from './assetLoader';
 import { PlatformBox } from './controller';
+import {
+  TerrainSurfacesHandle, TerrainSurfaceSample, buildTerrainSurfaces,
+  terrainHeightAt, terrainSurfaceAt,
+} from './terrainWaterLava';
+import { BuiltInterior, buildInteriors } from './interiors';
 
 export interface CollectibleCoin {
   id: string;
@@ -50,6 +55,11 @@ export interface EnemyEntity {
   maxHp: number;
   speed: number;
   attackPower: number;
+  /** Unscaled base stats; NG+ prestige scaling is always recomputed from
+   *  these so re-applying a tier never compounds. */
+  baseMaxHp: number;
+  baseSpeed: number;
+  baseAttackPower: number;
   attackCooldown: number;
   hitFlash: number;
   xpReward: number;
@@ -87,17 +97,21 @@ export interface WorldHandles {
   arenaFrontLine: THREE.Mesh;
   arenaBackLine: THREE.Mesh;
   groundHeightAt: (x: number, z: number) => number;
+  /** Water/lava surface meshes + animation handle (terrainWaterLava.ts). */
+  terrainSurfaces: TerrainSurfacesHandle;
+  /** Collision/effect query for the host (slow/damage not yet applied). */
+  terrainSurfaceAt: (x: number, z: number) => TerrainSurfaceSample;
+  /** Dressed dojo/lodge interiors; colliders already merged above. */
+  interiors: BuiltInterior[];
+  /** Animate water/lava materials; called from the engine ambient loop. */
+  updateTerrain: (elapsed: number) => void;
 }
 
+// Heightfield lives in terrainWaterLava.ts: the incumbent hills
+// formula plus lake/caldera basins outside the flat centre. Mesh,
+// placement and controller all read this one function.
 export function groundHeightAt(x: number, z: number): number {
-  const dist = Math.hypot(x, z);
-  if (dist <= 62) return 0;
-  const blend = THREE.MathUtils.smoothstep(dist, 62, 110);
-  const hills =
-    Math.sin(x * 0.065) * Math.cos(z * 0.065) * 4.2 +
-    Math.sin(x * 0.032 + 1.2) * 2.4 +
-    Math.cos(z * 0.04) * 2.1;
-  return Math.max(0, (hills + 1.8) * blend);
+  return terrainHeightAt(x, z);
 }
 
 export function createContactShadowTexture(): THREE.CanvasTexture {
@@ -266,6 +280,16 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
   const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
   terrainMesh.receiveShadow = true;
   storyGroup.add(terrainMesh);
+
+  // Water/lava surfaces over their heightfield basins + dressed
+  // dojo/lodge interiors (colliders merged into the world list).
+  const terrainSurfaces = buildTerrainSurfaces();
+  storyGroup.add(terrainSurfaces.group);
+  const interiors = buildInteriors(groundHeightAt);
+  for (const interior of interiors) {
+    storyGroup.add(interior.group);
+    colliders.push(...interior.colliders);
+  }
 
   // Sector 01 Extended Transit Highways (North Citadel Spine, South Vehicle Highway, East-West Basin Link)
   const roadMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85, metalness: 0.1 });
@@ -1061,6 +1085,9 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
       maxHp: ec.hp,
       speed: ec.speed,
       attackPower: ec.atk,
+      baseMaxHp: ec.hp,
+      baseSpeed: ec.speed,
+      baseAttackPower: ec.atk,
       attackCooldown: 0,
       hitFlash: 0,
       xpReward: ec.xp,
@@ -1136,5 +1163,9 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     arenaFrontLine: frontLine,
     arenaBackLine: backLine,
     groundHeightAt,
+    terrainSurfaces,
+    terrainSurfaceAt,
+    interiors,
+    updateTerrain: (elapsed: number) => terrainSurfaces.update(elapsed),
   };
 }
