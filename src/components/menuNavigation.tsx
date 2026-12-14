@@ -80,7 +80,8 @@ export function useMenuNavigation(): void {
       raf = requestAnimationFrame(poll);
       const pad = Array.from(navigator.getGamepads?.() ?? [])
         .find((entry) => entry?.connected);
-      if (!pad || !visibleMenuRoot()) { heldAction = null; return; }
+      if (!pad) { heldAction = null; return; }
+      const root = visibleMenuRoot();
       const pressed = pad.buttons
         .map((button, index) => (button?.pressed || button?.value > 0.5 ? index : -1))
         .filter((index) => index >= 0);
@@ -90,8 +91,15 @@ export function useMenuNavigation(): void {
       if (action === heldAction && (!isDirection || now < nextRepeat)) return;
       nextRepeat = now + (action === heldAction ? 140 : 380);
       heldAction = action;
+      if (!root) {
+        // Gameplay has no menu root: Start/Menu opens pause (App treats
+        // the synthetic Escape as pause there). D-pad/A/B stay with the game.
+        if (action === 'pause') backMenu();
+        return;
+      }
       if (isDirection) moveMenuFocus(action as MenuDirection);
       else if (action === 'confirm') confirmMenuFocus();
+      else if (action === 'pause' && root.id === 'sleeves-title') confirmMenuFocus();
       else backMenu();
     };
     raf = requestAnimationFrame(poll);

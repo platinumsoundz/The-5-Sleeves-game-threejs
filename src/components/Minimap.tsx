@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { MinimapSnapshot } from '../types/game';
 import {
   ATLAS_DISC,
@@ -6,6 +6,7 @@ import {
   atlasMapMarkers,
   atlasPointPercent,
 } from '../game/atlasMirror';
+import { handoverMediaUri, navMapSlot } from '../game/presentation';
 
 interface MinimapProps {
   snapshot: MinimapSnapshot;
@@ -45,6 +46,10 @@ function toRadarOffset(dx: number, dz: number): { x: number; y: number; clamped:
 }
 
 export const Minimap: React.FC<MinimapProps> = ({ snapshot }) => {
+  // Exact Blueprint A whole-disc navigation image under the drawn disc;
+  // on error the drawn SVG remains (never blank).
+  const [navFailed, setNavFailed] = useState(false);
+  const navUri = handoverMediaUri(navMapSlot('whole'));
   const headingDeg =
     (Math.atan2(Math.sin(snapshot.playerYaw), -Math.cos(snapshot.playerYaw)) * 180) / Math.PI;
   // Sector-local Tower 01 beacon (0, -20) — gameplay space, not the
@@ -189,9 +194,22 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot }) => {
           <span>Blueprint A disc</span>
           <span>r{ATLAS_DISC.radius}</span>
         </div>
+        <div className="relative" style={{ width: RADAR_RADIUS * 2, height: RADAR_RADIUS * 2 }}>
+          {navUri && !navFailed && (
+            <img
+              src={`${import.meta.env.BASE_URL}${navUri}`}
+              alt=""
+              aria-hidden="true"
+              loading="lazy"
+              decoding="async"
+              data-media-slot={navMapSlot('whole')}
+              className="absolute inset-0 h-full w-full rounded-full object-cover opacity-70"
+              onError={() => setNavFailed(true)}
+            />
+          )}
         <svg
           viewBox="0 0 100 100"
-          className="rounded-full border border-zinc-700 bg-zinc-900"
+          className="relative rounded-full border border-zinc-700 bg-zinc-900/40"
           style={{ width: RADAR_RADIUS * 2, height: RADAR_RADIUS * 2 }}
           role="img"
           aria-label={`Blueprint A disc, radius ${ATLAS_DISC.radius}. Training Yard at centre (0, 0). Five settlements on ring ${ATLAS_DISC.settlementRingRadius} and five towers on ring ${ATLAS_DISC.towerRingRadius}: ${[...DISC_SETTLEMENTS, ...DISC_TOWERS].map((m) => `${m.label} (${m.position.x}, ${m.position.z})`).join('; ')}. Five spoke roads from the centre. Dark is a Darkness-spirit identity, not a domain. Display only; no fast travel.`}
@@ -239,6 +257,7 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot }) => {
             </circle>
           ))}
         </svg>
+        </div>
         <span className="mt-0.5 px-1 text-center text-[9px] leading-tight text-zinc-500">
           Training Yard centre · Dark ≠ domain · display only
         </span>

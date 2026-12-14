@@ -18,6 +18,8 @@ export interface ControllerInput {
   slidePressed?: boolean;
   glideTogglePressed?: boolean;
   sprint: boolean;
+  /** Analogue stick magnitude 0..1 (touch joystick); keyboard omits = 1. */
+  moveMagnitude?: number;
 }
 
 /**
@@ -331,13 +333,16 @@ export class ThirdPersonPlayerController {
       }
     }
 
+    const magnitude = typeof input.moveMagnitude === 'number' && Number.isFinite(input.moveMagnitude)
+      ? Math.min(1, Math.max(0.35, input.moveMagnitude))
+      : 1;
     const activeSpeed = this.isGliding
       ? this.sprintSpeed * 1.18
       : this.gluedToWall
         ? this.sprintSpeed * 1.15
         : input.sprint
           ? this.sprintSpeed
-          : this.movementSpeed;
+          : this.movementSpeed * magnitude;
 
     if (this.dashTimer > 0) {
       this.velocity.x = this.dashVelX;

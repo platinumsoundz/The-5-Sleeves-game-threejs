@@ -43,6 +43,7 @@ interface MainMenuProps {
   saveNotice: string;
   locale: LocaleCode;
   onLocaleChange: (locale: LocaleCode) => void;
+  onBackToTitle?: () => void;
 }
 
 export const MainMenu: React.FC<MainMenuProps> = ({
@@ -81,6 +82,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   saveNotice,
   locale,
   onLocaleChange,
+  onBackToTitle,
 }) => {
   const importInputRef = React.useRef<HTMLInputElement | null>(null);
   const { t } = useI18n();
@@ -339,6 +341,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               <Ticket aria-hidden="true" className="h-3.5 w-3.5" /> Season Pass
             </button>
             <span className="text-[11px] text-amber-200/90">{battlePassSummary}</span>
+            {onBackToTitle && (
+              <button type="button" onClick={onBackToTitle} className="sleeves-chip" title="Back to the title screen (Esc)">
+                Title Screen
+              </button>
+            )}
             <span className="mx-1 hidden h-5 w-px bg-cyan-300/20 sm:block" aria-hidden="true" />
             <button type="button" onClick={onExportSave} className="sleeves-chip inline-flex items-center gap-1.5" title="Download story progress, custom character, settings and bests as one JSON file">
               <Download aria-hidden="true" className="h-3.5 w-3.5" /> {t('common.exportSave')}

@@ -86,6 +86,60 @@ export const STARTUP_SLOT: StartupSlot = {
   sha256: 'da9bfbd01aa54e9aa712e3857bd36aca3d89c4948d17e75f3016d36d88600956',
 };
 
+
+// --- Handover decoded media 2026-12-14 (hash-pinned from handover
+// MANIFEST.json): exact Blueprint A navigation maps (drawn fallback on
+// error), AI region art for loading/concept surfaces only (never a
+// navigation/map background; Dark is a region, not a domain), handover
+// title-menu background (Unity title fallback on error), and the
+// items/icons sheet labelled concept (existing icons fallback). The
+// empty blueprint-topdown-concept.webp and title-screen-static.png
+// are NOT wired; title falls back to title-menu-background/Unity art.
+export type HandoverMediaRole = 'navigation' | 'exact-map' | 'loading-concept' | 'title' | 'concept-items';
+export interface HandoverMediaSlot {
+  slot: string; kind: 'image'; assetId: string; role: HandoverMediaRole;
+  region: string | null; runtimeEligible: boolean; uri: string; sha256: string;
+}
+export const HANDOVER_MEDIA_SLOTS: HandoverMediaSlot[] = [
+  { slot: 'map.blueprint-a-whole', kind: 'image', assetId: 'HANDOVER-NAV-WHOLE', role: 'navigation', region: 'whole', runtimeEligible: true, uri: 'assets/maps/blueprint-a-navigation-whole.png', sha256: '4d415473b87621567bd5610dcf0a7f31d3137319906abef362a70fa047e4e5c0' },
+  { slot: 'map.blueprint-a-wind', kind: 'image', assetId: 'HANDOVER-NAV-WIND', role: 'navigation', region: 'wind', runtimeEligible: true, uri: 'assets/maps/blueprint-a-navigation-wind.png', sha256: 'c6de175feecb347c6736a729c96575175f82af2dbe86e8894a6a7230995eced2' },
+  { slot: 'map.blueprint-a-water', kind: 'image', assetId: 'HANDOVER-NAV-WATER', role: 'navigation', region: 'water', runtimeEligible: true, uri: 'assets/maps/blueprint-a-navigation-water.png', sha256: 'ef69a70d2b52b348c2772398d7307351e35a5b79e91f77acbfba775031158df7' },
+  { slot: 'map.blueprint-a-earth', kind: 'image', assetId: 'HANDOVER-NAV-EARTH', role: 'navigation', region: 'earth', runtimeEligible: true, uri: 'assets/maps/blueprint-a-navigation-earth.png', sha256: '3bccbaf8ed731dcdb93431e9a018c3e67126454b6c3d987f0a88d660fd8f9a59' },
+  { slot: 'map.blueprint-a-fire', kind: 'image', assetId: 'HANDOVER-NAV-FIRE', role: 'navigation', region: 'fire', runtimeEligible: true, uri: 'assets/maps/blueprint-a-navigation-fire.png', sha256: '750b19bd14084e5d375fb3818ce66f49e9bf6f51409a87ded9de6d0dd73efb6d' },
+  { slot: 'map.blueprint-a-dark', kind: 'image', assetId: 'HANDOVER-NAV-DARK', role: 'navigation', region: 'dark', runtimeEligible: true, uri: 'assets/maps/blueprint-a-navigation-dark.png', sha256: '5d529ea4182f9cf7a1cdcd61ae87f65c92a747c1b3cfa4231c3d3585fc0d1e28' },
+  { slot: 'map.blueprint-a-exact', kind: 'image', assetId: 'HANDOVER-MAP-EXACT', role: 'exact-map', region: 'whole', runtimeEligible: true, uri: 'assets/maps/blueprint-a-exact-map.png', sha256: 'e5ff5911ec4d01b18383acc78104be001c5296ae10e40bfee6cd9246e1453639' },
+  { slot: 'background.loading-region-wind', kind: 'image', assetId: 'HANDOVER-LOADING-WIND', role: 'loading-concept', region: 'wind', runtimeEligible: true, uri: 'backgrounds/region-wind-loading.webp', sha256: '653a30c413e7c334c7d3f8d247613b5d59ae600d577384b38a6d8f35b32d9035' },
+  { slot: 'background.loading-region-water', kind: 'image', assetId: 'HANDOVER-LOADING-WATER', role: 'loading-concept', region: 'water', runtimeEligible: true, uri: 'backgrounds/region-water-loading.webp', sha256: 'fa55f003dc6f972aae4754d19578afd76e8ea4a9e91e58eeccc4897d957339b5' },
+  { slot: 'background.loading-region-earth', kind: 'image', assetId: 'HANDOVER-LOADING-EARTH', role: 'loading-concept', region: 'earth', runtimeEligible: true, uri: 'backgrounds/region-earth-loading.webp', sha256: '6f16ad23d2a71303da10d6e48d2f1f4e99de7cd15c48ecc7dffe77f792a3b78e' },
+  { slot: 'background.loading-region-fire', kind: 'image', assetId: 'HANDOVER-LOADING-FIRE', role: 'loading-concept', region: 'fire', runtimeEligible: true, uri: 'backgrounds/region-fire-loading.webp', sha256: '72436a757ee539d240aa1aa1a3ba9e45c3433d57e6614a23a9eeb2918dd8bfba' },
+  { slot: 'background.loading-region-dark', kind: 'image', assetId: 'HANDOVER-LOADING-DARK', role: 'loading-concept', region: 'dark', runtimeEligible: true, uri: 'backgrounds/region-dark-loading.webp', sha256: '002ae1924b5d0f01f4dddb45293f577f7920345fe173577b0fcc19e513ce0cdc' },
+  { slot: 'background.loading-wind-artwork', kind: 'image', assetId: 'HANDOVER-LOADING-WIND-ARTWORK', role: 'loading-concept', region: 'wind', runtimeEligible: true, uri: 'backgrounds/loading-wind-artwork.webp', sha256: '8c706a700a6b7b528be98b6b6827b32ef1c42eef9c51488fd475aee0263f60c0' },
+  { slot: 'background.training-yard-concept', kind: 'image', assetId: 'HANDOVER-TRAINING-YARD', role: 'loading-concept', region: 'training', runtimeEligible: true, uri: 'backgrounds/training-yard.webp', sha256: '541c67ffcd0d83197cafa84b5a56cceb7cc61bdd64d1177c6bb59b5e18e66a09' },
+  { slot: 'background.five-regions-concept', kind: 'image', assetId: 'HANDOVER-FIVE-REGIONS', role: 'loading-concept', region: 'whole', runtimeEligible: true, uri: 'backgrounds/five-regions-artwork.webp', sha256: '0e175434155ed8b14ab7ec35d6781351df333ad48de746da1aaafddb44380869' },
+  { slot: 'background.title-menu-handover', kind: 'image', assetId: 'HANDOVER-TITLE-MENU-BG', role: 'title', region: 'whole', runtimeEligible: true, uri: 'backgrounds/title-menu-background.webp', sha256: 'b12ae331c4d2facb940deb915af2c525bc456465bb59bdd724dc6fef32e9d1f9' },
+  { slot: 'concept.items-icons-sheet', kind: 'image', assetId: 'HANDOVER-ITEMS-ICONS', role: 'concept-items', region: null, runtimeEligible: true, uri: 'assets/items-icons-sheet.webp', sha256: '785196ffbe8fb3074ab2f005683911688a211b451d2c7fda11eab21caaff7eb0' },
+];
+
+/** Handover rendition URI only when eligible AND hash-pinned. */
+export function handoverMediaUri(slot: string): string | null {
+  const entry = HANDOVER_MEDIA_SLOTS.find((s) => s.slot === slot);
+  if (!entry || !entry.runtimeEligible || !SHA256_PATTERN.test(entry.sha256)) return null;
+  if (!/^(?:backgrounds|assets)\/[a-z0-9][a-z0-9._/-]*\.(?:png|webp|jpe?g)$/i.test(entry.uri) || entry.uri.split('/').includes('..')) return null;
+  return entry.uri;
+}
+export const NAV_MAP_REGIONS = ['whole', 'wind', 'water', 'earth', 'fire', 'dark', 'exact'] as const;
+export type NavMapRegion = typeof NAV_MAP_REGIONS[number];
+/** Exact Blueprint A navigation slot per region (Dark = region, not domain). */
+export function navMapSlot(region: string): string {
+  return NAV_MAP_REGIONS.includes(region as NavMapRegion) ? `map.blueprint-a-${region}` : 'map.blueprint-a-whole';
+}
+export const REGION_LOADING_REGIONS = ['wind', 'water', 'earth', 'fire', 'dark'] as const;
+/** AI region loading-concept slot; unknown regions use five-regions art. */
+export function regionLoadingSlot(region: string): string {
+  return (REGION_LOADING_REGIONS as readonly string[]).includes(region)
+    ? `background.loading-region-${region}` : 'background.five-regions-concept';
+}
+
 export const STARTUP_SESSION_KEY = 'sleeves-threejs.platinum-studioz-startup.v1';
 export const STARTUP_FALLBACK_MS = 2600;
 export const STARTUP_VIDEO_MAX_MS = 11500; // 10.03s rendition; `ended` dismisses, cap is safety
@@ -160,6 +214,10 @@ export interface PresentationSettings {
   difficulty: DifficultyId;
   /** UI language (i18n/locales.ts). Persisted with the rest of settings. */
   locale: LocaleCode;
+  /** Touch controls layout (TouchControls.tsx), like the 3D game. */
+  touchScale: number; // 0.8..1.3
+  touchOpacity: number; // 0.4..1
+  touchLeftHanded: boolean;
 }
 
 export const DEFAULT_SETTINGS: PresentationSettings = {
@@ -174,6 +232,9 @@ export const DEFAULT_SETTINGS: PresentationSettings = {
   screenShake: true,
   difficulty: DEFAULT_DIFFICULTY,
   locale: DEFAULT_LOCALE,
+  touchScale: 1,
+  touchOpacity: 1,
+  touchLeftHanded: false,
 };
 
 function clampFinite(value: unknown, fallback: number, min: number, max: number): number {
@@ -202,6 +263,9 @@ export function sanitizeSettings(raw: unknown): PresentationSettings {
     // Unknown/corrupt locale values land on the source locale; a missing
     // field (pre-i18n save) is handled by loadSettings' first-run detect.
     locale: isLocaleCode(r.locale) ? r.locale : DEFAULT_LOCALE,
+    touchScale: clampFinite(r.touchScale, DEFAULT_SETTINGS.touchScale, 0.8, 1.3),
+    touchOpacity: clampFinite(r.touchOpacity, DEFAULT_SETTINGS.touchOpacity, 0.4, 1),
+    touchLeftHanded: r.touchLeftHanded === true,
   };
 }
 

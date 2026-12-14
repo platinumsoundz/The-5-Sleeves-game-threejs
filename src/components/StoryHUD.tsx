@@ -1097,10 +1097,12 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                   <button
                     type="button"
                     onClick={onToggleCipher}
-                    className="flex items-center gap-1 rounded-lg border border-purple-500/40 bg-purple-950/40 px-2 py-1 text-xs text-purple-200 hover:border-purple-400"
+                    disabled={!stats.towerStabilized}
+                    aria-label={stats.towerStabilized ? 'Open Cipher channel' : 'Cipher appears after the first tower is stabilised'}
+                    className="flex items-center gap-1 rounded-lg border border-purple-500/40 bg-purple-950/40 px-2 py-1 text-xs text-purple-200 hover:border-purple-400 disabled:opacity-50"
                   >
                     <Terminal className="h-3 w-3" />
-                    <span>Cipher</span>
+                    <span>{stats.towerStabilized ? 'Cipher' : 'Cipher (after first tower)'}</span>
                   </button>
                   <button
                     type="button"

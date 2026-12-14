@@ -151,6 +151,15 @@ export class FiveSleevesEngine {
   private disposed = false;
 
   private mode: GameMode = 'menu';
+  /** Pause menu freeze: updates stop, rendering continues, clock offset
+   *  keeps ambient animation from jumping on resume. */
+  private paused = false;
+  private pauseStartedMs = 0;
+  private elapsedOffsetSec = 0;
+  /** Touch joystick vector (x right, z forward, -1..1) + held buttons. */
+  private touchMove = { x: 0, z: 0 };
+  private touchSprint = false;
+  private touchBlock = false;
   /** Staged story-scene camera (storyScenes.ts); non-null freezes story gameplay. */
   private storySceneShot: StoryCameraShot | null = null;
   private storySceneReducedMotion = false;
@@ -1609,6 +1618,7 @@ export class FiveSleevesEngine {
     // menu and customizer all auto-dismount.
     if (nextMode !== 'story') this.dismountMount('mode change', false);
     this.mode = nextMode;
+    this.clearTouchInput();
     this.matchToken += 1;
     this.clearProjectiles();
     // Any mode switch ends recording/playback/ghost; a new match or replay
@@ -1640,6 +1650,64 @@ export class FiveSleevesEngine {
     } else if (nextMode === 'fighting' || nextMode === 'arena') {
       this.fightState.phase = 'select';
       this.callbacks.onFightingChange({ ...this.fightState });
+    }
+  }
+
+  public setPaused(next: boolean): void {
+    if (this.paused === next) return;
+    this.paused = next;
+    if (next) {
+      this.pauseStartedMs = performance.now();
+      this.keys = {};
+      this.clearTouchInput();
+      this.isDraggingCamera = false;
+    } else {
+      this.elapsedOffsetSec += (performance.now() - this.pauseStartedMs) / 1000;
+      this.clock.getDelta(); // swallow the paused span
+    }
+  }
+
+  public isPaused(): boolean { return this.paused; }
+
+  /** Analogue touch joystick; (0,0) on release. */
+  public setTouchMove(x: number, z: number): void {
+    const clamp = (v: number) => (Number.isFinite(v) ? Math.min(1, Math.max(-1, v)) : 0);
+    this.touchMove = { x: clamp(x), z: clamp(z) };
+  }
+
+  public setTouchHeld(held: 'sprint' | 'block', down: boolean): void {
+    if (held === 'sprint') this.touchSprint = down;
+    else this.touchBlock = down;
+  }
+
+  public clearTouchInput(): void {
+    this.touchMove = { x: 0, z: 0 };
+    this.touchSprint = false;
+    this.touchBlock = false;
+  }
+
+  /** Camera swipe (touch drag on empty screen); same feel as mouse drag. */
+  public rotateCameraBy(dx: number, dy: number): void {
+    if (this.paused) return;
+    if (this.mode === 'story') {
+      const sens = 0.0055 * this.controller.cameraSensitivity;
+      this.controller.cameraYaw -= dx * sens;
+      this.controller.cameraPitch = THREE.MathUtils.clamp(
+        this.controller.cameraPitch + dy * sens * 0.75, -0.25, 1.05);
+    } else if (this.mode === 'customizer') {
+      this.customPreviewYaw += dx * 0.01;
+    }
+  }
+
+  /** Pinch zoom: positive delta zooms out (camera distance grows). */
+  public zoomCameraBy(delta: number): void {
+    if (this.paused || !Number.isFinite(delta)) return;
+    if (this.mode === 'story' && this.stats.cameraMode === 'third-person') {
+      this.controller.cameraDistance = THREE.MathUtils.clamp(
+        this.controller.cameraDistance + delta, 3.5, 11.0);
+    } else if (this.mode === 'customizer') {
+      this.customPreviewZoom = THREE.MathUtils.clamp(
+        this.customPreviewZoom + delta, 2.4, 5.8);
     }
   }
 
@@ -1776,6 +1844,7 @@ export class FiveSleevesEngine {
       | 'interact'
       | 'jump',
   ): void {
+    if (this.paused) return;
     if (this.mode === 'story') {
       if (action === 'jump') this.jumpQueued = true;
       if (action === 'glide') this.glideQueued = true;
@@ -2153,6 +2222,7 @@ export class FiveSleevesEngine {
   };
 
   private onPointerDown = (e: PointerEvent): void => {
+    if (this.paused) return;
     if (this.mode !== 'story' && this.mode !== 'customizer') return;
     if (e.button === 0) {
       this.isDraggingCamera = true;
@@ -2189,6 +2259,7 @@ export class FiveSleevesEngine {
 
   private onKeyDown = (e: KeyboardEvent): void => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    if (this.paused) return; // menu keys must not queue gameplay actions
     this.keys[e.code] = true;
 
     if (this.mode === 'story') {
@@ -3308,9 +3379,12 @@ export class FiveSleevesEngine {
       (this.stats.disease === 'static-blight' ? 0.5 : 1);
     this.stats.energy = Math.min(this.stats.maxEnergy, this.stats.energy + dt * 9.5 * energyRegenMult);
 
-    const moveX = (this.keys['KeyD'] || this.keys['ArrowRight'] ? 1 : 0) - (this.keys['KeyA'] || this.keys['ArrowLeft'] ? 1 : 0);
-    const moveZ = (this.keys['KeyW'] || this.keys['ArrowUp'] ? 1 : 0) - (this.keys['KeyS'] || this.keys['ArrowDown'] ? 1 : 0);
-    const wantsSprint = Boolean(this.keys['ShiftLeft'] || this.keys['ShiftRight']);
+    const keyX = (this.keys['KeyD'] || this.keys['ArrowRight'] ? 1 : 0) - (this.keys['KeyA'] || this.keys['ArrowLeft'] ? 1 : 0);
+    const keyZ = (this.keys['KeyW'] || this.keys['ArrowUp'] ? 1 : 0) - (this.keys['KeyS'] || this.keys['ArrowDown'] ? 1 : 0);
+    const moveX = THREE.MathUtils.clamp(keyX + this.touchMove.x, -1, 1);
+    const moveZ = THREE.MathUtils.clamp(keyZ + this.touchMove.z, -1, 1);
+    const touchMagnitude = Math.hypot(this.touchMove.x, this.touchMove.z);
+    const wantsSprint = Boolean(this.keys['ShiftLeft'] || this.keys['ShiftRight'] || this.touchSprint);
 
     if (this.keys['KeyQ']) this.controller.cameraYaw += dt * 2.2;
     if (this.keys['KeyC']) this.controller.cameraYaw -= dt * 2.2;
@@ -3383,6 +3457,7 @@ export class FiveSleevesEngine {
           slidePressed: this.slideQueued,
           glideTogglePressed: this.glideQueued,
           sprint: canSprint,
+          moveMagnitude: keyX !== 0 || keyZ !== 0 ? 1 : touchMagnitude,
         },
         groundHeightAt,
         this.world.colliders,
@@ -3968,10 +4043,10 @@ export class FiveSleevesEngine {
     if (this.recorder) {
       const isLocal2P = this.fightState.vsMode === 'local-2p';
       const heldMask =
-        (this.keys['KeyA'] || (!isLocal2P && this.keys['ArrowLeft']) ? INPUT_BITS.left : 0)
-        | (this.keys['KeyD'] || (!isLocal2P && this.keys['ArrowRight']) ? INPUT_BITS.right : 0)
-        | (this.keys['KeyS'] || (!isLocal2P && this.keys['ArrowDown']) ? INPUT_BITS.block : 0)
-        | (this.keys['ShiftLeft'] || this.keys['ShiftRight'] ? INPUT_BITS.sprint : 0);
+        (this.keys['KeyA'] || (!isLocal2P && this.keys['ArrowLeft']) || this.touchMove.x < -0.3 ? INPUT_BITS.left : 0)
+        | (this.keys['KeyD'] || (!isLocal2P && this.keys['ArrowRight']) || this.touchMove.x > 0.3 ? INPUT_BITS.right : 0)
+        | (this.keys['KeyS'] || (!isLocal2P && this.keys['ArrowDown']) || this.touchBlock ? INPUT_BITS.block : 0)
+        | (this.keys['ShiftLeft'] || this.keys['ShiftRight'] || this.touchSprint ? INPUT_BITS.sprint : 0);
       this.recorder.advance(dt, heldMask, () => [
         this.fighter1Pos.x, this.fighter1Pos.y,
         this.fighter2Pos.x, this.fighter2Pos.y,
@@ -4030,11 +4105,13 @@ export class FiveSleevesEngine {
       }
 
       const isLocal2P = this.fightState.vsMode === 'local-2p';
-      const p1Dir =
+      const keyDir =
         (this.keys['KeyD'] || (!isLocal2P && this.keys['ArrowRight']) ? 1 : 0) -
         (this.keys['KeyA'] || (!isLocal2P && this.keys['ArrowLeft']) ? 1 : 0);
-      this.f1Blocking = Boolean(this.keys['KeyS'] || (!isLocal2P && this.keys['ArrowDown']));
-      const p1Speed = this.f1Blocking ? 2.2 : this.keys['ShiftLeft'] ? 10.2 : 6.4;
+      const p1Dir = keyDir !== 0 ? keyDir
+        : Math.abs(this.touchMove.x) < 0.3 ? 0 : this.touchMove.x;
+      this.f1Blocking = Boolean(this.keys['KeyS'] || (!isLocal2P && this.keys['ArrowDown']) || this.touchBlock);
+      const p1Speed = this.f1Blocking ? 2.2 : (this.keys['ShiftLeft'] || this.touchSprint) ? 10.2 : 6.4;
       this.fighter1Vel.x = THREE.MathUtils.damp(this.fighter1Vel.x, p1Dir * p1Speed, 14, dt);
 
       if (isLocal2P) {
@@ -4379,8 +4456,10 @@ export class FiveSleevesEngine {
 
     const tick = () => {
       if (this.disposed) return;
-      const dt = Math.min(this.clock.getDelta(), 0.05);
-      const elapsed = this.clock.getElapsedTime();
+      const rawDt = Math.min(this.clock.getDelta(), 0.05);
+      const dt = this.paused ? 0 : rawDt;
+      const elapsed = this.clock.getElapsedTime() - this.elapsedOffsetSec
+        - (this.paused ? (performance.now() - this.pauseStartedMs) / 1000 : 0);
 
       this.animateAmbientWorld(dt, elapsed);
       if (!this.storySceneShot) this.updateProjectilesAndSparks(dt);
@@ -4399,11 +4478,11 @@ export class FiveSleevesEngine {
         const angle = elapsed * 0.16;
         this.camera.position.set(Math.sin(angle) * 24, 9.5 + Math.sin(elapsed * 0.3) * 1.2, Math.cos(angle) * 24 - 4);
         this.camera.lookAt(0, 3.8, -12);
-      } else if (this.mode === 'story') {
+      } else if (this.mode === 'story' && !this.paused) {
         this.updateStory(dt, elapsed);
-      } else if (this.mode === 'fighting') {
+      } else if (this.mode === 'fighting' && !this.paused) {
         this.updateFighting(dt, elapsed);
-      } else if (this.mode === 'customizer') {
+      } else if (this.mode === 'customizer' && !this.paused) {
         if (!this.isDraggingCamera) {
           this.customPreviewYaw += dt * 0.35;
         }

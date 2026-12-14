@@ -514,3 +514,40 @@ img,canvas,video{max-width:100%}
 @media(max-width:640px){.sleeves-scene-stage{min-height:96px}.sleeves-scene-glyph{font-size:32px}.sleeves-scene-text{font-size:16px}.sleeves-scene-continue{margin-left:0;flex:1}.sleeves-scene-bar{height:4vh}.sleeves-scene-head{margin-top:5vh}.sleeves-scene-box{margin-bottom:5vh}}
 @media(prefers-reduced-motion:reduce){.sleeves-scene-plate{transition:none;transform:none}}
 @media(forced-colors:active){.sleeves-scene-box,.sleeves-scene-plate,.sleeves-scene-shot{border:2px solid CanvasText;background:Canvas;color:CanvasText}}
+
+/* Title screen + pause menu (ported from 3D #title / FIELD MENU) */
+.sleeves-title-mark{display:flex;justify-content:center;gap:6px}
+.sleeves-title-mark span{width:14px;height:44px;border-radius:3px;border:1px solid rgba(103,232,249,.6);background:linear-gradient(180deg,rgba(103,232,249,.35),rgba(38,24,92,.7));transform:skewX(-8deg)}
+.sleeves-title-mark span:nth-child(3){border-color:rgba(232,198,111,.85);background:linear-gradient(180deg,rgba(232,198,111,.45),rgba(38,24,92,.7))}
+.sleeves-title-divider{display:flex;justify-content:center;margin-top:18px}
+.sleeves-title-divider span{width:min(320px,70%);height:1px;background:linear-gradient(90deg,transparent,var(--sleeves-gold),var(--sleeves-cyan),transparent)}
+.sleeves-title-btn{display:flex;align-items:center;justify-content:center;gap:10px;min-height:52px;padding:12px 20px;border-radius:12px;border:1px solid rgba(103,232,249,.45);background:linear-gradient(160deg,rgba(46,30,110,.75),rgba(12,16,56,.85));color:#eef2ff;font:700 15px/1.2 "Noto Serif",Georgia,serif;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;touch-action:manipulation}
+.sleeves-title-btn:hover:not(:disabled),.sleeves-title-btn:focus-visible{border-color:var(--sleeves-cyan);box-shadow:0 0 18px rgba(103,232,249,.35)}
+.sleeves-title-btn:disabled{opacity:.45;cursor:not-allowed}
+.sleeves-title-btn-primary{border-color:rgba(232,198,111,.8);color:#f7dc92;background:linear-gradient(160deg,rgba(88,52,168,.85),rgba(20,24,72,.9))}
+.sleeves-title-btn-ghost{background:rgba(20,16,64,.45)}
+.sleeves-title-btn-danger{border-color:rgba(244,114,182,.7);color:#fbcfe8}
+.sleeves-pause-btn{position:fixed;right:max(12px,env(safe-area-inset-right));top:56%;transform:translateY(-50%);z-index:35;min-height:48px;padding:10px 14px;font-weight:800;letter-spacing:.08em}
+.sleeves-high-contrast .sleeves-title-btn{background:#050510;border-color:#fff;color:#fff}
+
+/* Touch controls: floating joystick, action pad, camera swipe/pinch.
+   Layer itself never blocks the HUD; only its zones take touches. */
+.sleeves-touch{position:fixed;inset:0;z-index:15;pointer-events:none}
+.sleeves-touch-camera{position:absolute;inset:0;pointer-events:auto;touch-action:none}
+.sleeves-touch-stick-zone{position:absolute;left:0;bottom:0;width:42%;height:52%;pointer-events:auto;touch-action:none}
+.sleeves-touch-stick-zone-right{left:auto;right:0}
+.sleeves-touch-stick-rest{position:absolute;left:max(22px,env(safe-area-inset-left));bottom:calc(max(22px,env(safe-area-inset-bottom)) + 54px);border-radius:50%;border:1px solid rgba(103,232,249,.4);background:radial-gradient(circle,rgba(38,24,92,.35),rgba(10,14,52,.18));display:grid;place-items:center}
+.sleeves-touch-stick-zone-right .sleeves-touch-stick-rest{left:auto;right:max(22px,env(safe-area-inset-right))}
+.sleeves-touch-stick-base{position:fixed;z-index:16;border-radius:50%;border:1px solid rgba(103,232,249,.65);background:radial-gradient(circle,rgba(38,24,92,.4),rgba(10,14,52,.22));pointer-events:none}
+.sleeves-touch-knob{border-radius:50%;border:1px solid rgba(232,198,111,.7);background:radial-gradient(circle at 50% 35%,rgba(103,232,249,.55),rgba(20,16,64,.85));pointer-events:none}
+.sleeves-touch-knob-active{position:absolute;left:50%;top:50%}
+.sleeves-touch-pad{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:calc(max(14px,env(safe-area-inset-bottom)) + 196px);display:grid;grid-template-columns:repeat(3,auto);gap:10px;pointer-events:none}
+.sleeves-touch-pad-left{right:auto;left:max(14px,env(safe-area-inset-left))}
+.sleeves-touch-btn{pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;border-radius:50%;border:1px solid rgba(103,232,249,.55);background:radial-gradient(circle at 50% 32%,rgba(54,34,104,.82),rgba(12,16,56,.78));color:#dbeafe;font-weight:800;letter-spacing:.04em;display:grid;place-items:center;padding:2px}
+.sleeves-touch-btn-primary{border-color:rgba(232,198,111,.85);color:#f7dc92}
+.sleeves-touch-btn-down{border-color:var(--sleeves-gold);box-shadow:0 0 18px rgba(232,198,111,.5);transform:scale(.94)}
+@media(max-height:560px){.sleeves-touch-pad{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 150px);gap:7px}.sleeves-touch-stick-rest{bottom:calc(max(14px,env(safe-area-inset-bottom)) + 34px)}}
+@media(max-width:640px){.sleeves-touch-pad{grid-template-columns:repeat(2,auto)}}
+/* On touch devices the party bar moves above the joystick thumb zone. */
+.sleeves-touch-ui .sleeves-party{bottom:auto;top:198px;width:min(248px,calc(100vw - 24px));max-height:32dvh;overflow-y:auto}
+@media(max-height:560px){.sleeves-touch-ui .sleeves-party{display:none}}

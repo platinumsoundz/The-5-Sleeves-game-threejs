@@ -30,7 +30,11 @@ import {
 import { soundFX } from './game/audio';
 type FiveSleevesEngine = import('./game/FiveSleevesEngine').FiveSleevesEngine;
 import { MainMenu } from './components/MainMenu';
+import { TitleScreen } from './components/TitleScreen';
+import { PauseMenu } from './components/PauseMenu';
+import { TouchControls, type TouchAction } from './components/TouchControls';
 import { UnityBackground } from './components/UnityBackground';
+import { RegionLoadingArtStrip } from './components/HandoverMedia';
 import type { PanelTab } from './components/PresentationPanel';
 // saveTransfer is dynamically imported in the export/import handlers —
 // it is only needed on those clicks, not for first paint.
@@ -63,6 +67,7 @@ const PartyBar = lazy(() => import('./components/PartyBar').then((m) => ({ defau
 const WorldEventBanner = lazy(() => import('./components/WorldEvents').then((m) => ({ default: m.WorldEventBanner })));
 const NpcStoryPanel = lazy(() => import('./components/NpcStoryPanel').then((m) => ({ default: m.NpcStoryPanel })));
 const StoryScene = lazy(() => import('./components/StoryScene').then((m) => ({ default: m.StoryScene })));
+const SleeveScreen = lazy(() => import('./components/SleeveScreen').then((m) => ({ default: m.SleeveScreen })));
 import { sceneForQuest, type StoryScene as StorySceneDef } from './game/storyScenes';
 import type { BossRushResultsView } from './components/BossRush';
 import type { RaidResultsView, RaidStartChoice } from './components/Raid';
@@ -79,11 +84,12 @@ import {
   TRANSITION_FADE_MS, unlockedAchievements, type PresentationSettings,
 } from './game/presentation';
 import {
-  loadPrestige, mergeAchievementIds, mergeBests, prestigeEligibility,
+  loadPrestige, mergeAchievementIds, mergeBests, prestigeEligibility, STORY_SAVE_STORAGE_KEY,
   prestigeSummary as prestigeSummaryText, prestigeTitle, recordPrestige,
   savePrestige, type PrestigeState,
 } from './game/prestige';
 import { StartupOverlay } from './components/StartupOverlay';
+import { cipherAvailable, routeForModeChange, transitionPlan } from './game/handoverSystems';
 import { I18nProvider, useI18n } from './i18n/i18n';
 import { formatNumber, translate, type LocaleCode, type MessageKey } from './i18n/locales';
 import { AnnouncerProvider, useAnnounce } from './components/accessibility';
@@ -260,7 +266,7 @@ const INITIAL_MINIMAP: MinimapSnapshot = {
 const INITIAL_CIPHER_LOGS: CipherLogEntry[] = [
   {
     id: 'boot-1',
-    speaker: 'CIPHER',
+    speaker: 'REBIND',
     text: 'Year 2036. Five years post-collapse. Rebind link synced to Ajaye’s left-forearm Sleeve.',
   },
   {
@@ -270,7 +276,7 @@ const INITIAL_CIPHER_LOGS: CipherLogEntry[] = [
   },
   {
     id: 'boot-3',
-    speaker: 'CIPHER',
+    speaker: 'REBIND',
     text: 'Align the 4 Elemental Pylons, gather Shards for the Supply Shop [B], and confront the Tower Warden north.',
   },
 ];
@@ -312,6 +318,28 @@ export function App() {
   const engineRef = useRef<FiveSleevesEngine | null>(null);
 
   const [mode, setMode] = useState<GameMode>('menu');
+  // Title flow: startup ident -> title screen -> main menu (mode select),
+  // like the 3D game. Pause freezes the engine (see effect below).
+  const [titleOpen, setTitleOpen] = useState(true);
+  const [pauseOpen, setPauseOpen] = useState(false);
+  const pauseStartedRef = useRef<number | null>(null);
+  const [canResumeStory, setCanResumeStory] = useState(false);
+  // Touch overlay only on coarse-pointer / touch-capable devices; a first
+  // real touch on a hybrid laptop also turns it on.
+  const [touchUi, setTouchUi] = useState(() =>
+    typeof window !== 'undefined'
+    && (window.matchMedia?.('(pointer: coarse)').matches === true || navigator.maxTouchPoints > 0));
+  useEffect(() => {
+    if (touchUi) return;
+    const onTouch = () => setTouchUi(true);
+    window.addEventListener('touchstart', onTouch, { once: true, passive: true });
+    return () => window.removeEventListener('touchstart', onTouch);
+  }, [touchUi]);
+  useEffect(() => {
+    if (!titleOpen) return;
+    try { setCanResumeStory(localStorage.getItem(STORY_SAVE_STORAGE_KEY) !== null); }
+    catch { setCanResumeStory(false); }
+  }, [titleOpen, mode]);
   const [assetsReady, setAssetsReady] = useState(false);
   const [settings, setSettings] = useState<PresentationSettings>(() => loadSettings());
   // Latest settings for the async engine bootstrap (difficulty etc. may
@@ -343,13 +371,17 @@ export function App() {
   const startupUri = startupVideoUri();
   // Menu<->game fade veil (skipped under reduced motion).
   const [veilKind, setVeilKind] = useState<'menu-to-game' | 'game-to-menu' | null>(null);
+  const [veilRoute, setVeilRoute] = useState<string | null>(null);
   const prevModeRef = useRef<GameMode>('menu');
   useEffect(() => {
     const kind = modeTransitionKind(prevModeRef.current, mode);
+    const route = routeForModeChange(prevModeRef.current, mode);
     prevModeRef.current = mode;
     if (!kind || effectiveReducedMotion(settings)) return;
     setVeilKind(kind);
-    const timer = window.setTimeout(() => setVeilKind(null), TRANSITION_FADE_MS + 60);
+    setVeilRoute(route);
+    const timer = window.setTimeout(() => { setVeilKind(null); setVeilRoute(null); },
+      (route ? transitionPlan(route).durationMs : TRANSITION_FADE_MS) + 60);
     return () => window.clearTimeout(timer);
     // settings is read for the reduced-motion guard at transition time only
   }, [mode]);
@@ -466,6 +498,7 @@ export function App() {
   const [cipherOpen, setCipherOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
+  const [sleeveOpen, setSleeveOpen] = useState(false);
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [cipherLogs, setCipherLogs] = useState<CipherLogEntry[]>(INITIAL_CIPHER_LOGS);
 
@@ -778,18 +811,65 @@ export function App() {
     };
   }, [appendCipherLog, pushDamageNumber]);
 
+  const openPause = useCallback(() => {
+    if (pauseStartedRef.current === null) pauseStartedRef.current = Date.now();
+    setPauseOpen(true);
+  }, []);
+  const closePause = useCallback(() => {
+    // Shift live Boss Rush / Raid run clocks by the paused span so pause
+    // never inflates a recorded time.
+    if (pauseStartedRef.current !== null) {
+      const pausedMs = Date.now() - pauseStartedRef.current;
+      pauseStartedRef.current = null;
+      if (pausedMs > 0) {
+        setBossRun((run) => (run && !run.results && run.finalElapsedMs === null
+          ? { ...run, startedAtMs: run.startedAtMs + pausedMs } : run));
+        setRaidRun((run) => (run && !run.results && run.finalElapsedMs === null
+          ? { ...run, startedAtMs: run.startedAtMs + pausedMs } : run));
+      }
+    }
+    setPauseOpen(false);
+  }, []);
+  useEffect(() => {
+    engineRef.current?.setPaused(pauseOpen);
+    if (pauseOpen) engineRef.current?.clearTouchInput();
+  }, [pauseOpen, mode]);
+  // Leaving gameplay (results lobby, quit, mode change) ends any pause.
+  useEffect(() => {
+    if (mode === 'menu' || mode === 'arena' || mode === 'boss-rush' || mode === 'raid') {
+      pauseStartedRef.current = null;
+      setPauseOpen(false);
+    }
+  }, [mode]);
+
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || (e.target instanceof HTMLElement && e.target.isContentEditable)) return;
       // While a modal dialog is open, game shortcuts must not fire behind
       // it (Escape still closes; the dialog's focus trap handles the rest).
       if (activeStoryScene) return; // scene owns keyboard/gamepad until closed
-      if ((panelTab || recordsOpen || prestigeOpen || wardrobeOpen || guildOpen || marketplaceOpen || homeBaseOpen || mountsOpen || minigamesOpen || battlePassOpen || tutorialOpen || npcStoryOpen) && e.code !== 'Escape') return;
+      if ((pauseOpen || sleeveOpen || panelTab || recordsOpen || prestigeOpen || wardrobeOpen || guildOpen || marketplaceOpen || homeBaseOpen || mountsOpen || minigamesOpen || battlePassOpen || tutorialOpen || npcStoryOpen) && e.code !== 'Escape') return;
       if ((mode === 'story' || mode === 'fighting') && e.code === 'KeyP') {
         setPhoto((v) => ({ ...v, open: !v.open }));
       } else if (e.code === 'Period' && !panelTab && !wardrobeOpen && !recordsOpen && !prestigeOpen && !guildOpen && !marketplaceOpen && !homeBaseOpen && !mountsOpen && !minigamesOpen && !battlePassOpen) {
         setEmoteOpen((v) => !v);
       } else if (e.code === 'Escape') {
+        // Panels stacked above pause close back to pause first.
+        if (pauseOpen && (panelTab || tutorialOpen || sleeveOpen)) {
+          setPanelTab(null); setTutorialOpen(false); setSleeveOpen(false);
+          return;
+        }
+        if (pauseOpen) { closePause(); return; }
+        const anyModal = sleeveOpen || panelTab || recordsOpen || prestigeOpen || wardrobeOpen
+          || guildOpen || marketplaceOpen || homeBaseOpen || mountsOpen || minigamesOpen
+          || battlePassOpen || tutorialOpen || npcStoryOpen || shopOpen || mapOpen || skillsOpen
+          || emoteOpen || photo.open;
+        if (!anyModal && (mode === 'story' || mode === 'fighting' || mode === 'customizer')) {
+          openPause();
+          return;
+        }
+        if (!anyModal && mode === 'menu' && !titleOpen) { setTitleOpen(true); return; }
         setPanelTab(null);
         setRecordsOpen(false);
         setPrestigeOpen(false);
@@ -803,7 +883,9 @@ export function App() {
         setNpcStoryOpen(false);
         setEmoteOpen(false);
         setPhoto((v) => (v.open ? { ...v, open: false } : v));
-        setShopOpen(false); setMapOpen(false); setSkillsOpen(false);
+        setShopOpen(false); setMapOpen(false); setSkillsOpen(false); setSleeveOpen(false);
+      } else if (mode === 'story' && e.code === 'Slash' && !e.repeat) {
+        setSleeveOpen((v) => !v); setShopOpen(false); setMapOpen(false); setSkillsOpen(false);
       } else if (mode === 'story') {
         if (e.code === 'KeyB') {
           setShopOpen((v) => !v);
@@ -826,7 +908,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mode, panelTab, wardrobeOpen, recordsOpen, prestigeOpen, guildOpen, marketplaceOpen, homeBaseOpen, mountsOpen, minigamesOpen, battlePassOpen, tutorialOpen, npcStoryOpen, activeStoryScene, handleToggleMount]);
+  }, [mode, titleOpen, pauseOpen, openPause, closePause, sleeveOpen, panelTab, wardrobeOpen, recordsOpen, prestigeOpen, guildOpen, marketplaceOpen, homeBaseOpen, mountsOpen, minigamesOpen, battlePassOpen, tutorialOpen, npcStoryOpen, shopOpen, mapOpen, skillsOpen, emoteOpen, photo.open, activeStoryScene, handleToggleMount]);
 
   useEffect(() => {
     setBests((prev) => {
@@ -850,6 +932,13 @@ export function App() {
     return () => { root.style.fontSize = ''; root.classList.remove('sleeves-high-contrast-root'); };
   }, [settings]);
 
+  const handleTouchMove = useCallback((x: number, z: number) => {
+    engineRef.current?.setTouchMove(x, z);
+  }, []);
+  const handleTouchHeld = useCallback((held: 'sprint' | 'block', down: boolean) => {
+    engineRef.current?.setTouchHeld(held, down);
+  }, []);
+
   const handleSelectMode = (nextMode: GameMode) => {
     if (settings.autoBgm) {
       const cue = bgmCueForMode(nextMode);
@@ -869,6 +958,7 @@ export function App() {
       activeRaidRunIdRef.current = null;
       if (raidTimeoutRef.current !== null) window.clearTimeout(raidTimeoutRef.current);
     }
+    if (nextMode !== 'menu') setTitleOpen(false);
     setMode(nextMode);
     setMarketplaceOpen(false);
     setHomeBaseOpen(false);
@@ -877,6 +967,7 @@ export function App() {
     setShopOpen(false);
     setMapOpen(false);
     setSkillsOpen(false);
+    setSleeveOpen(false);
     if (nextMode === 'customizer') {
       engineRef.current?.rebuildCustomPreview(customConfig);
     }
@@ -1541,6 +1632,7 @@ export function App() {
 
   const shellClasses = [
     'relative h-screen w-screen overflow-hidden bg-zinc-950',
+    touchUi ? 'sleeves-touch-ui' : '',
     settings.textSize === 'large' ? 'sleeves-text-large' : '',
     settings.textSize === 'extra-large' ? 'sleeves-text-extra-large' : '',
     settings.highContrast ? 'sleeves-high-contrast' : '',
@@ -1556,7 +1648,7 @@ export function App() {
       <ModeAnnouncer mode={mode} />
       <MountAnnouncer mountedId={stats.mountedId} mountName={stats.mountName} />
       <a href="#game-main" className="sleeves-skip-link">{t('app.skip')}</a>
-      {veilKind && <div className="sleeves-transition-veil" data-kind={veilKind} aria-hidden="true" />}
+      {veilKind && <div className="sleeves-transition-veil" data-kind={veilKind} data-route={veilRoute ?? undefined} aria-hidden="true" />}
       {startup.show && startup.mode && !startupDone && (
         <StartupOverlay
           mode={startup.mode}
@@ -1566,9 +1658,24 @@ export function App() {
       )}
       <div ref={canvasMountRef} role="img" aria-label={t('app.canvasLabel')} className="fixed inset-0 z-0 h-full w-full" style={{ filter: photo.open ? PHOTO_FILTER_CSS[photo.filter] : undefined }} />
       <main id="game-main" aria-label={t('app.mainLabel')} tabIndex={-1}>
-      <Suspense fallback={<div className="fixed inset-0 z-30" role="status"><UnityBackground context="loading" /><div className="sleeves-glass sleeves-circuit absolute left-1/2 top-6 z-10 -translate-x-1/2 rounded-xl px-4 py-2 text-xs text-zinc-200">{t('app.loading')}</div></div>}>
+      <Suspense fallback={<div className="fixed inset-0 z-30" role="status"><UnityBackground context="loading" /><div className="absolute left-1/2 top-6 z-10 flex -translate-x-1/2 flex-col items-center gap-2"><div className="sleeves-glass sleeves-circuit rounded-xl px-4 py-2 text-xs text-zinc-200">{t('app.loading')}</div><RegionLoadingArtStrip /></div></div>}>
 
-      {mode === 'menu' && (
+      {mode === 'menu' && titleOpen && !tutorialOpen && !panelTab && (!startup.show || startupDone) && (
+        <TitleScreen
+          assetsReady={assetsReady}
+          canResume={canResumeStory}
+          dailySummary={dailyLoginSummary(dailyLogin)}
+          seasonalSummary={battlePassWindow.active
+            ? `${battlePassWindow.event.title} — seasonal event live, ${battlePassWindow.daysLeft} day${battlePassWindow.daysLeft === 1 ? '' : 's'} left.`
+            : ''}
+          onChooseMode={() => setTitleOpen(false)}
+          onResume={() => handleSelectMode('story')}
+          onHowToPlay={() => setTutorialOpen(true)}
+          onSettings={() => setPanelTab('settings')}
+        />
+      )}
+
+      {mode === 'menu' && !titleOpen && (
         <MainMenu
           onSelectMode={handleSelectMode}
           assetsReady={assetsReady}
@@ -1630,6 +1737,7 @@ export function App() {
           saveNotice={saveNotice}
           locale={settings.locale}
           onLocaleChange={(locale: LocaleCode) => setSettings((prev) => ({ ...prev, locale }))}
+          onBackToTitle={() => setTitleOpen(true)}
         />
       )}
 
@@ -1750,7 +1858,7 @@ export function App() {
         />
       )}
 
-      {mode === 'menu' && tutorialOpen && (
+      {(mode === 'menu' || pauseOpen) && tutorialOpen && (
         <Tutorial
           initialStep={tutorial.completed ? 0 : tutorial.step}
           onClose={closeTutorial}
@@ -1855,7 +1963,7 @@ export function App() {
         />
       )}
 
-      {(mode === 'menu' || mode === 'customizer') && !wardrobeOpen && (
+      {((mode === 'menu' && !titleOpen) || mode === 'customizer') && !wardrobeOpen && (
         <WardrobePlaque heroName={activeHeroName} state={wardrobe} milestones={wardrobeMilestones} />
       )}
       {wardrobeNotice && (
@@ -1873,7 +1981,7 @@ export function App() {
           {mountNotice}
         </div>
       )}
-      {!panelTab && !wardrobeOpen && !recordsOpen && !prestigeOpen && !guildOpen && !marketplaceOpen && !homeBaseOpen && !mountsOpen && !minigamesOpen && !battlePassOpen && !tutorialOpen
+      {!titleOpen && !pauseOpen && !panelTab && !wardrobeOpen && !recordsOpen && !prestigeOpen && !guildOpen && !marketplaceOpen && !homeBaseOpen && !mountsOpen && !minigamesOpen && !battlePassOpen && !tutorialOpen
         && !(photo.open && photo.hideUi) && !(mode === 'fighting' && playback) && (
         <EmoteWheel
           open={emoteOpen}
@@ -1882,6 +1990,50 @@ export function App() {
           active={activeEmote(emoteState, emoteNowMs)}
           cooldownRemainingMs={emoteCooldownRemainingMs(emoteState, emoteNowMs)}
           reducedMotion={effectiveReducedMotion(settings)}
+        />
+      )}
+
+      {(mode === 'story' || mode === 'fighting' || mode === 'customizer') && !pauseOpen && !photo.open && !activeStoryScene && (
+        <button
+          type="button"
+          className="sleeves-chip sleeves-pause-btn"
+          aria-label="Pause (Escape)"
+          onClick={openPause}
+        >
+          ☰ PAUSE
+        </button>
+      )}
+
+      {touchUi && (mode === 'story' || mode === 'fighting' || mode === 'customizer')
+        && !pauseOpen && !panelTab && !sleeveOpen && !npcStoryOpen && !activeStoryScene
+        && !shopOpen && !mapOpen && !skillsOpen && !photo.open && !(mode === 'fighting' && playback) && (
+        <TouchControls
+          mode={mode}
+          scale={settings.touchScale}
+          opacity={settings.touchOpacity}
+          leftHanded={settings.touchLeftHanded}
+          onMove={handleTouchMove}
+          onHeld={handleTouchHeld}
+          onAction={(action: TouchAction) => handleTriggerAction(action)}
+          onCameraSwipe={(dx, dy) => engineRef.current?.rotateCameraBy(dx, dy)}
+          onCameraZoom={(delta) => engineRef.current?.zoomCameraBy(delta)}
+        />
+      )}
+
+      {pauseOpen && !panelTab && !tutorialOpen && !sleeveOpen && (
+        <PauseMenu
+          mode={mode}
+          onResume={closePause}
+          onSettings={() => setPanelTab('settings')}
+          onHowToPlay={() => setTutorialOpen(true)}
+          onQuitToMenu={() => { closePause(); handleSelectMode('menu'); }}
+          onQuitToTitle={() => { closePause(); setTitleOpen(true); handleSelectMode('menu'); }}
+          onSleeveScreen={mode === 'story' ? () => setSleeveOpen(true) : undefined}
+          onStoryScene={mode === 'story' ? () => {
+            closePause();
+            setActiveStoryScene(sceneForQuest(missions.find((m) => m.status === 'active')?.id ?? null));
+          } : undefined}
+          onPhoto={(mode === 'story' || mode === 'fighting') ? () => { closePause(); setPhoto((v) => ({ ...v, open: true })); } : undefined}
         />
       )}
 
@@ -1901,7 +2053,7 @@ export function App() {
         />
       )}
 
-      {mode === 'menu' && <PersonalBestsPanel bests={bests} />}
+      {mode === 'menu' && !titleOpen && <PersonalBestsPanel bests={bests} />}
       {mode === 'story' && prestige.tier > 0 && !(photo.open && photo.hideUi) && (
         <div
           className="sleeves-prestige-badge sleeves-glass sleeves-circuit"
@@ -1911,7 +2063,7 @@ export function App() {
           NG+{prestige.tier} • {prestigeTitle(prestige.tier)}
         </div>
       )}
-      {mode === 'menu' && <SeasonalEventCard stats={stats} onBadgesChange={setSeasonalBadges} />}
+      {mode === 'menu' && !titleOpen && <SeasonalEventCard stats={stats} onBadgesChange={setSeasonalBadges} />}
       {(mode === 'story' || (mode === 'fighting' && !playback)) && !photo.open && (
         <button className="sleeves-chip sleeves-photo-btn" onClick={() => setPhoto((v) => ({ ...v, open: true }))} aria-label={t('app.photoLabel')}>{t('app.photo')}</button>
       )}
@@ -1950,7 +2102,7 @@ export function App() {
           damageNumbers={damageNumbers}
           minimap={minimap}
           cipherLogs={cipherLogs}
-          cipherOpen={cipherOpen}
+          cipherOpen={cipherOpen && cipherAvailable(stats.towerStabilized)}
           shopOpen={shopOpen}
           mapOpen={mapOpen}
           skillsOpen={skillsOpen}
@@ -1977,7 +2129,7 @@ export function App() {
           onToggleModule={(id: ModuleId) => engineRef.current?.unlockOrToggleModule(id)}
           onSelectWeapon={(id?: WeaponId) => engineRef.current?.selectWeapon(id)}
           onRunTraining={(id: TrainingDrillDef['id']) => engineRef.current?.runTrainingDrill(id)}
-          onToggleCipher={() => setCipherOpen((v) => !v)}
+          onToggleCipher={() => { if (cipherAvailable(stats.towerStabilized)) setCipherOpen((v) => !v); }}
           onCipherCommand={handleCipherCommand}
           onSelectDomain={handleSelectDomain}
           onToggleCamera={handleToggleCamera}
@@ -2027,6 +2179,25 @@ export function App() {
         />
       )}
 
+      {mode === 'story' && !sleeveOpen && !(photo.open && photo.hideUi) && (
+        <button type="button" className="sleeves-chip sleeves-photo-btn" style={{ top: 'auto', bottom: 148 }}
+          aria-label="Open Sleeve Screen tablet: navigation, map, inventory, skills, media, settings. Slash key."
+          onClick={() => setSleeveOpen(true)}>
+          Sleeve Screen [/]
+        </button>
+      )}
+      {mode === 'story' && sleeveOpen && (
+        <SleeveScreen
+          stats={stats}
+          reducedMotion={effectiveReducedMotion(settings)}
+          onClose={() => setSleeveOpen(false)}
+          onOpenMap={() => setMapOpen(true)}
+          onOpenInventory={() => setShopOpen(true)}
+          onOpenSkills={() => setSkillsOpen(true)}
+          onOpenSettings={() => setPanelTab('settings')}
+          onMusicTrackChange={handleMusicTrackChange}
+        />
+      )}
       {mode === 'story' && !activeStoryScene && !npcStoryOpen && !(photo.open && photo.hideUi) && (
         <button type="button" className="sleeves-chip sleeves-photo-btn" style={{ top: 'auto', bottom: 96 }}
           aria-label="Watch the staged story scene for the current objective. Skippable."

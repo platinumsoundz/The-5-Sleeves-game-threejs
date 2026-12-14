@@ -5,6 +5,7 @@ import { SHOP_ITEMS } from '../game/canon';
 import { CRAFT_RECIPES, MATERIALS, canCraft, missingMaterials } from '../game/crafting';
 import { useFocusTrap } from './accessibility';
 import { UnityBackground } from './UnityBackground';
+import { ItemsConceptSheet } from './HandoverMedia';
 
 interface ShopInventoryModalProps {
   stats: PlayerStats;
@@ -73,6 +74,7 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
           Shards are in-game only, earned in play and spent only in this shop. Every item shows its
           full Shard price. Shards never convert to credits, real money or any paid balance, and cannot be bought.
         </p>
+        <ItemsConceptSheet />
         {/* Operative Combat Stats */}
         <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
           <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-2.5">

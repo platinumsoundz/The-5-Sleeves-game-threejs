@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import { Compass, MapPin, ShieldCheck, Skull, X } from 'lucide-react';
 import { MinimapSnapshot, PlayerStats } from '../types/game';
 import { DISEASE_INFO, WEATHER_OPTIONS, WORLD_ZONES } from '../game/canon';
@@ -12,6 +12,8 @@ import {
 import { REGION_DRESSING, REGION_DRESSING_TOTALS } from '../game/regionDressing';
 import { useFocusTrap } from './accessibility';
 import { UnityBackground } from './UnityBackground';
+import { RegionLoadingArt } from './HandoverMedia';
+import { NAV_MAP_REGIONS, handoverMediaUri, navMapSlot, type NavMapRegion } from '../game/presentation';
 
 interface WorldMapModalProps {
   stats: PlayerStats;
@@ -68,6 +70,11 @@ function mapPercent(x: number, z: number): { left: string; top: string } {
 
 export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, onClose }) => {
   const panelRef = useRef<HTMLDivElement | null>(null);
+  // Exact Blueprint A navigation image over the drawn atlas; on error
+  // the drawn SVG remains (never blank). Dark is a region, not a domain.
+  const [navRegion, setNavRegion] = useState<NavMapRegion>('whole');
+  const [navFailed, setNavFailed] = useState(false);
+  const navUri = handoverMediaUri(navMapSlot(navRegion));
   useFocusTrap(panelRef, { onEscape: onClose });
   const activeZone = WORLD_ZONES[stats.zoneId];
   const weatherMeta = WEATHER_OPTIONS.find((w) => w.id === stats.weather) ?? WEATHER_OPTIONS[0];
@@ -489,10 +496,39 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
               {ATLAS_DISC.towerRingRadius} · display only — fast travel locked (candidate only)
             </span>
           </div>
+          <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Blueprint A navigation map region (Dark is a region, not a domain)">
+            {NAV_MAP_REGIONS.map((region) => (
+              <button
+                key={region}
+                type="button"
+                aria-pressed={navRegion === region}
+                onClick={() => { setNavRegion(region); setNavFailed(false); }}
+                className={navRegion === region
+                  ? 'min-h-9 rounded-md border border-cyan-300 bg-cyan-950/60 px-2.5 py-1 text-[11px] font-bold text-cyan-100'
+                  : 'min-h-9 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 hover:border-zinc-500'}
+              >
+                {region.toUpperCase()}
+              </button>
+            ))}
+            <span className="self-center text-[11px] text-zinc-400">Exact navigation map; drawn atlas fallback on error</span>
+          </div>
           <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="relative mx-auto aspect-square w-full max-w-sm">
+              {navUri && !navFailed && (
+                <img
+                  src={`${import.meta.env.BASE_URL}${navUri}`}
+                  alt=""
+                  aria-hidden="true"
+                  loading="lazy"
+                  decoding="async"
+                  data-media-slot={navMapSlot(navRegion)}
+                  className="absolute inset-0 h-full w-full rounded-lg object-contain opacity-85"
+                  onError={() => setNavFailed(true)}
+                />
+              )}
             <svg
               viewBox="0 0 100 100"
-              className="mx-auto aspect-square w-full max-w-sm rounded-lg border border-zinc-800 bg-zinc-950"
+              className="relative aspect-square w-full rounded-lg border border-zinc-800 bg-zinc-950/40"
               role="img"
               aria-label={`Disc map. ${[...ATLAS_SETTLEMENT_MARKERS, ...ATLAS_TOWER_MARKERS].map((m) => `${m.label} (${m.position.x}, ${m.position.z})`).join('; ')}.`}
             >
@@ -573,6 +609,7 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
                 </g>
               ))}
             </svg>
+            </div>
             <div>
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-zinc-300">
                 <span className="flex items-center gap-1.5">
@@ -653,6 +690,7 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
                       Settlement ({dressing.settlement.x}, {dressing.settlement.z}) · Tower (
                       {dressing.tower.x}, {dressing.tower.z})
                     </p>
+                    <RegionLoadingArt region={dressing.region} label={dressing.label} />
                   </div>
                   <img
                     src={spriteSrc(dressing.villagerSpriteUri)}

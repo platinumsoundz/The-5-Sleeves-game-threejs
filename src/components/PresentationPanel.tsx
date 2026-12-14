@@ -223,9 +223,25 @@ export const PresentationPanel: React.FC<Props> = ({
               <span>{t('settings.screenShake')}</span>
               <input id="sleeves-screen-shake" type="checkbox" checked={settings.screenShake} onChange={(e) => set({ screenShake: e.target.checked })} aria-label={t('settings.screenShake')} />
             </label>
+            <h2 className="sleeves-heading">{t('settings.touchLayout')}</h2>
+            <label htmlFor="sleeves-touch-scale" className="flex items-center justify-between gap-3">
+              <span>{t('settings.touchScale')} <output htmlFor="sleeves-touch-scale">{formatPercent(settings.touchScale)}</output></span>
+              <input id="sleeves-touch-scale" type="range" min={0.8} max={1.3} step={0.05} value={settings.touchScale}
+                onChange={(e) => set({ touchScale: Number(e.target.value) })} aria-label={t('settings.touchScale')} />
+            </label>
+            <label htmlFor="sleeves-touch-opacity" className="flex items-center justify-between gap-3">
+              <span>{t('settings.touchOpacity')} <output htmlFor="sleeves-touch-opacity">{formatPercent(settings.touchOpacity)}</output></span>
+              <input id="sleeves-touch-opacity" type="range" min={0.4} max={1} step={0.05} value={settings.touchOpacity}
+                onChange={(e) => set({ touchOpacity: Number(e.target.value) })} aria-label={t('settings.touchOpacity')} />
+            </label>
+            <label htmlFor="sleeves-touch-left" className="flex items-center justify-between gap-3">
+              <span>{t('settings.touchLeftHanded')}</span>
+              <input id="sleeves-touch-left" type="checkbox" checked={settings.touchLeftHanded}
+                onChange={(e) => set({ touchLeftHanded: e.target.checked })} aria-label={t('settings.touchLeftHanded')} />
+            </label>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="sleeves-note">{t('settings.savedNote')}</p>
-              <button type="button" className="sleeves-chip" onClick={() => onSettingsChange({ ...DEFAULT_SETTINGS, locale: settings.locale })}>{t('settings.reset')}</button>
+              <button type="button" className="sleeves-chip" onClick={() => onSettingsChange({ ...DEFAULT_SETTINGS, locale: settings.locale, touchScale: settings.touchScale, touchOpacity: settings.touchOpacity, touchLeftHanded: settings.touchLeftHanded })}>{t('settings.reset')}</button>
             </div>
             <div className="sleeves-note">
               BGM cues: {BGM_CUES.map((c) => `${c.context} — ${c.title} (${c.assetId})`).join(' · ')}.
