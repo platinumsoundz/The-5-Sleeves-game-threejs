@@ -2,6 +2,17 @@ import * as THREE from 'three';
 import { NpcRole, VehicleKind, WeatherKind, WildlifeKind } from '../types/game';
 import { PlatformBox } from './controller';
 import { EnemyEntity } from './worldBuilder';
+import { questDialogueLine } from './questChain';
+import { scheduleAt } from './npcStory';
+import {
+  companionBoltDamage,
+  companionCatchUpSpeed,
+  companionFireCooldown,
+  companionProfile,
+  formationOffset,
+  type PartyCommand,
+} from './party';
+import { difficultyProfile, sanitizeDifficulty, type DifficultyId } from './difficulty';
 
 export interface WildlifeEntity {
   id: string;
@@ -74,9 +85,25 @@ export interface AIWorldContext {
   weather: WeatherKind;
   groundHeightAt: (x: number, z: number) => number;
   deployableCovers: { collider: PlatformBox }[];
-  onSentryFire: (origin: THREE.Vector3, dir: THREE.Vector3, colorHex: number) => void;
+  /** damage defaults to the free-duty sentry bolt (14) when omitted. */
+  onSentryFire: (origin: THREE.Vector3, dir: THREE.Vector3, colorHex: number, damage?: number) => void;
   onEnemyFire: (origin: THREE.Vector3, dir: THREE.Vector3, damage: number, colorHex: number) => void;
   onPlayerDamage: (amount: number, isBoss: boolean) => void;
+  partyOrders?: Record<string, { command: PartyCommand; slot: number }>;
+  playerYaw?: number;
+  /** Horizontal player speed (m/s), so companions can match Ajaye's pace. */
+  playerSpeed?: number;
+  /** Player difficulty; missing/corrupt reads as Normal. */
+  difficulty?: DifficultyId;
+  onPartySupport?: (role: NpcRole) => void;
+}
+
+/** Turn `current` yaw toward `target` along the shortest arc (no snapping). */
+function turnToward(current: number, target: number, dt: number, rate = 7): number {
+  let diff = target - current;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return current + diff * Math.min(1, dt * rate);
 }
 
 export function createWildlifeMesh(kind: WildlifeKind): {
@@ -341,9 +368,175 @@ export class WorldAIHandler {
     ctx: AIWorldContext,
   ): void {
     const isHazardWeather = ctx.weather === 'ash-storm' || ctx.weather === 'snow';
+    const difficulty = sanitizeDifficulty(ctx.difficulty);
+    const diffProfile = difficultyProfile(difficulty);
+    const partySize = ctx.partyOrders ? Object.keys(ctx.partyOrders).length : npcs.length;
     for (const npc of npcs) {
       if (npc.fireCooldown > 0) npc.fireCooldown -= ctx.dt;
       npc.stateTimer -= ctx.dt;
+      const order = ctx.partyOrders?.[npc.id];
+      if (order && order.command !== 'free') {
+        // --- Party / co-op companion behaviour (difficulty-scaled) ---
+        const yaw = ctx.playerYaw ?? 0;
+        const role = companionProfile(npc.role);
+        const boltColor = npc.role === 'medic' ? 0x10b981 : npc.role === 'scout' ? 0x38bdf8 : npc.role === 'sentry' ? 0x22c55e : 0xf59e0b;
+        const distToPlayer = npc.position.distanceTo(ctx.playerPos);
+        const formationTarget = (cmd: PartyCommand) => {
+          const off = formationOffset(order.slot, yaw, cmd, partySize);
+          return { x: ctx.playerPos.x + off.x, z: ctx.playerPos.z + off.z };
+        };
+        // Protect Ajaye first: prefer the hostile closest to him, weighted
+        // by how far the companion must travel; bosses draw focus.
+        const pickThreat = (maxFromNpc: number, maxFromPlayer: number) => {
+          let threat: EnemyEntity | null = null;
+          let bestScore = Infinity;
+          let threatDist = Infinity;
+          for (const e of enemies) {
+            if (!e.alive) continue;
+            const dNpc = e.position.distanceTo(npc.position);
+            const dPlayer = e.position.distanceTo(ctx.playerPos);
+            if (dNpc > maxFromNpc || dPlayer > maxFromPlayer) continue;
+            const score = dPlayer + dNpc * 0.35 - (e.isBoss ? 4 : 0);
+            if (score < bestScore) { bestScore = score; threat = e; threatDist = dNpc; }
+          }
+          return threat ? { threat, dist: threatDist } : null;
+        };
+        const coverFire = (threat: EnemyEntity) => {
+          if (npc.fireCooldown > 0) return;
+          npc.fireCooldown = companionFireCooldown(npc.role, difficulty);
+          const origin = npc.position.clone().setY(npc.position.y + 1.25);
+          const dir = new THREE.Vector3(threat.position.x - npc.position.x, 0, threat.position.z - npc.position.z).normalize();
+          ctx.onSentryFire(origin, dir, boltColor, companionBoltDamage(npc.role, difficulty));
+        };
+        const medicPatch = () => {
+          if (npc.role !== 'medic' || npc.fireCooldown > 0) return;
+          if (ctx.playerHpRatio >= 0.85 || distToPlayer >= 7) return;
+          npc.fireCooldown = diffProfile.supportCooldownSeconds;
+          ctx.onPartySupport?.(npc.role);
+        };
+
+        let tx: number | null = null;
+        let tz: number | null = null;
+        let arrive = 0.7;
+        let faceYaw: number | null = null;
+        let speedOverride: number | null = null;
+
+        if (order.command === 'follow' || order.command === 'support' || order.command === 'regroup') {
+          const slotPos = formationTarget(order.command);
+          tx = slotPos.x; tz = slotPos.z;
+          if (order.command === 'support') {
+            medicPatch();
+            // Non-medics (and a medic between patches) lay down covering
+            // fire on hostiles closing on Ajaye, without leaving formation.
+            const picked = pickThreat(role.engageRange, 17);
+            if (picked) {
+              faceYaw = Math.atan2(picked.threat.position.x - npc.position.x, picked.threat.position.z - npc.position.z);
+              if (npc.role !== 'medic' || ctx.playerHpRatio >= 0.85) coverFire(picked.threat);
+            }
+          } else if (order.command === 'follow') {
+            // Defensive fire only: a follower shoots what is already on Ajaye.
+            const picked = pickThreat(role.engageRange, 11);
+            if (picked) {
+              faceYaw = Math.atan2(picked.threat.position.x - npc.position.x, picked.threat.position.z - npc.position.z);
+              coverFire(picked.threat);
+            }
+          }
+        } else if (order.command === 'attack') {
+          // Leash: never chase across the sector away from Ajaye.
+          const picked = distToPlayer > 40 ? null : pickThreat(role.engageRange + 8, 36);
+          if (picked) {
+            const { threat, dist } = picked;
+            npc.state = 'alert';
+            faceYaw = Math.atan2(threat.position.x - npc.position.x, threat.position.z - npc.position.z);
+            if (dist > role.preferredRange) {
+              tx = threat.position.x; tz = threat.position.z; arrive = role.preferredRange;
+            } else {
+              coverFire(threat);
+              if (dist < role.preferredRange - 2.5) {
+                // Too close: back off to preferred range.
+                const awayX = npc.position.x - threat.position.x;
+                const awayZ = npc.position.z - threat.position.z;
+                const len = Math.hypot(awayX, awayZ) || 1;
+                tx = npc.position.x + (awayX / len) * 2;
+                tz = npc.position.z + (awayZ / len) * 2;
+                arrive = 0.3;
+                speedOverride = npc.speed * 1.9;
+              } else {
+                // Strafe slowly around the target instead of standing still.
+                const side = Math.sin(ctx.elapsed * 0.9 + order.slot * 1.7) >= 0 ? 1 : -1;
+                const dirX = (threat.position.x - npc.position.x) / (dist || 1);
+                const dirZ = (threat.position.z - npc.position.z) / (dist || 1);
+                tx = npc.position.x - dirZ * side * 1.7;
+                tz = npc.position.z + dirX * side * 1.7;
+                arrive = 0.3;
+                speedOverride = npc.speed * 1.5;
+              }
+            }
+          } else {
+            const slotPos = formationTarget('follow');
+            tx = slotPos.x; tz = slotPos.z;
+          }
+        } else if (order.command === 'hold') {
+          npc.state = 'idle';
+          medicPatch();
+          const picked = pickThreat(role.engageRange * 0.8, Infinity);
+          if (picked) {
+            npc.state = 'alert';
+            faceYaw = Math.atan2(picked.threat.position.x - npc.position.x, picked.threat.position.z - npc.position.z);
+            coverFire(picked.threat);
+          } else {
+            faceYaw = Math.atan2(ctx.playerPos.x - npc.position.x, ctx.playerPos.z - npc.position.z);
+          }
+        }
+
+        if (tx !== null && tz !== null) {
+          const dx = tx - npc.position.x;
+          const dz = tz - npc.position.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > arrive) {
+            if (order.command !== 'attack') npc.state = 'patrol';
+            npc.yaw = turnToward(npc.yaw, Math.atan2(dx, dz), ctx.dt);
+            // Catch-up: match Ajaye's pace, sprint when left behind,
+            // never teleport (see companionCatchUpSpeed).
+            const sp = speedOverride ?? companionCatchUpSpeed(
+              npc.speed, dist, ctx.playerSpeed ?? 0, order.command, difficulty,
+            );
+            const step = Math.min(dist - arrive + 0.05, sp * ctx.dt);
+            npc.position.x += (dx / dist) * step;
+            npc.position.z += (dz / dist) * step;
+          } else if (faceYaw !== null) {
+            npc.yaw = turnToward(npc.yaw, faceYaw, ctx.dt);
+          } else if (order.command !== 'attack') {
+            npc.yaw = turnToward(
+              npc.yaw,
+              Math.atan2(ctx.playerPos.x - npc.position.x, ctx.playerPos.z - npc.position.z),
+              ctx.dt,
+            );
+          }
+        } else if (faceYaw !== null) {
+          npc.yaw = turnToward(npc.yaw, faceYaw, ctx.dt);
+        }
+
+        // Separation: ordered companions don't stack inside each other.
+        for (const other of npcs) {
+          if (other === npc) continue;
+          const otherOrder = ctx.partyOrders?.[other.id];
+          if (!otherOrder || otherOrder.command === 'free') continue;
+          const sx = npc.position.x - other.position.x;
+          const sz = npc.position.z - other.position.z;
+          const sd = Math.hypot(sx, sz);
+          if (sd > 0.001 && sd < 1.15) {
+            const push = Math.min((1.15 - sd) * 0.5, ctx.dt * 1.6);
+            npc.position.x += (sx / sd) * push;
+            npc.position.z += (sz / sd) * push;
+          }
+        }
+
+        npc.position.y = ctx.groundHeightAt(npc.position.x, npc.position.z);
+        npc.mesh.position.copy(npc.position);
+        npc.mesh.rotation.y = npc.yaw;
+        continue;
+      }
 
       // Sentries actively defend Sanctuary perimeter!
       if (npc.role === 'sentry') {
@@ -369,19 +562,25 @@ export class WorldAIHandler {
             ctx.onSentryFire(origin, dir, 0x22c55e);
           }
         } else {
+          // No threat: fall through to the deterministic schedule below.
           npc.state = 'patrol';
+          const now = scheduleAt(npc.id, ctx.elapsed);
+          npc.patrolTarget.set(
+            npc.homePosition.x + now.anchor.x, 0, npc.homePosition.z + now.anchor.z,
+          );
         }
       } else if (isHazardWeather && npc.position.distanceTo(npc.homePosition) > 3.5) {
         npc.state = 'shelter';
         npc.patrolTarget.copy(npc.homePosition);
-      } else if (npc.stateTimer <= 0) {
-        npc.state = npc.state === 'idle' ? 'patrol' : 'idle';
-        npc.stateTimer = 3.2 + Math.random() * 2.8;
-        if (npc.state === 'patrol') {
-          const angle = Math.random() * Math.PI * 2;
-          const r = 1.5 + Math.random() * 3.8;
-          npc.patrolTarget.set(npc.homePosition.x + Math.cos(angle) * r, 0, npc.homePosition.z + Math.sin(angle) * r);
-        }
+      } else {
+        // Deterministic daily schedule (npcStory.ts): same story time,
+        // same activity/anchor on every device — no Math.random patrol.
+        // Party orders above, hazard shelter and sentry alerts override.
+        const now = scheduleAt(npc.id, ctx.elapsed);
+        npc.state = now.state === 'shelter' ? 'shelter' : now.state;
+        npc.patrolTarget.set(
+          npc.homePosition.x + now.anchor.x, 0, npc.homePosition.z + now.anchor.z,
+        );
       }
 
       if (npc.state === 'patrol' || npc.state === 'shelter') {
@@ -390,8 +589,9 @@ export class WorldAIHandler {
         const dist = Math.hypot(dx, dz);
         if (dist > 0.35) {
           npc.yaw = Math.atan2(dx, dz);
-          npc.position.x += (dx / dist) * npc.speed * ctx.dt;
-          npc.position.z += (dz / dist) * npc.speed * ctx.dt;
+          const step = Math.min(dist, npc.speed * scheduleAt(npc.id, ctx.elapsed).speedScale * ctx.dt);
+          npc.position.x += (dx / dist) * step;
+          npc.position.z += (dz / dist) * step;
         }
       } else if (npc.position.distanceTo(ctx.playerPos) < 4.5 && npc.role !== 'sentry') {
         npc.yaw = Math.atan2(ctx.playerPos.x - npc.position.x, ctx.playerPos.z - npc.position.z);
@@ -426,6 +626,9 @@ export class WorldAIHandler {
   public updateEnemies(enemies: EnemyEntity[], ctx: AIWorldContext): { bossNear: EnemyEntity | null } {
     let bossNear: EnemyEntity | null = null;
     const heatSpeedBoost = 1 + ctx.playerWantedLevel * 0.08;
+    // Difficulty: alertness (aggro radius) and attack cadence here;
+    // HP/attack/speed are scaled from base stats by the engine.
+    const diffProfile = difficultyProfile(sanitizeDifficulty(ctx.difficulty));
 
     for (const enemy of enemies) {
       if (!enemy.alive) {
@@ -452,7 +655,7 @@ export class WorldAIHandler {
 
       const isRanged =
         enemy.name.includes('Drone') || enemy.name.includes('Anomaly') || enemy.name.includes('Warden');
-      const aggroRadius = enemy.isBoss ? 22 : 14 + ctx.playerWantedLevel * 1.6;
+      const aggroRadius = (enemy.isBoss ? 22 : 14 + ctx.playerWantedLevel * 1.6) * diffProfile.enemyAggroMult;
       const stopDist = isRanged ? 8.5 : enemy.isBoss ? 2.2 : 1.55;
 
       if (distToPlayer < aggroRadius) {
@@ -479,13 +682,13 @@ export class WorldAIHandler {
           }
         }
 
-        if (isRanged && distToPlayer <= 15 && distToPlayer > 2.4 && enemy.attackCooldown <= 0) {
-          enemy.attackCooldown = enemy.isBoss ? 1.85 : 2.3;
+        if (isRanged && distToPlayer <= 15 * diffProfile.enemyAggroMult && distToPlayer > 2.4 && enemy.attackCooldown <= 0) {
+          enemy.attackCooldown = (enemy.isBoss ? 1.85 : 2.3) * diffProfile.enemyCooldownMult;
           const origin = enemy.position.clone().setY(enemy.position.y + (enemy.isBoss ? 1.8 : 1.1));
           const dir = new THREE.Vector3(toPlayerX, 0, toPlayerZ).normalize();
           ctx.onEnemyFire(origin, dir, Math.max(5, Math.round(enemy.attackPower * 0.72)), enemy.isBoss ? 0xa855f7 : 0xf97316);
         } else if (distToPlayer <= (enemy.isBoss ? 2.35 : 1.65) && enemy.attackCooldown <= 0) {
-          enemy.attackCooldown = enemy.isBoss ? 1.45 : 1.35;
+          enemy.attackCooldown = (enemy.isBoss ? 1.45 : 1.35) * diffProfile.enemyCooldownMult;
           ctx.onPlayerDamage(enemy.attackPower, enemy.isBoss);
         }
       } else {
@@ -510,7 +713,7 @@ export class WorldAIHandler {
     return { bossNear };
   }
 
-  public getStoryDialogue(npc: FriendlyNpcEntity, ctx: Pick<AIWorldContext, 'playerHpRatio' | 'playerDisease' | 'towerStabilized' | 'playerWantedLevel' | 'weather'>): string {
+  public getStoryDialogue(npc: FriendlyNpcEntity, ctx: Pick<AIWorldContext, 'playerHpRatio' | 'playerDisease' | 'towerStabilized' | 'playerWantedLevel' | 'weather'> & { activeQuestId?: string | null }): string {
     npc.talkCount += 1;
 
     if (npc.role === 'medic') {
@@ -523,8 +726,14 @@ export class WorldAIHandler {
       if (ctx.weather === 'ash-storm') {
         return 'Dr. Sera (Bio-Medic): Ash-Storm spores outside the Sanctuary walls will trigger Ash-Rot. Equip your Bio-Filter Module in [T]!';
       }
+      const medicQuest = questDialogueLine(npc.role, ctx.activeQuestId);
+      if (medicQuest && npc.talkCount % 2 === 1) return medicQuest;
       return 'Dr. Sera (Bio-Medic): Vitals steady, Ajaye. Stock Trauma Kits and Stamina Boosts in the Supply Shop [B] before heading to Tower 01.';
     }
+
+    // Quest guidance on alternate talks; urgent medic/sentry lines above win.
+    const questLine = questDialogueLine(npc.role, ctx.activeQuestId);
+    if (questLine && !(npc.role === 'sentry' && ctx.playerWantedLevel >= 3) && (npc.role === 'scout' || npc.talkCount % 2 === 1)) return questLine;
 
     if (npc.role === 'quartermaster') {
       return npc.talkCount % 2 === 1

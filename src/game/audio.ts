@@ -1,4 +1,16 @@
 import { ElementDomain, MusicTrackId } from '../types/game';
+import { BGM_CUES, type BgmCue } from './presentation';
+
+// Manual track selection maps onto the same Platinum Assets cues as the
+// per-mode BGM: settlement=Sakura Haze, tower=Darkness Awaits,
+// cipher=Ajaye jingle (one-shot over the synth bed), arena=KungFu
+// (no rendition yet, synth only).
+const TRACK_CUE_CONTEXT: Record<Exclude<MusicTrackId, 'off'>, string> = {
+  settlement: 'menu',
+  tower: 'story',
+  cipher: 'cipher',
+  arena: 'arena',
+};
 
 const TRACK_PATTERNS: Record<Exclude<MusicTrackId, 'off'>, { bpm: number; bass: number[]; lead: number[]; wave: OscillatorType }> = {
   settlement: {
@@ -33,6 +45,16 @@ class SoundFXManager {
   private musicTrack: MusicTrackId = 'off';
   private musicTimer: number | null = null;
   private musicStep = 0;
+  private musicVolume = 0.8;
+  private sfxVolume = 0.9;
+  // Real Platinum Assets rendition playback (hash-verified before use).
+  private realSource: AudioBufferSourceNode | null = null;
+  private realGain: GainNode | null = null;
+  private realBufferCache = new Map<string, AudioBuffer>();
+  private realLoadInFlight = new Map<string, Promise<AudioBuffer | null>>();
+  private realLoadAborts = new Map<string, AbortController>();
+  private musicLoadToken = 0;
+  private oneShotPlayedFor: string | null = null;
 
   private ensureContext(): AudioContext | null {
     if (this.muted) return null;
@@ -54,9 +76,13 @@ class SoundFXManager {
   public setMuted(m: boolean): void {
     this.muted = m;
     if (m) {
+      this.musicLoadToken += 1;
+      this.abortRealLoads();
       this.stopMusicLoop();
+      this.stopRealTrack();
     } else if (this.musicTrack !== 'off') {
       this.startMusicLoop();
+      void this.startRealTrackFor(this.cueForTrack(this.musicTrack));
     }
   }
 
@@ -67,11 +93,138 @@ class SoundFXManager {
   public setMusicTrack(track: MusicTrackId): void {
     this.musicTrack = track;
     this.musicStep = 0;
+    this.oneShotPlayedFor = null;
+    this.musicLoadToken += 1;
+    // Superseded rendition downloads (2.6-3.3 MB each) are aborted, not
+    // left to finish behind the synth bed; the incoming cue's own
+    // in-flight load, if any, is kept.
+    this.abortRealLoads(this.cueForTrack(track)?.uri ?? undefined);
     this.stopMusicLoop();
+    this.stopRealTrack();
     if (track !== 'off' && !this.muted) {
+      // Synth bed starts immediately; the verified real rendition
+      // replaces it once fetched + hash-checked (KungFu stays synth).
       this.startMusicLoop();
+      void this.startRealTrackFor(this.cueForTrack(track));
     }
   }
+
+  /** Per-mode BGM entry point: real rendition when eligible, synth fallback. */
+  public setBgmCue(cue: BgmCue): void {
+    this.musicTrack = cue.fallbackTrack;
+    this.musicStep = 0;
+    this.oneShotPlayedFor = null;
+    this.musicLoadToken += 1;
+    this.abortRealLoads(cue.uri ?? undefined);
+    this.stopMusicLoop();
+    this.stopRealTrack();
+    if (!this.muted) {
+      this.startMusicLoop();
+      void this.startRealTrackFor(cue);
+    }
+  }
+
+  private cueForTrack(track: MusicTrackId): BgmCue | null {
+    if (track === 'off') return null;
+    return BGM_CUES.find((c) => c.context === TRACK_CUE_CONTEXT[track]) ?? null;
+  }
+
+  private stopRealTrack(): void {
+    try { this.realSource?.stop(); } catch { /* already stopped */ }
+    try { this.realSource?.disconnect(); } catch { /* noop */ }
+    try { this.realGain?.disconnect(); } catch { /* noop */ }
+    this.realSource = null;
+    this.realGain = null;
+  }
+
+  /** Abort in-flight rendition fetches (except `keepUri`, the incoming cue). */
+  private abortRealLoads(keepUri?: string): void {
+    for (const [uri, controller] of this.realLoadAborts) {
+      if (uri === keepUri) continue;
+      controller.abort();
+      this.realLoadAborts.delete(uri);
+      // Drop the in-flight entry too, so re-requesting the same cue
+      // starts a fresh fetch instead of awaiting the aborted one.
+      this.realLoadInFlight.delete(uri);
+    }
+  }
+
+  private loadVerifiedBuffer(cue: BgmCue): Promise<AudioBuffer | null> {
+    if (!cue.runtimeEligible || !cue.uri || !cue.sha256) return Promise.resolve(null);
+    const cached = this.realBufferCache.get(cue.uri);
+    if (cached) return Promise.resolve(cached);
+    const inFlight = this.realLoadInFlight.get(cue.uri);
+    if (inFlight) return inFlight; // dedupe concurrent loads of one cue
+    const ctx = this.ensureContext();
+    if (!ctx || typeof fetch !== 'function' || !globalThis.crypto?.subtle) return Promise.resolve(null);
+    const uri = cue.uri;
+    const sha256 = cue.sha256;
+    const controller = new AbortController();
+    this.realLoadAborts.set(uri, controller);
+    const load = (async (): Promise<AudioBuffer | null> => {
+      try {
+        const base = import.meta.env?.BASE_URL ?? '/';
+        const response = await fetch(`${base}${uri}`, { signal: controller.signal });
+        if (!response.ok) return null;
+        const bytes = await response.arrayBuffer();
+        const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+        const hex = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+        if (hex !== sha256.toLowerCase()) return null; // synth fallback stays
+        const buffer = await ctx.decodeAudioData(bytes.slice(0));
+        this.realBufferCache.set(uri, buffer);
+        return buffer;
+      } catch {
+        return null; // includes AbortError from a superseding cue/mute
+      }
+    })();
+    this.realLoadInFlight.set(uri, load);
+    void load.then(() => {
+      if (this.realLoadAborts.get(uri) === controller) this.realLoadAborts.delete(uri);
+      if (this.realLoadInFlight.get(uri) === load) this.realLoadInFlight.delete(uri);
+    });
+    return load;
+  }
+
+  private async startRealTrackFor(cue: BgmCue | null): Promise<boolean> {
+    if (!cue || this.muted) return false;
+    if (!cue.loop && this.oneShotPlayedFor === cue.context) return false;
+    const token = this.musicLoadToken;
+    const buffer = await this.loadVerifiedBuffer(cue);
+    // Superseded by a newer track/mute while loading: do not start.
+    if (!buffer || token !== this.musicLoadToken || this.muted) return false;
+    const ctx = this.ensureContext();
+    if (!ctx) return false;
+    this.stopRealTrack();
+    const source = ctx.createBufferSource();
+    const gain = ctx.createGain();
+    source.buffer = buffer;
+    source.loop = cue.loop;
+    gain.gain.setValueAtTime(0.001, ctx.currentTime);
+    gain.gain.linearRampToValueAtTime(Math.max(0.001, 0.9 * this.musicVolume), ctx.currentTime + 0.8);
+    source.connect(gain);
+    gain.connect(ctx.destination);
+    if (cue.loop) {
+      // Real BGM takes over from the synth bed.
+      this.stopMusicLoop();
+    } else {
+      this.oneShotPlayedFor = cue.context;
+      source.onended = () => {
+        if (this.realSource === source) { this.realSource = null; this.realGain = null; }
+      };
+    }
+    source.start();
+    this.realSource = source;
+    this.realGain = gain;
+    return true;
+  }
+
+  public setMusicVolume(v: number): void {
+    this.musicVolume = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.8;
+    if (this.realGain && this.ctx) {
+      this.realGain.gain.setTargetAtTime(Math.max(0.001, 0.9 * this.musicVolume), this.ctx.currentTime, 0.06);
+    }
+  }
+  public setSfxVolume(v: number): void { this.sfxVolume = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.9; }
 
   public getMusicTrack(): MusicTrackId {
     return this.musicTrack;
@@ -106,7 +259,7 @@ class SoundFXManager {
         bOsc.type = 'triangle';
         bOsc.frequency.setValueAtTime(bassFreq, now);
         bGain.gain.setValueAtTime(0.001, now);
-        bGain.gain.linearRampToValueAtTime(0.045, now + 0.02);
+        bGain.gain.linearRampToValueAtTime(0.045 * this.musicVolume, now + 0.02);
         bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
         bOsc.connect(bGain);
         bGain.connect(ctx.destination);
@@ -121,7 +274,7 @@ class SoundFXManager {
       lOsc.type = cfg.wave;
       lOsc.frequency.setValueAtTime(leadFreq, now);
       lGain.gain.setValueAtTime(0.001, now);
-      lGain.gain.linearRampToValueAtTime(0.024, now + 0.015);
+      lGain.gain.linearRampToValueAtTime(0.024 * this.musicVolume, now + 0.015);
       lGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
       lOsc.connect(lGain);
       lGain.connect(ctx.destination);
@@ -148,7 +301,7 @@ class SoundFXManager {
     osc.frequency.exponentialRampToValueAtTime(Math.max(30, freqEnd), now + duration);
 
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(gainPeak, now + 0.012);
+    gain.gain.linearRampToValueAtTime(Math.max(0.001, gainPeak * this.sfxVolume), now + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
     osc.connect(gain);
@@ -212,6 +365,22 @@ class SoundFXManager {
   }
 
   public playLevelUp(): void {
+    // Real Ajaye jingle PA-0384 once its verified buffer is cached;
+    // synth arpeggio until then (and preloads the jingle for next time).
+    const jingle = BGM_CUES.find((c) => c.context === 'cipher') ?? null;
+    const cached = jingle?.uri ? this.realBufferCache.get(jingle.uri) : undefined;
+    const ctx = cached ? this.ensureContext() : null;
+    if (cached && ctx) {
+      const source = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      source.buffer = cached;
+      gain.gain.value = Math.max(0.001, 0.9 * this.sfxVolume);
+      source.connect(gain);
+      gain.connect(ctx.destination);
+      source.start();
+      return;
+    }
+    if (jingle) void this.loadVerifiedBuffer(jingle);
     const notes = [440, 554, 659, 880];
     notes.forEach((n, idx) => {
       setTimeout(() => this.playTone(n, n * 1.04, 0.16, 'triangle', 0.13), idx * 85);

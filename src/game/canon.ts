@@ -18,6 +18,11 @@ import {
   WorldZoneId,
 } from '../types/game';
 
+// Canon: the four elemental Sleeve domains are Wind, Water, Earth and Fire.
+// DOMAINS also carries a 'cipher' entry, but that is Cipher's identity /
+// palette record for her fighter, hologram and legacy saves — Cipher is a
+// distinct ally, NOT a fifth domain. Anything that lets the player *select*
+// a domain must use DOMAIN_LIST below, which contains only the four domains.
 export const DOMAINS: Record<ElementDomain, DomainInfo> = {
   wind: {
     id: 'wind',
@@ -67,16 +72,16 @@ export const DOMAINS: Record<ElementDomain, DomainInfo> = {
     hex: 0xa855f7,
     emissiveHex: 0x7e22ce,
     abilityName: 'Hologram Resonance',
-    description: 'Fifth distinct identity — purple holographic pulse that destabilises tower anomalies.',
+    description: 'Distinct ally identity outside the four elemental domains — not a domain. Purple holographic pulse that destabilises tower anomalies.',
   },
 };
 
+/** Selectable Sleeve domains: Wind, Water, Earth, Fire only — never Cipher. */
 export const DOMAIN_LIST: DomainInfo[] = [
   DOMAINS.wind,
   DOMAINS.water,
   DOMAINS.earth,
   DOMAINS.fire,
-  DOMAINS.cipher,
 ];
 
 export const SHOP_ITEMS: ShopItem[] = [
@@ -245,10 +250,10 @@ export const DISEASE_INFO: Record<
 
 export const MUSIC_TRACKS: { id: MusicTrackId; label: string }[] = [
   { id: 'off', label: 'Music Off' },
-  { id: 'settlement', label: '2036 Settlement Dusk' },
-  { id: 'tower', label: 'Rebind Tower Resonance' },
-  { id: 'cipher', label: 'Cipher Signal' },
-  { id: 'arena', label: 'Arena Clash' },
+  { id: 'settlement', label: 'Sakura Haze · PA-0397' },
+  { id: 'tower', label: 'Darkness Awaits · PA-0395' },
+  { id: 'cipher', label: 'Ajaye Jingle · PA-0384' },
+  { id: 'arena', label: 'Arena Clash (synth · KungFu pending)' },
 ];
 
 export const ATMOSPHERE_PRESETS: { id: AtmospherePreset; label: string }[] = [

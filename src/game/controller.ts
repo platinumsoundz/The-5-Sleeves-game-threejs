@@ -43,6 +43,15 @@ export class ThirdPersonPlayerController {
   public groundDistance = 0.5;
   public landingDistance = 1.0;
   public turnSmoothing = 0.1;
+  /**
+   * Mount/vehicle traversal (mounts.ts): while true the rider stays
+   * grounded — no jump, glide, slide, climb, ledge-hang, wall-run or
+   * auto-vault — and horizontal velocity damps toward the desired
+   * velocity at `accelDamp` lambda (the mount's handling) instead of
+   * snapping. On foot accelDamp is 0 and movement is exactly as before.
+   */
+  public traversalMode = false;
+  public accelDamp = 0;
   public coyoteTime = 0.25;
   public jumpBufferTime = 0.25;
   public allowDoubleJump = false;
@@ -206,8 +215,9 @@ export class ThirdPersonPlayerController {
       return;
     }
 
-    // Power Slide activation while sprinting on ground
+    // Power Slide activation while sprinting on ground (never mounted)
     if (
+      !this.traversalMode &&
       input.slidePressed &&
       this.isGrounded &&
       !this.isSliding &&
@@ -244,7 +254,7 @@ export class ThirdPersonPlayerController {
       this.isGliding = false;
     }
 
-    if (this.climbCooldown <= 0 && hasMove) {
+    if (!this.traversalMode && this.climbCooldown <= 0 && hasMove) {
       const fx = Math.sin(this.yaw);
       const fz = Math.cos(this.yaw);
       const probeX = this.position.x + fx * 0.72;
@@ -283,8 +293,8 @@ export class ThirdPersonPlayerController {
       }
     }
 
-    // Sideways Wall-Running when airborne parallel to a wall
-    if (!this.isGrounded && !this.isClimbing && hasMove && this.wallRunCooldown <= 0) {
+    // Sideways Wall-Running when airborne parallel to a wall (never mounted)
+    if (!this.traversalMode && !this.isGrounded && !this.isClimbing && hasMove && this.wallRunCooldown <= 0) {
       const charRightX = Math.cos(this.yaw);
       const charRightZ = -Math.sin(this.yaw);
       for (const box of colliders) {
@@ -343,8 +353,15 @@ export class ThirdPersonPlayerController {
     } else if (hasMove) {
       const moveX = this.gluedToWall ? wallForwardX : worldMoveX;
       const moveZ = this.gluedToWall ? wallForwardZ : worldMoveZ;
-      this.velocity.x = moveX * activeSpeed;
-      this.velocity.z = moveZ * activeSpeed;
+      if (this.accelDamp > 0) {
+        // Mount handling: heavy mounts drift into turns and take longer
+        // to reach cruise/boost speed; nimble ones settle almost at once.
+        this.velocity.x = THREE.MathUtils.damp(this.velocity.x, moveX * activeSpeed, this.accelDamp, safeDt);
+        this.velocity.z = THREE.MathUtils.damp(this.velocity.z, moveZ * activeSpeed, this.accelDamp, safeDt);
+      } else {
+        this.velocity.x = moveX * activeSpeed;
+        this.velocity.z = moveZ * activeSpeed;
+      }
 
       const targetAngle = Math.atan2(moveX, moveZ);
       let diff = targetAngle - this.yaw;
@@ -352,8 +369,10 @@ export class ThirdPersonPlayerController {
       while (diff < -Math.PI) diff += Math.PI * 2;
       this.yaw += diff * Math.min(1, safeDt / this.turnSmoothing);
     } else {
-      this.velocity.x = THREE.MathUtils.damp(this.velocity.x, 0, this.isGliding ? 3 : 14, safeDt);
-      this.velocity.z = THREE.MathUtils.damp(this.velocity.z, 0, this.isGliding ? 3 : 14, safeDt);
+      // Mounted braking uses the same handling lambda (heavy = long stop).
+      const stopDamp = this.accelDamp > 0 ? this.accelDamp : this.isGliding ? 3 : 14;
+      this.velocity.x = THREE.MathUtils.damp(this.velocity.x, 0, stopDamp, safeDt);
+      this.velocity.z = THREE.MathUtils.damp(this.velocity.z, 0, stopDamp, safeDt);
     }
 
     // Coyote time, Jump, Wall-Jump, Double Jump & Glider Toggle
@@ -366,7 +385,7 @@ export class ThirdPersonPlayerController {
       this.coyoteTimeCounter -= safeDt;
     }
 
-    if (input.glideTogglePressed && !this.isGrounded && !this.isClimbing && !this.gluedToWall) {
+    if (!this.traversalMode && input.glideTogglePressed && !this.isGrounded && !this.isClimbing && !this.gluedToWall) {
       this.isGliding = !this.isGliding;
       if (this.isGliding) {
         this.velocity.y = Math.max(this.velocity.y, -1.6);
@@ -374,7 +393,11 @@ export class ThirdPersonPlayerController {
       }
     }
 
-    if (this.jumpBufferCounter > 0) {
+    if (this.traversalMode) {
+      // Mounted: Space does nothing (dismount with [,] / the HUD button).
+      this.jumpBufferCounter = 0;
+      this.isGliding = false;
+    } else if (this.jumpBufferCounter > 0) {
       if (this.coyoteTimeCounter > 0 || this.gluedToWall || this.isClimbing) {
         this.velocity.y = Math.sqrt(this.jumpHeight * -2 * this.gravity);
         if (this.gluedToWall) {
@@ -446,6 +469,7 @@ export class ThirdPersonPlayerController {
           box.maxY - this.position.y > 0.35 &&
           hasMove &&
           input.sprint &&
+          !this.traversalMode &&
           !this.isClimbing
         ) {
           // Automatic low-obstacle Parkour Vault!
