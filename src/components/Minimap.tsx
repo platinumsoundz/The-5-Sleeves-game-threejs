@@ -1,5 +1,11 @@
 import React from 'react';
 import { MinimapSnapshot } from '../types/game';
+import {
+  ATLAS_DISC,
+  ATLAS_ROADS,
+  atlasMapMarkers,
+  atlasPointPercent,
+} from '../game/atlasMirror';
 
 interface MinimapProps {
   snapshot: MinimapSnapshot;
@@ -7,6 +13,21 @@ interface MinimapProps {
 
 const RADAR_RADIUS = 56;
 const WORLD_RANGE = 66;
+
+// Locked Blueprint A disc (r4600), resolved from atlasMirror at exact
+// coordinates for the inset below. The radar above stays sector-local
+// gameplay space (roughly +/-66); the player's local position is never
+// plotted as an atlas coordinate. Dark is a Darkness-spirit identity on
+// the disc, not a domain.
+const DISC_SETTLEMENTS = atlasMapMarkers(['settlement']);
+const DISC_TOWERS = atlasMapMarkers(['tower']);
+const DISC_ROAD_ENDS = ATLAS_ROADS.map((road) => ({
+  id: road.id,
+  label: road.label,
+  end: atlasPointPercent(road.points[road.points.length - 1]),
+}));
+const DISC_RING_SETTLEMENTS = (ATLAS_DISC.settlementRingRadius / ATLAS_DISC.radius) * 50;
+const DISC_RING_TOWERS = (ATLAS_DISC.towerRingRadius / ATLAS_DISC.radius) * 50;
 
 function toRadarOffset(dx: number, dz: number): { x: number; y: number; clamped: boolean } {
   const scale = RADAR_RADIUS / WORLD_RANGE;
@@ -26,6 +47,8 @@ function toRadarOffset(dx: number, dz: number): { x: number; y: number; clamped:
 export const Minimap: React.FC<MinimapProps> = ({ snapshot }) => {
   const headingDeg =
     (Math.atan2(Math.sin(snapshot.playerYaw), -Math.cos(snapshot.playerYaw)) * 180) / Math.PI;
+  // Sector-local Tower 01 beacon (0, -20) — gameplay space, not the
+  // Blueprint A Wind Tower atlas coordinate (0, -3700).
   const towerPt = toRadarOffset(0 - snapshot.playerX, -20 - snapshot.playerZ);
 
   return (
@@ -37,7 +60,10 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot }) => {
       <div
         className="relative overflow-hidden rounded-full border border-zinc-700 bg-zinc-900"
         style={{ width: RADAR_RADIUS * 2, height: RADAR_RADIUS * 2 }}
+        role="img"
+        aria-label={`Radar. ${snapshot.enemies.length} hostiles nearby${snapshot.enemies.some((e) => e.isBoss) ? ', including a boss' : ''}. ${snapshot.pylons.filter((py) => py.activated).length} of ${snapshot.pylons.length} elemental pylons activated. Tower 01 marked with a diamond.`}
       >
+        <div aria-hidden="true" className="absolute inset-0">
         {/* Crosshair rings */}
         <div className="pointer-events-none absolute inset-4 rounded-full border border-zinc-800/80" />
         <div className="pointer-events-none absolute left-1/2 top-0 h-full w-px -translate-x-1/2 bg-zinc-800/70" />
@@ -154,6 +180,68 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot }) => {
         >
           <div className="h-0 w-0 border-b-[9px] border-l-[5px] border-r-[5px] border-b-emerald-400 border-l-transparent border-r-transparent" />
         </div>
+        </div>
+      </div>
+
+      {/* Locked Blueprint A disc inset: exact atlas coordinates, display only. */}
+      <div className="mt-1.5 flex w-full flex-col items-center">
+        <div className="mb-0.5 flex w-full items-center justify-between px-1 text-[9px] font-bold uppercase tracking-wider text-zinc-400">
+          <span>Blueprint A disc</span>
+          <span>r{ATLAS_DISC.radius}</span>
+        </div>
+        <svg
+          viewBox="0 0 100 100"
+          className="rounded-full border border-zinc-700 bg-zinc-900"
+          style={{ width: RADAR_RADIUS * 2, height: RADAR_RADIUS * 2 }}
+          role="img"
+          aria-label={`Blueprint A disc, radius ${ATLAS_DISC.radius}. Training Yard at centre (0, 0). Five settlements on ring ${ATLAS_DISC.settlementRingRadius} and five towers on ring ${ATLAS_DISC.towerRingRadius}: ${[...DISC_SETTLEMENTS, ...DISC_TOWERS].map((m) => `${m.label} (${m.position.x}, ${m.position.z})`).join('; ')}. Five spoke roads from the centre. Dark is a Darkness-spirit identity, not a domain. Display only; no fast travel.`}
+        >
+          <circle cx={50} cy={50} r={50} className="fill-none stroke-zinc-700" strokeWidth={0.8} />
+          <circle cx={50} cy={50} r={DISC_RING_TOWERS} className="fill-none stroke-zinc-800" strokeWidth={0.6} />
+          <circle cx={50} cy={50} r={DISC_RING_SETTLEMENTS} className="fill-none stroke-zinc-800" strokeWidth={0.6} />
+          {DISC_ROAD_ENDS.map((road) => (
+            <line
+              key={road.id}
+              x1={50}
+              y1={50}
+              x2={road.end.xPercent}
+              y2={road.end.yPercent}
+              className="stroke-zinc-600"
+              strokeWidth={0.9}
+            >
+              <title>{road.label}</title>
+            </line>
+          ))}
+          {DISC_TOWERS.map((marker) => (
+            <rect
+              key={marker.id}
+              x={marker.xPercent - 1.8}
+              y={marker.yPercent - 1.8}
+              width={3.6}
+              height={3.6}
+              transform={`rotate(45 ${marker.xPercent} ${marker.yPercent})`}
+              className="fill-purple-500 stroke-white/80"
+              strokeWidth={0.5}
+            >
+              <title>{`${marker.label} (${marker.position.x}, ${marker.position.z})`}</title>
+            </rect>
+          ))}
+          {DISC_SETTLEMENTS.map((marker) => (
+            <circle
+              key={marker.id}
+              cx={marker.xPercent}
+              cy={marker.yPercent}
+              r={marker.id === 'training-yard' ? 2.6 : 2.1}
+              className={marker.id === 'training-yard' ? 'fill-amber-400 stroke-white/80' : 'fill-emerald-400 stroke-white/80'}
+              strokeWidth={0.5}
+            >
+              <title>{`${marker.label} (${marker.position.x}, ${marker.position.z})`}</title>
+            </circle>
+          ))}
+        </svg>
+        <span className="mt-0.5 px-1 text-center text-[9px] leading-tight text-zinc-500">
+          Training Yard centre · Dark ≠ domain · display only
+        </span>
       </div>
     </div>
   );

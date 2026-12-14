@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { Award, Cpu, Crosshair, Dumbbell, Flame, Shield, Sparkles, Swords, X } from 'lucide-react';
 import { ModuleId, PlayerStats, SkillBranch, SkillId, TrainingDrillDef, WeaponId } from '../types/game';
-import { MODULE_LIST, SKILL_TREE, TRAINING_DRILLS, WEAPON_LIST } from '../game/canon';
+import { DOMAIN_LIST, MODULE_LIST, SKILL_TREE, TRAINING_DRILLS, WEAPON_LIST } from '../game/canon';
+import { UnityBackground } from './UnityBackground';
+import { useFocusTrap } from './accessibility';
 
 interface SkillTreeModalProps {
   stats: PlayerStats;
@@ -41,9 +43,12 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
   onRunTraining,
   onClose,
 }) => {
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(panelRef, { onEscape: onClose });
   return (
-    <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-zinc-950/85 p-4">
-      <div className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 p-5 shadow-2xl">
+    <div className="sleeves-shell pointer-events-auto fixed inset-0 z-30 flex items-center justify-center p-4">
+      <UnityBackground context="skill-tree" />
+      <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby="skills-title" tabIndex={-1} className="sleeves-glass sleeves-circuit relative z-10 flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl p-5 shadow-2xl">
         {/* Modal Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 pb-3">
           <div className="flex items-center gap-2.5">
@@ -51,7 +56,7 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
               <Sparkles className="h-4 w-4" />
             </span>
             <div>
-              <h3 className="text-base font-bold text-white">Skill Tree, Weapon Loadout &amp; Training</h3>
+              <p className="sleeves-kicker">Sleeve Arts · Four Domains Only</p><h3 id="skills-title" className="sleeves-heading">Skill Tree, Weapon Loadout &amp; Training</h3>
               <p className="text-xs text-zinc-400">
                 Earn Skill Points from Level Ups, Elemental Pylons, Boss victories &amp; Sanctuary Training [T]
               </p>
@@ -59,12 +64,12 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
           </div>
           <div className="flex items-center gap-3">
             <div className="rounded-lg border border-purple-500/40 bg-purple-950/40 px-3 py-1 text-xs font-bold tabular-nums text-purple-300">
-              {stats.skillPoints} Skill Point{stats.skillPoints === 1 ? '' : 's'}
+              Balance: {stats.skillPoints} Skill Point{stats.skillPoints === 1 ? '' : 's'}
             </div>
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-white"
+              className="flex min-h-11 min-w-11 items-center justify-center rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-white"
               aria-label="Close Skill Tree"
             >
               <X className="h-4 w-4" />
@@ -72,7 +77,20 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
           </div>
         </div>
 
-        <div className="mt-4 space-y-5 overflow-y-auto pr-1">
+        <div className="sleeves-domain-strip" role="list" aria-label="The four Sleeve domains">
+          {DOMAIN_LIST.map((domain) => (
+            <span key={domain.id} role="listitem" data-domain={domain.id} style={{ borderTopColor: domain.color }}>
+              <b>{domain.name}</b>
+              <i>{domain.abilityName}</i>
+            </span>
+          ))}
+        </div>
+        <p className="sleeves-currency-note">
+          Skill Points are earned in play and spent only here — every node shows its full SP cost.
+          They are in-game only and never convert to Shards, credits, real money or any paid balance.
+          Cipher is not a domain; Dark is a Darkness-spirit identity, not a fifth domain.
+        </p>
+        <div className="mt-4 min-h-0 flex-1 space-y-5 overflow-y-auto pr-1">
           {/* Active Weapon Loadout */}
           <div>
             <div className="mb-2 flex items-center justify-between">
@@ -125,7 +143,7 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
               return (
                 <div
                   key={branch.id}
-                  className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3.5"
+                  className="sleeves-glass rounded-xl border border-cyan-300/30 p-3.5"
                 >
                   <div className="flex items-center gap-2 border-b border-zinc-800 pb-2">
                     {branch.icon}

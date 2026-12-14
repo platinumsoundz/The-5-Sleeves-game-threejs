@@ -48,7 +48,7 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
   };
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-4 md:p-6">
+    <div data-menu-root="character-studio" className="sleeves-scroll-screen pointer-events-none fixed inset-0 z-20 flex flex-col gap-3 overflow-y-auto p-4 md:p-6">
       <div className="flex items-center justify-between">
         <div className="pointer-events-auto rounded-xl border border-zinc-800 bg-zinc-950/90 px-4 py-2.5 shadow-xl">
           <div className="text-[11px] font-bold uppercase tracking-wider text-sky-400">
@@ -69,13 +69,14 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
       </div>
 
       <div className="mx-auto w-full max-w-5xl">
-        <div className="pointer-events-auto rounded-2xl border border-zinc-800 bg-zinc-950/92 p-4 shadow-2xl md:p-5">
+        <div className="sleeves-glass sleeves-circuit pointer-events-auto max-h-[70dvh] overflow-y-auto rounded-2xl p-4 shadow-2xl md:p-5">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
             <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              <label htmlFor="studio-name" className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                 Operative Name
               </label>
               <input
+                id="studio-name"
                 type="text"
                 maxLength={24}
                 value={config.name}
@@ -85,10 +86,11 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              <label htmlFor="studio-body" className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                 3D Body Frame
               </label>
               <select
+                id="studio-body"
                 value={config.bodyModel}
                 onChange={(e) => update({ bodyModel: e.target.value })}
                 className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-sm text-white outline-none focus:border-sky-400"
@@ -102,10 +104,11 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              <label htmlFor="studio-hair" className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                 Hairstyle
               </label>
               <select
+                id="studio-hair"
                 value={config.hairModel}
                 onChange={(e) => update({ hairModel: e.target.value })}
                 className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-sm text-white outline-none focus:border-sky-400"
@@ -119,10 +122,11 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              <label htmlFor="studio-weapon" className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                 Weapon Loadout
               </label>
               <select
+                id="studio-weapon"
                 value={config.weaponModel}
                 onChange={(e) => update({ weaponModel: e.target.value })}
                 className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-sm text-white outline-none focus:border-sky-400"
@@ -138,12 +142,13 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-zinc-800 pt-3">
             <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[11px] font-semibold uppercase text-zinc-400">Sleeve:</span>
+              <div className="flex items-center gap-1.5" role="group" aria-label="Sleeve domain (Wind, Water, Earth or Fire)">
+                <span className="text-[11px] font-semibold uppercase text-zinc-400" aria-hidden="true">Sleeve:</span>
                 {DOMAIN_LIST.map((d) => (
                   <button
                     key={d.id}
                     type="button"
+                    aria-pressed={config.sleeveDomain === d.id}
                     onClick={() => update({ sleeveDomain: d.id as ElementDomain })}
                     className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium transition ${
                       config.sleeveDomain === d.id
@@ -151,25 +156,33 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
                         : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200'
                     }`}
                   >
-                    <span className="h-2 w-2 rounded-full" style={{ backgroundColor: d.color }} />
-                    {d.name}
+                    <span className="h-2 w-2 rounded-full" style={{ backgroundColor: d.color }} aria-hidden="true" />
+                    {config.sleeveDomain === d.id ? '✓ ' : ''}{d.name}
                   </button>
                 ))}
               </div>
 
-              <div className="flex items-center gap-1.5">
-                <span className="text-[11px] font-semibold uppercase text-zinc-400">Outfit:</span>
+              <div className="flex items-center gap-1.5" role="group" aria-label="Outfit colour">
+                <span className="text-[11px] font-semibold uppercase text-zinc-400" aria-hidden="true">Outfit:</span>
                 {OUTFIT_SWATCHES.map((hex) => (
                   <button
                     key={hex}
                     type="button"
                     onClick={() => update({ outfitColor: hex })}
-                    aria-label={`Outfit color ${hex}`}
-                    className={`h-5 w-5 rounded-full border-2 ${
-                      config.outfitColor === hex ? 'border-white' : 'border-zinc-700'
-                    }`}
-                    style={{ backgroundColor: hex }}
-                  />
+                    aria-label={`Outfit colour ${hex}${config.outfitColor === hex ? ' (selected)' : ''}`}
+                    aria-pressed={config.outfitColor === hex}
+                    className="flex h-11 w-11 items-center justify-center rounded-full"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`flex h-6 w-6 items-center justify-center rounded-full border-2 text-[11px] font-black text-white ${
+                        config.outfitColor === hex ? 'border-white' : 'border-zinc-700'
+                      }`}
+                      style={{ backgroundColor: hex }}
+                    >
+                      {config.outfitColor === hex ? '✓' : ''}
+                    </span>
+                  </button>
                 ))}
               </div>
             </div>
@@ -197,7 +210,7 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
                 className="flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:border-sky-400"
               >
                 <Save className="h-3.5 w-3.5 text-sky-400" />
-                {savedNotice ? 'Saved Locally!' : 'Save Build'}
+                <span role="status">{savedNotice ? '✓ Saved Locally!' : 'Save Build'}</span>
               </button>
               <button
                 type="button"

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   BatteryCharging,
@@ -60,9 +60,13 @@ import {
   WORLD_ZONES,
 } from '../game/canon';
 import { Minimap } from './Minimap';
+import { summariseQuestChain } from '../game/questChain';
 import { ShopInventoryModal } from './ShopInventoryModal';
 import { WorldMapModal } from './WorldMapModal';
 import { SkillTreeModal } from './SkillTreeModal';
+import { useI18n } from '../i18n/i18n';
+import { useAnnounce, useFocusTrap } from './accessibility';
+import { UnityBackground } from './UnityBackground';
 
 interface StoryHUDProps {
   stats: PlayerStats;
@@ -77,9 +81,11 @@ interface StoryHUDProps {
   mapOpen: boolean;
   skillsOpen: boolean;
   onToggleShop: () => void;
+  onOpenMarketplace: () => void;
   onToggleMap: () => void;
   onToggleSkills: () => void;
   onBuyItem: (itemId: string) => void;
+  onCraftItem: (recipeId: string) => void;
   onUseConsumable: (kind: 'med' | 'cell' | 'antidote' | 'trauma' | 'stamina' | 'battery') => void;
   onUnlockSkill: (id: SkillId) => void;
   onToggleModule: (id: ModuleId) => void;
@@ -122,6 +128,12 @@ interface StoryHUDProps {
   muted: boolean;
   onToggleMute: () => void;
   heroName: string;
+  /** Selected mount name, or null when none is unlocked yet. */
+  mountLabel: string | null;
+  onToggleMount: () => void;
+  onOpenMounts: () => void;
+  /** Branching NPC dialogue, region chapters and schedules panel. */
+  onOpenNpcStory: () => void;
 }
 
 export const StoryHUD: React.FC<StoryHUDProps> = ({
@@ -137,9 +149,11 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
   mapOpen,
   skillsOpen,
   onToggleShop,
+  onOpenMarketplace,
   onToggleMap,
   onToggleSkills,
   onBuyItem,
+  onCraftItem,
   onUseConsumable,
   onUnlockSkill,
   onToggleModule,
@@ -167,14 +181,31 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
   muted,
   onToggleMute,
   heroName,
+  mountLabel,
+  onToggleMount,
+  onOpenMounts,
+  onOpenNpcStory,
 }) => {
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const { t, formatNumber, formatPercent } = useI18n();
+  const announce = useAnnounce();
+  const settingsRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(settingsRef, { active: settingsOpen, onEscape: () => setSettingsOpen(false) });
+  // Non-colour-only low-health feedback: text badge below + one assertive
+  // announcement when crossing into low health (not repeated while low).
+  const lowHealth = stats.maxHp > 0 && stats.hp / stats.maxHp <= 0.25 && stats.hp > 0;
+  const wasLowHealthRef = useRef(false);
+  useEffect(() => {
+    if (lowHealth && !wasLowHealthRef.current) announce(t('hud.lowHealth'), 'assertive');
+    wasLowHealthRef.current = lowHealth;
+  }, [lowHealth, announce, t]);
   const activeDomain = DOMAINS[stats.activeDomain];
   const activeZone = WORLD_ZONES[stats.zoneId];
   const diseaseMeta = DISEASE_INFO[stats.disease];
   const activeWeapon = WEAPONS_CATALOG[stats.activeWeapon];
   const weatherMeta = WEATHER_OPTIONS.find((w) => w.id === stats.weather) ?? WEATHER_OPTIONS[0];
+  const questSummary = summariseQuestChain(missions);
 
   const cameraLabel =
     stats.cameraMode === 'third-person'
@@ -234,6 +265,8 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                   <div
                     className="flex items-center gap-0.5 rounded border border-amber-500/40 bg-amber-950/50 px-1.5 py-0.5"
                     title="Sector Threat Heat (Cool down inside Sanctuary)"
+                    role="img"
+                    aria-label={`Threat level ${stats.wantedLevel} of 5`}
                   >
                     {[1, 2, 3, 4, 5].map((star) => (
                       <Star
@@ -248,7 +281,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                   </div>
                 )}
                 <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-400">
-                  LVL {stats.level}
+                  {t('hud.level', { level: stats.level })}
                 </span>
               </div>
             </div>
@@ -265,14 +298,14 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
             {/* HP */}
             <div className="mt-2">
               <div className="flex justify-between text-[10px] tabular-nums text-zinc-400">
-                <span>HEALTH</span>
+                <span>{t('hud.health')}{lowHealth ? <> <span aria-hidden="true">⚠</span> {t('hud.lowHealth')}</> : null}</span>
                 <span>
                   {Math.round(stats.hp)} / {stats.maxHp}
                 </span>
               </div>
-              <div className="mt-0.5 h-2 w-full overflow-hidden rounded-full bg-zinc-800">
+              <div className="mt-0.5 h-2 w-full overflow-hidden rounded-full bg-zinc-800" role="progressbar" aria-label={t('hud.healthOf', { name: heroName })} aria-valuemin={0} aria-valuemax={stats.maxHp} aria-valuenow={Math.round(stats.hp)} aria-valuetext={`${Math.round(stats.hp)} / ${formatNumber(stats.maxHp)}${lowHealth ? ` — ${t('hud.lowHealth')}` : ''}`}>
                 <div
-                  className="h-full bg-emerald-500 transition-all duration-150"
+                  className={`h-full transition-all duration-150 ${lowHealth ? 'bg-rose-500 sleeves-bar-striped' : 'bg-emerald-500'}`}
                   style={{ width: `${Math.max(0, (stats.hp / stats.maxHp) * 100)}%` }}
                 />
               </div>
@@ -281,12 +314,12 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
             {/* Sleeve Energy */}
             <div className="mt-1.5">
               <div className="flex justify-between text-[10px] tabular-nums text-zinc-400">
-                <span>SLEEVE ({activeDomain.name.toUpperCase()})</span>
+                <span>{t('hud.sleeve', { domain: activeDomain.name.toUpperCase() })}</span>
                 <span>
                   {Math.round(stats.energy)} / {stats.maxEnergy}
                 </span>
               </div>
-              <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+              <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800" role="progressbar" aria-label={t('hud.energyOf', { name: heroName })} aria-valuemin={0} aria-valuemax={stats.maxEnergy} aria-valuenow={Math.round(stats.energy)}>
                 <div
                   className="h-full transition-all duration-150"
                   style={{
@@ -301,7 +334,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
             <div className="mt-1.5">
               <div className="flex justify-between text-[10px] tabular-nums text-zinc-400">
                 <span className="flex items-center gap-1">
-                  <span>STAMINA</span>
+                  <span>{t('hud.stamina')}</span>
                   {stats.staminaBoostTimer > 0 && (
                     <span className="rounded bg-amber-500/20 px-1 text-[9px] font-bold text-amber-300">
                       SURGE {Math.ceil(stats.staminaBoostTimer)}s
@@ -312,7 +345,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                   {Math.round(stats.stamina)} / {stats.maxStamina}
                 </span>
               </div>
-              <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+              <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800" role="progressbar" aria-label={t('hud.stamina')} aria-valuemin={0} aria-valuemax={stats.maxStamina} aria-valuenow={Math.round(stats.stamina)}>
                 <div
                   className="h-full bg-amber-400 transition-all duration-150"
                   style={{ width: `${Math.max(0, (stats.stamina / stats.maxStamina) * 100)}%` }}
@@ -329,7 +362,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                     ? `Bio-Immune (${Math.ceil(stats.immunityTimer)}s)`
                     : diseaseMeta.name}
                 </span>
-                <span className="tabular-nums text-zinc-400">{Math.round(stats.contamination)}%</span>
+                <span className="tabular-nums text-zinc-400">{formatPercent(stats.contamination / 100)}</span>
               </div>
               {(stats.contamination > 0 || stats.disease !== 'none') && (
                 <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-zinc-800">
@@ -348,7 +381,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
               <span>
                 ATK {stats.attack} • DEF {stats.defense}
               </span>
-              <span className="font-semibold text-emerald-400">{stats.coins} Shards</span>
+              <span className="font-semibold text-emerald-400">{t('hud.shards', { count: stats.coins })}</span>
             </div>
 
             <div className="mt-1 flex items-center justify-between text-[10px] tabular-nums text-zinc-400">
@@ -375,6 +408,31 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
               </div>
             )}
 
+            {stats.mountedId && stats.mountName && (
+              <div className="mt-1.5 rounded border border-emerald-500/50 bg-emerald-950/55 px-2 py-1 text-[10px] font-bold tracking-wide text-emerald-200">
+                <div className="flex items-center justify-center gap-1.5">
+                  <Car className="h-3 w-3" />
+                  <span>Riding: {stats.mountName} · [,] Dismount · Shift Boost</span>
+                </div>
+                <div
+                  className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800"
+                  role="progressbar"
+                  aria-label={`${stats.mountName} stamina`}
+                  aria-valuemin={0}
+                  aria-valuemax={stats.mountStaminaMax}
+                  aria-valuenow={Math.round(stats.mountStamina)}
+                >
+                  <div
+                    className="h-full bg-gradient-to-r from-emerald-400 to-amber-300 transition-all duration-150"
+                    style={{ width: `${stats.mountStaminaMax > 0 ? Math.min(100, (stats.mountStamina / stats.mountStaminaMax) * 100) : 0}%` }}
+                  />
+                </div>
+                <div className="mt-0.5 text-center tabular-nums">
+                  Mount stamina {Math.round(stats.mountStamina)}/{stats.mountStaminaMax}
+                </div>
+              </div>
+            )}
+
             {parkourStateLabel && (
               <div className="mt-1.5 rounded border border-emerald-500/40 bg-emerald-950/50 px-2 py-1 text-center text-[10px] font-bold tracking-wide text-emerald-300">
                 {parkourStateLabel}
@@ -395,7 +453,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                     {Math.round(bossStatus.hp)} / {bossStatus.maxHp}
                   </span>
                 </div>
-                <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-zinc-800">
+                <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-zinc-800" role="progressbar" aria-label={t('hud.bossHealth', { name: bossStatus.name, hp: Math.round(bossStatus.hp), maxHp: bossStatus.maxHp })} aria-valuemin={0} aria-valuemax={bossStatus.maxHp} aria-valuenow={Math.round(bossStatus.hp)}>
                   <div
                     className="h-full bg-gradient-to-r from-rose-600 to-purple-500 transition-all duration-150"
                     style={{ width: `${Math.max(0, (bossStatus.hp / bossStatus.maxHp) * 100)}%` }}
@@ -407,34 +465,86 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
 
           {/* Top-Right Missions + Compact Radar */}
           <div className="flex flex-col items-end gap-2">
-            <div className="pointer-events-auto w-72 rounded-xl border border-zinc-800 bg-zinc-950/90 p-3 shadow-lg">
+            <div
+              className="pointer-events-auto w-72 rounded-xl border border-purple-500/30 bg-zinc-950/90 p-3 shadow-lg"
+              aria-label={t('hud.questChain', { completed: questSummary.completed, total: questSummary.total })}
+            >
               <div className="flex items-center justify-between border-b border-zinc-800 pb-1.5">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-purple-400">
                   Book One • Tower 01
                 </span>
                 <span className="text-[10px] text-zinc-400">
-                  {missions.filter((m) => m.completed).length}/{missions.length} Done
+                  {questSummary.completed}/{questSummary.total} · {formatPercent(questSummary.percent / 100)}
                 </span>
               </div>
+              <div
+                className="mt-2 h-1.5 overflow-hidden rounded-full bg-zinc-800"
+                role="progressbar"
+                aria-valuenow={questSummary.percent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label={t('hud.questProgress')}
+              >
+                <div
+                  className="h-full bg-gradient-to-r from-cyan-400 via-purple-500 to-amber-300 transition-all duration-300"
+                  style={{ width: `${questSummary.percent}%` }}
+                />
+              </div>
               <div className="mt-2 space-y-1.5">
-                {missions.map((m) => (
-                  <div key={m.id} className="flex items-start gap-2 text-xs">
-                    {m.completed ? (
-                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                    ) : (
-                      <Circle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-500" />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className={m.completed ? 'text-zinc-400 line-through' : 'font-medium text-zinc-100'}>
-                        {m.title}
-                      </div>
-                      <div className="text-[10px] text-zinc-400">
-                        {m.current}/{m.target}
+                {missions.map((m) => {
+                  const isActive = m.status === 'active' || (!m.status && questSummary.active?.id === m.id);
+                  return (
+                    <div
+                      key={m.id}
+                      className={`flex items-start gap-2 rounded-lg px-1.5 py-1 text-xs ${
+                        isActive ? 'border border-cyan-400/30 bg-cyan-400/10' : 'border border-transparent'
+                      } ${m.status === 'upcoming' ? 'opacity-55' : ''}`}
+                      aria-current={isActive ? 'step' : undefined}
+                    >
+                      {m.completed ? (
+                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      ) : (
+                        <Circle className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${isActive ? 'text-cyan-300' : 'text-zinc-500'}`} />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className={m.completed ? 'text-zinc-400 line-through' : 'font-medium text-zinc-100'}>
+                            {m.title}
+                          </span>
+                          <span className="shrink-0 text-[10px] tabular-nums text-zinc-400">
+                            {m.current}/{m.target}
+                          </span>
+                        </div>
+                        {isActive && (
+                          <>
+                            {m.chapter && (
+                              <div className="text-[9px] font-bold uppercase tracking-wider text-cyan-300">{m.chapter}</div>
+                            )}
+                            <div className="text-[10px] leading-snug text-zinc-300">{m.hint ?? m.description}</div>
+                            {m.rewardLabel && (
+                              <div className="text-[9px] font-semibold uppercase tracking-wider text-amber-300">{m.rewardLabel}</div>
+                            )}
+                          </>
+                        )}
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
+              <button
+                type="button"
+                onClick={onOpenNpcStory}
+                className="sleeves-chip mt-2 min-h-11 w-full text-left text-xs"
+                aria-label="Open NPC dialogue, region chapters and daily schedules"
+                title="Branching NPC dialogue, one story chapter per Blueprint A region, and deterministic NPC schedules"
+              >
+                People of the Disc — dialogue · chapters · schedules
+              </button>
+              {!questSummary.active && missions.length > 0 && (
+                <div className="mt-2 text-[10px] leading-snug text-emerald-300">
+                  Chain complete — Tower 01 is holding. Commendation earned: Holding the Line (display only). Stabilised, not fixed.
+                </div>
+              )}
             </div>
 
             <Minimap snapshot={minimap} />
@@ -468,19 +578,22 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
           <ShopInventoryModal
             stats={stats}
             onBuyItem={onBuyItem}
+            onCraftItem={onCraftItem}
             onUseConsumable={onUseConsumable}
+            onOpenMarketplace={onOpenMarketplace}
             onClose={onToggleShop}
           />
         )}
 
         {/* Settings, Weather, Music, Atmosphere & Save Modal */}
         {settingsOpen && (
-          <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-zinc-950/75 p-4">
-            <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-950 p-5 shadow-2xl">
+          <div className="sleeves-shell pointer-events-auto fixed inset-0 z-30 flex items-center justify-center p-4">
+            <UnityBackground context="pause" />
+            <div ref={settingsRef} role="dialog" aria-modal="true" aria-labelledby="story-settings-title" tabIndex={-1} className="sleeves-glass sleeves-circuit relative z-10 max-h-[88dvh] w-full max-w-md overflow-auto rounded-2xl p-5 shadow-2xl">
               <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
                 <div className="flex items-center gap-2">
                   <Settings className="h-4 w-4 text-emerald-400" />
-                  <h3 className="text-sm font-bold uppercase tracking-wider text-white">
+                  <h3 id="story-settings-title" className="sleeves-heading">
                     World, Weather, Music &amp; Save
                   </h3>
                 </div>
@@ -489,17 +602,19 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                   onClick={() => setSettingsOpen(false)}
                   className="rounded-lg px-2.5 py-1 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-white"
                 >
-                  Close
+                  {t('common.close')}
                 </button>
               </div>
 
               <div className="mt-4 space-y-4">
                 <div>
                   <div className="flex justify-between text-xs text-zinc-300">
-                    <span>Camera Look Sensitivity</span>
+                    <label htmlFor="story-camera-sensitivity">Camera Look Sensitivity</label>
                     <span>{cameraSensitivity.toFixed(1)}x</span>
                   </div>
                   <input
+                    id="story-camera-sensitivity"
+                    aria-label="Camera look sensitivity"
                     type="range"
                     min={0.4}
                     max={2.2}
@@ -518,6 +633,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                       <button
                         key={preset.id}
                         type="button"
+                        aria-pressed={atmosphere === preset.id}
                         onClick={() => onAtmosphereChange(preset.id)}
                         className={`rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition ${
                           atmosphere === preset.id
@@ -540,6 +656,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                     </span>
                     <button
                       type="button"
+                      aria-pressed={autoWeather}
                       onClick={onToggleAutoWeather}
                       className={`rounded border px-2 py-0.5 text-[10px] font-semibold ${
                         autoWeather
@@ -555,7 +672,8 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                       <button
                         key={w.id}
                         type="button"
-                        onClick={() => onWeatherChange(w.id)}
+                        aria-pressed={weather === w.id}
+                          onClick={() => onWeatherChange(w.id)}
                         className={`rounded-lg border px-2.5 py-1.5 text-left text-[11px] transition ${
                           weather === w.id
                             ? 'border-sky-400 bg-sky-950/50 text-sky-200'
@@ -576,6 +694,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                     Guild Music Player
                   </div>
                   <select
+                    aria-label="Guild music track"
                     value={musicTrack}
                     onChange={(e) => onMusicTrackChange(e.target.value as MusicTrackId)}
                     className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 outline-none focus:border-emerald-500"
@@ -591,8 +710,9 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                 <div className="grid grid-cols-1 gap-2">
                   <button
                     type="button"
+                    aria-pressed={muted}
                     onClick={onToggleMute}
-                    className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900/70 px-3 py-2 text-xs font-medium text-zinc-200"
+                    className="flex min-h-11 items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900/70 px-3 py-2 text-xs font-medium text-zinc-200"
                   >
                     <span>Master Audio</span>
                     <span>{muted ? 'Muted' : 'On'}</span>
@@ -638,6 +758,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
           {nearbyPrompt.type && (
             <button
               type="button"
+              aria-live="polite"
               onClick={() => onTriggerAction('interact')}
               className="pointer-events-auto rounded-lg border border-purple-400/70 bg-zinc-950/95 px-4 py-1.5 text-xs font-bold tracking-wide text-purple-200 shadow-lg transition hover:bg-purple-950"
             >
@@ -647,7 +768,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
 
           {/* Cipher Matrix-Green Terminal */}
           {cipherOpen && (
-            <div className="pointer-events-auto w-full max-w-xl rounded-xl border border-purple-500/60 bg-zinc-950/95 p-4 shadow-2xl">
+            <div role="region" aria-label="Cipher Rebind channel" className="pointer-events-auto w-full max-w-xl rounded-xl border border-purple-500/60 bg-zinc-950/95 p-4 shadow-2xl">
               <div className="flex items-center justify-between border-b border-purple-500/30 pb-2">
                 <div className="flex items-center gap-2">
                   <Terminal className="h-4 w-4 text-purple-400" />
@@ -660,10 +781,10 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                   onClick={onToggleCipher}
                   className="rounded px-2 py-0.5 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-white"
                 >
-                  Close
+                  {t('common.close')}
                 </button>
               </div>
-              <div className="mt-2.5 max-h-32 space-y-1.5 overflow-y-auto pr-1">
+              <div className="mt-2.5 max-h-32 space-y-1.5 overflow-y-auto pr-1" role="log" aria-live="polite" aria-label="Cipher messages">
                 {cipherLogs.map((log) => (
                   <div key={log.id} className="matrix-text text-xs leading-relaxed">
                     <span
@@ -713,6 +834,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
           <div className="pointer-events-auto flex flex-col items-center">
             <button
               type="button"
+              aria-expanded={!dockCollapsed}
               onClick={() => setDockCollapsed((v) => !v)}
               className="flex items-center gap-1.5 rounded-t-lg border border-b-0 border-zinc-800 bg-zinc-950/90 px-3 py-1 text-[11px] font-medium text-zinc-300 hover:text-white"
             >
@@ -723,13 +845,15 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
             {!dockCollapsed && (
               <div className="flex max-w-6xl flex-wrap items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950/92 px-3 py-2 shadow-2xl">
                 {/* Domains */}
-                <div className="flex items-center gap-1 border-r border-zinc-800 pr-2">
+                <div className="flex items-center gap-1 border-r border-zinc-800 pr-2" role="group" aria-label="Sleeve domain (Wind, Water, Earth or Fire)">
                   {DOMAIN_LIST.map((d) => {
                     const active = stats.activeDomain === d.id;
                     return (
                       <button
                         key={d.id}
                         type="button"
+                        aria-pressed={active}
+                        aria-label={`${d.name} domain (${d.keyHint}) — ${d.abilityName}${active ? ' (active)' : ''}`}
                         onClick={() => onSelectDomain(d.id)}
                         title={`${d.name} (${d.keyHint}) — ${d.abilityName}`}
                         className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-semibold transition ${
@@ -741,8 +865,9 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                         <span
                           className="h-2.5 w-2.5 rounded-full"
                           style={{ backgroundColor: d.color }}
+                          aria-hidden="true"
                         />
-                        <span className="hidden md:inline">{d.name}</span>
+                        <span className="hidden md:inline">{active ? '✓ ' : ''}{d.name}</span>
                         <span className="text-[10px] opacity-60">{d.keyHint}</span>
                       </button>
                     );
@@ -903,7 +1028,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                     className="flex items-center gap-1 rounded-lg border border-purple-500/50 bg-purple-950/50 px-2 py-1 text-xs font-semibold text-purple-200 hover:border-purple-400"
                   >
                     <Sparkles className="h-3 w-3 text-purple-300" />
-                    <span>Skills [T]</span>
+                    <span>{t('hud.skills')}</span>
                     {stats.skillPoints > 0 && (
                       <span className="rounded bg-purple-400 px-1 text-[10px] font-black text-zinc-950">
                         {stats.skillPoints}
@@ -916,7 +1041,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                     className="flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-950/40 px-2 py-1 text-xs font-semibold text-amber-300 hover:border-amber-400"
                   >
                     <ShoppingBag className="h-3 w-3" />
-                    <span>Shop [B]</span>
+                    <span>{t('hud.shop')}</span>
                   </button>
                   <button
                     type="button"
@@ -924,7 +1049,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                     className="flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-950/40 px-2 py-1 text-xs font-semibold text-emerald-300 hover:border-emerald-400"
                   >
                     <Compass className="h-3 w-3" />
-                    <span>Map [M]</span>
+                    <span>{t('hud.map')}</span>
                   </button>
                 </div>
 
@@ -938,6 +1063,28 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                   >
                     <Wind className="h-3 w-3 text-emerald-400" />
                     <span>Glide [P]</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onToggleMount}
+                    aria-pressed={Boolean(stats.mountedId)}
+                    title={stats.mountedId
+                      ? `Dismount ${stats.mountName ?? 'mount'} [,]`
+                      : mountLabel
+                        ? `Summon ${mountLabel} [,] — Shift boosts on mount stamina; combat auto-dismounts`
+                        : 'No mount unlocked yet — reach level 2 for the Sanctuary Stag (see Mounts catalogue)'}
+                    className="flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-950/40 px-2 py-1 text-xs text-emerald-200 hover:border-emerald-400"
+                  >
+                    <Car className="h-3 w-3" />
+                    <span>{stats.mountedId ? 'Dismount [,]' : mountLabel ? `Mount [,]` : 'Mount (locked)'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onOpenMounts}
+                    title="Mounts & Vehicles catalogue — speed, handling, stamina and unlocks"
+                    className="rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-200 hover:border-emerald-400"
+                  >
+                    Mounts
                   </button>
                   <button
                     type="button"
@@ -959,16 +1106,17 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                     type="button"
                     onClick={() => setSettingsOpen(true)}
                     className="rounded-lg border border-zinc-800 bg-zinc-900 p-1 text-zinc-300 hover:border-zinc-600"
-                    aria-label="Settings and Save"
+                    aria-label={t('hud.settingsSave')}
                     title="World, Weather, Music & Save"
                   >
                     <Settings className="h-4 w-4" />
                   </button>
                   <button
                     type="button"
+                    aria-pressed={muted}
                     onClick={onToggleMute}
-                    className="rounded-lg border border-zinc-800 bg-zinc-900 p-1 text-zinc-300 hover:border-zinc-600"
-                    aria-label="Toggle Sound"
+                    className="flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 p-1 text-zinc-300 hover:border-zinc-600"
+                    aria-label={muted ? t('common.unmute') : t('common.mute')}
                   >
                     {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4 text-emerald-400" />}
                   </button>
@@ -978,12 +1126,12 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                     className="flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-300 hover:border-zinc-600 hover:text-white"
                   >
                     <Home className="h-3 w-3" />
-                    <span>Menu</span>
+                    <span>{t('common.menu')}</span>
                   </button>
                 </div>
 
                 <div className="w-full text-center text-[10px] text-zinc-400">
-                  WASD Move · Shift Sprint · Space Jump/Climb/Mantle · [P] Glide · Ctrl Slide/Drop · [E] Drive/Loot/Talk · [6] Trauma · [O] Surge · [I] Battery · Tab Weapon · T Skills · M Map · B Shop
+                  WASD Move · Shift Sprint/Boost · Space Jump/Climb/Mantle · [P] Glide · Ctrl Slide/Drop · [,] Mount/Dismount · [E] Drive/Loot/Talk · [6] Trauma · [O] Surge · [I] Battery · Tab Weapon · T Skills · M Map · B Shop
                 </div>
               </div>
             )}
