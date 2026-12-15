@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Home,
   RotateCcw,
@@ -31,6 +31,9 @@ import {
   FIGHTING_STAGES,
   MUSIC_TRACKS,
 } from '../game/canon';
+import { useI18n } from '../i18n/i18n';
+import { useAnnounce, useFocusTrap } from './accessibility';
+import { UnityBackground } from './UnityBackground';
 
 interface FightingHUDProps {
   fightState: FightingState;
@@ -53,6 +56,15 @@ interface FightingHUDProps {
   ) => void;
   onTriggerAction: (a: 'melee' | 'cast' | 'blaster' | 'throw' | 'super' | 'launcher' | 'jump') => void;
   onBackToMenu: () => void;
+  /** Arena Ladder result, present only after a ladder match is banked. */
+  arenaResult?: { pointsEarned: number; newlyCleared: boolean; champion: boolean; rankTitle: string } | null;
+  onArenaNext?: () => void;
+  onArenaLadder?: () => void;
+  /** Boss Rush run clock, present only during a boss-rush run. Plain text,
+   *  so it is unchanged under reduced-motion settings. */
+  bossRushHud?: { boss: number; total: number; elapsedLabel: string } | null;
+  /** Raid phase/clock, present only during a raid attempt. Plain text. */
+  raidHud?: { phase: number; total: number; elapsedLabel: string; raidTitle: string } | null;
 }
 
 export const FightingHUD: React.FC<FightingHUDProps> = ({
@@ -71,12 +83,32 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
   onStartMatch,
   onTriggerAction,
   onBackToMenu,
+  arenaResult = null,
+  onArenaNext,
+  onArenaLadder,
+  bossRushHud = null,
+  raidHud = null,
 }) => {
   const [useCustomP1, setUseCustomP1] = useState(false);
   const [selectedOpponent, setSelectedOpponent] = useState('sensei');
   const [vsMode, setVsMode] = useState<FightVsMode>('arcade');
   const [stageId, setStageId] = useState<FightingStageId>(fightState.stageId);
   const [movesOpen, setMovesOpen] = useState(false);
+  const { t, formatNumber, formatPercent } = useI18n();
+  const announce = useAnnounce();
+  const movesRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(movesRef, { active: movesOpen, onEscape: () => setMovesOpen(false) });
+  // Announce the result once when a match ends (banner is visual + role=status
+  // for arena/boss lines, but the headline itself was never spoken).
+  const announcedBannerRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (fightState.phase === 'match-over' && fightState.bannerText
+      && announcedBannerRef.current !== fightState.bannerText) {
+      announcedBannerRef.current = fightState.bannerText;
+      announce(fightState.bannerText);
+    }
+    if (fightState.phase !== 'match-over') announcedBannerRef.current = null;
+  }, [fightState.phase, fightState.bannerText, announce]);
 
   const activeP1 = useCustomP1 ? customConfig : ajayeConfig;
 
@@ -107,7 +139,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
               className="flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300 hover:text-white"
             >
               <Home className="h-3.5 w-3.5" />
-              Menu
+              {t('common.menu')}
             </button>
           </div>
 
@@ -140,7 +172,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setVsMode('local-2p')}
+                onClick={() => { setVsMode('local-2p'); if (selectedOpponent === 'cipher') setSelectedOpponent('sensei'); }}
                 className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
                   vsMode === 'local-2p'
                     ? 'border-purple-400 bg-purple-950/40 text-purple-300'
@@ -280,13 +312,14 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                   <ol className="mt-2 space-y-1.5 text-xs text-zinc-300">
                     <li>1. Tower Sentinel (Fire Carbine)</li>
                     <li>2. MK-V Rebind Unit (Hydro Surge)</li>
-                    <li>3. Cipher (Holographic Pulse)</li>
-                    <li className="font-bold text-amber-300">4. FINAL BOSS: Sensei (Guild Sanctuary Master)</li>
+                    <li>3. Cipher (sparring hologram only — non-playable, not a domain)</li>
+                    <li className="font-bold text-amber-300">4. FINAL BOUT: Sensei — first to 3 clean touches, nonlethal</li>
                   </ol>
                 </div>
               ) : (
                 <div className="mt-2 max-h-52 space-y-2 overflow-y-auto pr-1">
-                  {FIGHTER_ROSTER.map((opp) => (
+                  {/* Canon: Cipher is non-playable — AI hologram opponent only, never Player 2. */}
+                  {FIGHTER_ROSTER.filter((opp) => vsMode !== 'local-2p' || opp.id !== 'cipher').map((opp) => (
                     <button
                       key={opp.id}
                       type="button"
@@ -343,29 +376,29 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
           <div className="flex-1">
             <div className="flex items-center justify-between text-xs font-bold">
               <span className="text-emerald-400">{fightState.p1Name}</span>
-              <span className="text-zinc-400">Wins: {fightState.p1Wins}/2</span>
+              <span className="text-zinc-400">{t('hud.wins', { wins: fightState.p1Wins, count: fightState.p1Wins })}</span>
             </div>
-            <div className="mt-1 h-4 w-full overflow-hidden rounded bg-zinc-800">
+            <div className="mt-1 h-4 w-full overflow-hidden rounded bg-zinc-800" role="progressbar" aria-label={t('hud.healthOf', { name: fightState.p1Name })} aria-valuemin={0} aria-valuemax={fightState.p1MaxHp} aria-valuenow={Math.round(fightState.p1Hp)} aria-valuetext={`${formatNumber(Math.round(fightState.p1Hp))} / ${formatNumber(fightState.p1MaxHp)}${fightState.p1Hp / fightState.p1MaxHp <= 0.25 && fightState.p1Hp > 0 ? ` — ${t('hud.lowHealth')}` : ''}`}>
               <div
-                className="h-full bg-emerald-500 transition-all duration-100"
+                className={`h-full transition-all duration-100 ${fightState.p1Hp / fightState.p1MaxHp <= 0.25 ? 'bg-rose-500 sleeves-bar-striped' : 'bg-emerald-500'}`}
                 style={{ width: `${Math.max(0, (fightState.p1Hp / fightState.p1MaxHp) * 100)}%` }}
               />
             </div>
             <div className="mt-1.5 flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
-                <div className="h-2 w-36 overflow-hidden rounded bg-zinc-800">
+                <div className="h-2 w-36 overflow-hidden rounded bg-zinc-800" role="progressbar" aria-label={t('hud.energyOf', { name: fightState.p1Name })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fightState.p1Energy)}>
                   <div
                     className={`h-full transition-all ${p1SuperReady ? 'bg-amber-400' : 'bg-sky-400'}`}
                     style={{ width: `${fightState.p1Energy}%` }}
                   />
                 </div>
                 <span className={`text-[10px] font-extrabold ${p1SuperReady ? 'text-amber-300' : 'text-zinc-400'}`}>
-                  {p1SuperReady ? 'SUPER READY [H]' : `${Math.floor(fightState.p1Energy)}%`}
+                  {p1SuperReady ? `${t('hud.superReady')} [H]` : formatPercent(fightState.p1Energy / 100)}
                 </span>
               </div>
               {fightState.p1Combo > 1 && (
                 <span className="text-[11px] font-extrabold text-amber-400">
-                  {fightState.p1Combo} HIT COMBO!
+                  {t('hud.combo', { count: fightState.p1Combo })}
                 </span>
               )}
             </div>
@@ -375,41 +408,65 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
           <div className="flex w-24 flex-col items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 py-1.5">
             <span className="text-[10px] font-bold uppercase text-zinc-400">
               {fightState.vsMode === 'arcade'
-                ? `STG ${fightState.arcadeStage}/${fightState.arcadeTotalStages}`
-                : fightState.vsMode === 'training'
-                  ? 'DOJO'
-                  : `ROUND ${fightState.round}`}
+                ? t('hud.stage', { stage: fightState.arcadeStage, total: fightState.arcadeTotalStages })
+                : fightState.vsMode === 'arena-ladder'
+                  ? t('hud.rung', { stage: fightState.arcadeStage, total: fightState.arcadeTotalStages })
+                  : fightState.vsMode === 'boss-rush'
+                    ? t('hud.boss', { stage: fightState.arcadeStage, total: fightState.arcadeTotalStages })
+                    : fightState.vsMode === 'raid'
+                      ? t('hud.phase', { stage: raidHud?.phase ?? fightState.arcadeStage, total: raidHud?.total ?? fightState.arcadeTotalStages })
+                  : fightState.vsMode === 'training'
+                  ? t('hud.dojo')
+                  : t('hud.round', { round: fightState.round })}
             </span>
-            <span className="text-2xl font-black tabular-nums text-white">
-              {fightState.vsMode === 'training' ? '∞' : Math.ceil(fightState.timer)}
+            <span className="text-2xl font-black tabular-nums text-white" role="timer" aria-label={fightState.vsMode === 'training' ? undefined : t('hud.timer', { seconds: Math.max(0, Math.ceil(fightState.timer)) })}>
+              {fightState.vsMode === 'training' ? '∞' : formatNumber(Math.ceil(fightState.timer))}
             </span>
+            {bossRushHud && (
+              <span
+                className="sleeves-bossrush-clock text-[10px] font-bold uppercase text-rose-300"
+                role="timer"
+                aria-label={t('hud.runTime', { time: bossRushHud.elapsedLabel, boss: bossRushHud.boss, total: bossRushHud.total })}
+              >
+                {t('hud.run', { time: bossRushHud.elapsedLabel })}
+              </span>
+            )}
+            {raidHud && (
+              <span
+                className="sleeves-bossrush-clock text-[10px] font-bold uppercase text-cyan-300"
+                role="timer"
+                aria-label={`${raidHud.raidTitle}. ${t('hud.raidTime', { time: raidHud.elapsedLabel, boss: raidHud.phase, total: raidHud.total })}`}
+              >
+                {t('hud.run', { time: raidHud.elapsedLabel })}
+              </span>
+            )}
           </div>
 
           {/* P2 Health & Segmented EX/Super Gauge */}
           <div className="flex-1">
             <div className="flex items-center justify-between text-xs font-bold">
-              <span className="text-zinc-400">Wins: {fightState.p2Wins}/2</span>
+              <span className="text-zinc-400">{t('hud.wins', { wins: fightState.p2Wins, count: fightState.p2Wins })}</span>
               <span className="text-purple-400">{fightState.p2Name}</span>
             </div>
-            <div className="mt-1 h-4 w-full overflow-hidden rounded bg-zinc-800">
+            <div className="mt-1 h-4 w-full overflow-hidden rounded bg-zinc-800" role="progressbar" aria-label={t('hud.healthOf', { name: fightState.p2Name })} aria-valuemin={0} aria-valuemax={fightState.p2MaxHp} aria-valuenow={Math.round(fightState.p2Hp)} aria-valuetext={`${formatNumber(Math.round(fightState.p2Hp))} / ${formatNumber(fightState.p2MaxHp)}${fightState.p2Hp / fightState.p2MaxHp <= 0.25 && fightState.p2Hp > 0 ? ` — ${t('hud.lowHealth')}` : ''}`}>
               <div
-                className="ml-auto h-full bg-purple-500 transition-all duration-100"
+                className={`ml-auto h-full transition-all duration-100 ${fightState.p2Hp / fightState.p2MaxHp <= 0.25 ? 'bg-rose-500 sleeves-bar-striped' : 'bg-purple-500'}`}
                 style={{ width: `${Math.max(0, (fightState.p2Hp / fightState.p2MaxHp) * 100)}%` }}
               />
             </div>
             <div className="mt-1.5 flex items-center justify-between gap-2">
               {fightState.p2Combo > 1 ? (
                 <span className="text-[11px] font-extrabold text-rose-400">
-                  {fightState.p2Combo} HIT COMBO!
+                  {t('hud.combo', { count: fightState.p2Combo })}
                 </span>
               ) : (
                 <span />
               )}
               <div className="flex items-center gap-1.5">
                 <span className={`text-[10px] font-extrabold ${p2SuperReady ? 'text-amber-300' : 'text-zinc-400'}`}>
-                  {p2SuperReady ? 'SUPER READY' : `${Math.floor(fightState.p2Energy)}%`}
+                  {p2SuperReady ? t('hud.superReady') : formatPercent(fightState.p2Energy / 100)}
                 </span>
-                <div className="h-2 w-36 overflow-hidden rounded bg-zinc-800">
+                <div className="h-2 w-36 overflow-hidden rounded bg-zinc-800" role="progressbar" aria-label={t('hud.energyOf', { name: fightState.p2Name })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fightState.p2Energy)}>
                   <div
                     className={`ml-auto h-full transition-all ${p2SuperReady ? 'bg-amber-400' : 'bg-purple-400'}`}
                     style={{ width: `${fightState.p2Energy}%` }}
@@ -423,7 +480,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
         {/* Arcade Callout Toast */}
         {fightState.calloutText && !fightState.bannerText && (
           <div className="flex justify-center">
-            <div className="rounded-lg border border-amber-400/60 bg-zinc-950/90 px-4 py-1 text-xs font-black tracking-widest text-amber-300 shadow-lg">
+            <div role="status" className="rounded-lg border border-amber-400/60 bg-zinc-950/90 px-4 py-1 text-xs font-black tracking-widest text-amber-300 shadow-lg">
               {fightState.calloutText}
             </div>
           </div>
@@ -432,19 +489,21 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
 
       {/* Command Card / Moveset Modal */}
       {movesOpen && (
-        <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-zinc-950/75 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-950 p-5 shadow-2xl">
+        <div className="sleeves-shell pointer-events-auto fixed inset-0 z-30 flex items-center justify-center p-4">
+          <UnityBackground context="pause" />
+          <div ref={movesRef} role="dialog" aria-modal="true" aria-labelledby="fighting-moves-title" tabIndex={-1} className="sleeves-glass sleeves-circuit relative z-10 max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl p-5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
               <div className="flex items-center gap-2">
                 <BookOpen className="h-4 w-4 text-emerald-400" />
-                <h3 className="text-sm font-bold uppercase tracking-wider text-white">
+                <h3 id="fighting-moves-title" className="sleeves-heading">
                   Arcade Command List
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setMovesOpen(false)}
-                className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-white"
+                aria-label={t('common.close')}
+                className="flex min-h-11 min-w-11 items-center justify-center rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -494,15 +553,62 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
             <div className="text-3xl font-black tracking-wider text-white md:text-5xl">
               {fightState.bannerText}
             </div>
+            {fightState.phase === 'match-over' && arenaResult && (
+              <p className="mt-2 text-sm font-bold text-amber-300" role="status">
+                {arenaResult.champion
+                  ? t('results.champion')
+                  : arenaResult.newlyCleared
+                    ? t('results.rungCleared', { rank: arenaResult.rankTitle.toUpperCase() })
+                    : t('results.pointsBanked')}
+                {` • ${t('results.points', { points: arenaResult.pointsEarned })}`}
+              </p>
+            )}
+            {fightState.phase === 'match-over' && fightState.vsMode === 'raid' && raidHud && (
+              <p className="mt-2 text-sm font-bold text-cyan-200" role="status">
+                {fightState.winner === 'p1'
+                  ? raidHud.phase >= raidHud.total
+                    ? t('results.raidCleared', { time: raidHud.elapsedLabel })
+                    : t('results.phaseDown', { boss: raidHud.phase, time: raidHud.elapsedLabel })
+                  : t('results.raidWipe', { boss: raidHud.phase, total: raidHud.total, time: raidHud.elapsedLabel })}
+              </p>
+            )}
+            {fightState.phase === 'match-over' && fightState.vsMode === 'boss-rush' && bossRushHud && (
+              <p className="mt-2 text-sm font-bold text-rose-300" role="status">
+                {fightState.winner === 'p1'
+                  ? bossRushHud.boss >= bossRushHud.total
+                    ? t('results.rushCleared', { time: bossRushHud.elapsedLabel })
+                    : t('results.bossDown', { boss: bossRushHud.boss, time: bossRushHud.elapsedLabel })
+                  : t('results.runOver', { boss: bossRushHud.boss, total: bossRushHud.total, time: bossRushHud.elapsedLabel })}
+              </p>
+            )}
             {fightState.phase === 'match-over' && (
-              <div className="pointer-events-auto mt-4 flex justify-center gap-3">
+              <div className="pointer-events-auto mt-4 flex flex-wrap justify-center gap-3">
+                {arenaResult && onArenaNext && (
+                  <button
+                    type="button"
+                    onClick={onArenaNext}
+                    className="flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-zinc-950 hover:bg-amber-300"
+                  >
+                    <Trophy className="h-4 w-4" />
+                    {t('results.nextRung')}
+                  </button>
+                )}
+                {arenaResult && onArenaLadder && (
+                  <button
+                    type="button"
+                    onClick={onArenaLadder}
+                    className="flex items-center gap-1.5 rounded-xl border border-amber-400/60 bg-zinc-900 px-4 py-2 text-xs font-bold text-amber-200 hover:text-white"
+                  >
+                    {t('results.ladder')}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => onStartMatch(activeP1, fightState.p2Id, fightState.vsMode, fightState.stageId)}
                   className="flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-zinc-950 hover:bg-emerald-400"
                 >
                   <RotateCcw className="h-4 w-4" />
-                  Rematch
+                  {fightState.vsMode === 'boss-rush' ? t('results.restartRun') : fightState.vsMode === 'raid' ? t('results.restartRaid') : t('results.rematch')}
                 </button>
                 <button
                   type="button"
@@ -510,7 +616,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                   className="flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-2 text-xs font-semibold text-zinc-200 hover:text-white"
                 >
                   <Home className="h-4 w-4" />
-                  Main Menu
+                  {t('common.mainMenu')}
                 </button>
               </div>
             )}
@@ -592,9 +698,10 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
           </button>
           <button
             type="button"
+            aria-pressed={muted}
             onClick={onToggleMute}
-            className="rounded-lg border border-zinc-800 bg-zinc-900 p-1.5 text-zinc-300 hover:text-white"
-            aria-label="Toggle Audio"
+            className="flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 p-1.5 text-zinc-300 hover:text-white"
+            aria-label={muted ? t('common.unmute') : t('common.mute')}
           >
             {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4 text-emerald-400" />}
           </button>
@@ -604,7 +711,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
             className="flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-300 hover:text-white"
           >
             <Home className="h-3.5 w-3.5" />
-            Menu
+            {t('common.menu')}
           </button>
         </div>
       </div>

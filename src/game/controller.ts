@@ -8,6 +8,13 @@ export interface PlatformBox {
   minZ: number;
   maxZ: number;
   isWallRun?: boolean;
+  /**
+   * False for scenery that must block without becoming a climbable
+   * wall (mountain/volcano cones, trees, palisade stakes): the
+   * player is pushed out, never glued up an invisible AABB face.
+   * Omitted = climbable, as parkour walls/platforms/buildings are.
+   */
+  climbable?: boolean;
 }
 
 export interface ControllerInput {
@@ -18,6 +25,8 @@ export interface ControllerInput {
   slidePressed?: boolean;
   glideTogglePressed?: boolean;
   sprint: boolean;
+  /** Analogue stick magnitude 0..1 (touch joystick); keyboard omits = 1. */
+  moveMagnitude?: number;
 }
 
 /**
@@ -43,6 +52,15 @@ export class ThirdPersonPlayerController {
   public groundDistance = 0.5;
   public landingDistance = 1.0;
   public turnSmoothing = 0.1;
+  /**
+   * Mount/vehicle traversal (mounts.ts): while true the rider stays
+   * grounded — no jump, glide, slide, climb, ledge-hang, wall-run or
+   * auto-vault — and horizontal velocity damps toward the desired
+   * velocity at `accelDamp` lambda (the mount's handling) instead of
+   * snapping. On foot accelDamp is 0 and movement is exactly as before.
+   */
+  public traversalMode = false;
+  public accelDamp = 0;
   public coyoteTime = 0.25;
   public jumpBufferTime = 0.25;
   public allowDoubleJump = false;
@@ -206,8 +224,9 @@ export class ThirdPersonPlayerController {
       return;
     }
 
-    // Power Slide activation while sprinting on ground
+    // Power Slide activation while sprinting on ground (never mounted)
     if (
+      !this.traversalMode &&
       input.slidePressed &&
       this.isGrounded &&
       !this.isSliding &&
@@ -244,13 +263,14 @@ export class ThirdPersonPlayerController {
       this.isGliding = false;
     }
 
-    if (this.climbCooldown <= 0 && hasMove) {
+    if (!this.traversalMode && this.climbCooldown <= 0 && hasMove) {
       const fx = Math.sin(this.yaw);
       const fz = Math.cos(this.yaw);
       const probeX = this.position.x + fx * 0.72;
       const probeZ = this.position.z + fz * 0.72;
 
       for (const box of colliders) {
+        if (box.climbable === false) continue;
         if (box.maxY - box.minY < 1.5) continue;
         if (this.position.y + 0.2 < box.minY || this.position.y > box.maxY - 0.25) continue;
 
@@ -283,11 +303,12 @@ export class ThirdPersonPlayerController {
       }
     }
 
-    // Sideways Wall-Running when airborne parallel to a wall
-    if (!this.isGrounded && !this.isClimbing && hasMove && this.wallRunCooldown <= 0) {
+    // Sideways Wall-Running when airborne parallel to a wall (never mounted)
+    if (!this.traversalMode && !this.isGrounded && !this.isClimbing && hasMove && this.wallRunCooldown <= 0) {
       const charRightX = Math.cos(this.yaw);
       const charRightZ = -Math.sin(this.yaw);
       for (const box of colliders) {
+        if (box.climbable === false) continue;
         if (!box.isWallRun && box.maxY - box.minY < 2.2) continue;
         if (this.position.y + 0.5 < box.minY || this.position.y > box.maxY) continue;
 
@@ -321,13 +342,16 @@ export class ThirdPersonPlayerController {
       }
     }
 
+    const magnitude = typeof input.moveMagnitude === 'number' && Number.isFinite(input.moveMagnitude)
+      ? Math.min(1, Math.max(0.35, input.moveMagnitude))
+      : 1;
     const activeSpeed = this.isGliding
       ? this.sprintSpeed * 1.18
       : this.gluedToWall
         ? this.sprintSpeed * 1.15
         : input.sprint
           ? this.sprintSpeed
-          : this.movementSpeed;
+          : this.movementSpeed * magnitude;
 
     if (this.dashTimer > 0) {
       this.velocity.x = this.dashVelX;
@@ -343,8 +367,15 @@ export class ThirdPersonPlayerController {
     } else if (hasMove) {
       const moveX = this.gluedToWall ? wallForwardX : worldMoveX;
       const moveZ = this.gluedToWall ? wallForwardZ : worldMoveZ;
-      this.velocity.x = moveX * activeSpeed;
-      this.velocity.z = moveZ * activeSpeed;
+      if (this.accelDamp > 0) {
+        // Mount handling: heavy mounts drift into turns and take longer
+        // to reach cruise/boost speed; nimble ones settle almost at once.
+        this.velocity.x = THREE.MathUtils.damp(this.velocity.x, moveX * activeSpeed, this.accelDamp, safeDt);
+        this.velocity.z = THREE.MathUtils.damp(this.velocity.z, moveZ * activeSpeed, this.accelDamp, safeDt);
+      } else {
+        this.velocity.x = moveX * activeSpeed;
+        this.velocity.z = moveZ * activeSpeed;
+      }
 
       const targetAngle = Math.atan2(moveX, moveZ);
       let diff = targetAngle - this.yaw;
@@ -352,8 +383,10 @@ export class ThirdPersonPlayerController {
       while (diff < -Math.PI) diff += Math.PI * 2;
       this.yaw += diff * Math.min(1, safeDt / this.turnSmoothing);
     } else {
-      this.velocity.x = THREE.MathUtils.damp(this.velocity.x, 0, this.isGliding ? 3 : 14, safeDt);
-      this.velocity.z = THREE.MathUtils.damp(this.velocity.z, 0, this.isGliding ? 3 : 14, safeDt);
+      // Mounted braking uses the same handling lambda (heavy = long stop).
+      const stopDamp = this.accelDamp > 0 ? this.accelDamp : this.isGliding ? 3 : 14;
+      this.velocity.x = THREE.MathUtils.damp(this.velocity.x, 0, stopDamp, safeDt);
+      this.velocity.z = THREE.MathUtils.damp(this.velocity.z, 0, stopDamp, safeDt);
     }
 
     // Coyote time, Jump, Wall-Jump, Double Jump & Glider Toggle
@@ -366,7 +399,7 @@ export class ThirdPersonPlayerController {
       this.coyoteTimeCounter -= safeDt;
     }
 
-    if (input.glideTogglePressed && !this.isGrounded && !this.isClimbing && !this.gluedToWall) {
+    if (!this.traversalMode && input.glideTogglePressed && !this.isGrounded && !this.isClimbing && !this.gluedToWall) {
       this.isGliding = !this.isGliding;
       if (this.isGliding) {
         this.velocity.y = Math.max(this.velocity.y, -1.6);
@@ -374,7 +407,11 @@ export class ThirdPersonPlayerController {
       }
     }
 
-    if (this.jumpBufferCounter > 0) {
+    if (this.traversalMode) {
+      // Mounted: Space does nothing (dismount with [,] / the HUD button).
+      this.jumpBufferCounter = 0;
+      this.isGliding = false;
+    } else if (this.jumpBufferCounter > 0) {
       if (this.coyoteTimeCounter > 0 || this.gluedToWall || this.isClimbing) {
         this.velocity.y = Math.sqrt(this.jumpHeight * -2 * this.gravity);
         if (this.gluedToWall) {
@@ -423,62 +460,113 @@ export class ThirdPersonPlayerController {
       this.velocity.y = 0;
     }
 
-    const nextX = this.position.x + this.velocity.x * safeDt;
-    const nextZ = this.position.z + this.velocity.z * safeDt;
+    // Horizontal integration in substeps of at most ~0.3 units, so a
+    // dash (20 u/s) or slide can never tunnel through a thin wall
+    // (interior walls are 0.4 thick) in one long frame. Each substep
+    // resolves against every collider; two passes settle corners
+    // where pushing out of one box would enter its neighbour.
     const playerRadius = 0.42;
+    const horizDist = Math.hypot(this.velocity.x, this.velocity.z) * safeDt;
+    const subSteps = Math.max(1, Math.min(6, Math.ceil(horizDist / 0.3)));
+    const stepDt = safeDt / subSteps;
+    let floorY = groundHeightAt(this.position.x, this.position.z);
 
-    let resolvedX = nextX;
-    let resolvedZ = nextZ;
-    let floorY = groundHeightAt(resolvedX, resolvedZ);
+    for (let step = 0; step < subSteps; step++) {
+      let resolvedX = this.position.x + this.velocity.x * stepDt;
+      let resolvedZ = this.position.z + this.velocity.z * stepDt;
 
-    for (const box of colliders) {
-      const withinXZ =
-        resolvedX + playerRadius > box.minX &&
-        resolvedX - playerRadius < box.maxX &&
-        resolvedZ + playerRadius > box.minZ &&
-        resolvedZ - playerRadius < box.maxZ;
+      for (let pass = 0; pass < 2; pass++) {
+        for (const box of colliders) {
+          const withinXZ =
+            resolvedX + playerRadius > box.minX &&
+            resolvedX - playerRadius < box.maxX &&
+            resolvedZ + playerRadius > box.minZ &&
+            resolvedZ - playerRadius < box.maxZ;
+          if (!withinXZ) continue;
 
-      if (withinXZ) {
-        if (this.position.y >= box.maxY - 0.35 && this.velocity.y <= 0) {
-          floorY = Math.max(floorY, box.maxY);
-        } else if (
-          box.maxY - this.position.y <= 1.35 &&
-          box.maxY - this.position.y > 0.35 &&
-          hasMove &&
-          input.sprint &&
-          !this.isClimbing
-        ) {
-          // Automatic low-obstacle Parkour Vault!
-          this.position.y = box.maxY + 0.05;
-          this.velocity.y = 2.6;
-          this.vaultTimer = 0.32;
-          floorY = Math.max(floorY, box.maxY);
-          this.onParkourEvent?.('vault');
-        } else if (this.position.y + 1.5 > box.minY && this.position.y < box.maxY - 0.35) {
-          const penLeft = Math.abs(resolvedX + playerRadius - box.minX);
-          const penRight = Math.abs(box.maxX - (resolvedX - playerRadius));
-          const penFront = Math.abs(resolvedZ + playerRadius - box.minZ);
-          const penBack = Math.abs(box.maxZ - (resolvedZ - playerRadius));
-          const minPen = Math.min(penLeft, penRight, penFront, penBack);
+          if (this.position.y >= box.maxY - 0.35 && this.velocity.y <= 0) {
+            // Standing on (or stepping onto) this box's top.
+            continue;
+          }
+          if (
+            wasGrounded &&
+            box.maxY - this.position.y <= 0.45 &&
+            box.maxY > this.position.y &&
+            this.velocity.y <= 0
+          ) {
+            // Step-up: plaza/bridge/deck lips are walked onto, not
+            // treated as walls that need a sprint-vault.
+            this.position.y = box.maxY;
+            continue;
+          }
+          if (
+            box.maxY - this.position.y <= 1.35 &&
+            box.maxY - this.position.y > 0.45 &&
+            hasMove &&
+            input.sprint &&
+            !this.traversalMode &&
+            !this.isClimbing
+          ) {
+            // Automatic low-obstacle Parkour Vault!
+            this.position.y = box.maxY + 0.05;
+            this.velocity.y = 2.6;
+            this.vaultTimer = 0.32;
+            this.onParkourEvent?.('vault');
+            continue;
+          }
+          if (this.position.y + 1.5 > box.minY && this.position.y < box.maxY - 0.35) {
+            const penLeft = Math.abs(resolvedX + playerRadius - box.minX);
+            const penRight = Math.abs(box.maxX - (resolvedX - playerRadius));
+            const penFront = Math.abs(resolvedZ + playerRadius - box.minZ);
+            const penBack = Math.abs(box.maxZ - (resolvedZ - playerRadius));
+            const minPen = Math.min(penLeft, penRight, penFront, penBack);
 
-          if (minPen === penLeft) resolvedX = box.minX - playerRadius;
-          else if (minPen === penRight) resolvedX = box.maxX + playerRadius;
-          else if (minPen === penFront) resolvedZ = box.minZ - playerRadius;
-          else resolvedZ = box.maxZ + playerRadius;
+            if (minPen === penLeft) resolvedX = box.minX - playerRadius;
+            else if (minPen === penRight) resolvedX = box.maxX + playerRadius;
+            else if (minPen === penFront) resolvedZ = box.minZ - playerRadius;
+            else resolvedZ = box.maxZ + playerRadius;
+          }
         }
+      }
+
+      const distFromCenter = Math.hypot(resolvedX, resolvedZ);
+      if (distFromCenter > worldRadius) {
+        const scale = worldRadius / distFromCenter;
+        resolvedX *= scale;
+        resolvedZ *= scale;
+      }
+      this.position.x = resolvedX;
+      this.position.z = resolvedZ;
+    }
+
+    // Floor at the final, resolved position (not the pre-push one):
+    // terrain, or the top of any box the player now stands over.
+    floorY = groundHeightAt(this.position.x, this.position.z);
+    for (const box of colliders) {
+      if (
+        this.position.x + playerRadius > box.minX &&
+        this.position.x - playerRadius < box.maxX &&
+        this.position.z + playerRadius > box.minZ &&
+        this.position.z - playerRadius < box.maxZ &&
+        this.position.y >= box.maxY - 0.45 &&
+        this.velocity.y <= 0
+      ) {
+        floorY = Math.max(floorY, box.maxY);
       }
     }
 
-    const distFromCenter = Math.hypot(resolvedX, resolvedZ);
-    if (distFromCenter > worldRadius) {
-      const s = worldRadius / distFromCenter;
-      resolvedX *= s;
-      resolvedZ *= s;
-    }
-
-    this.position.x = resolvedX;
-    this.position.z = resolvedZ;
     this.position.y += this.velocity.y * safeDt;
+
+    // Step-down snap: walking downhill (graded roads, pads) stays
+    // grounded instead of repeatedly falling and re-landing.
+    if (
+      wasGrounded &&
+      this.velocity.y <= 0 &&
+      this.position.y > floorY &&
+      this.position.y - floorY <= 0.55
+    ) {
+      this.position.y = floorY;
+    }
 
     if (this.position.y <= floorY) {
       this.position.y = floorY;

@@ -4,6 +4,8 @@
 
 This repo is the home of the final 5 Sleeves game. It supersedes all previous 5 Sleeves game repos (2D, 3D, Fighting Game, Roblox, Cipher Scanner), which are on hold. All ideas from those games are ported into this one.
 
+World Atmosphere + Disasters (`src/game/worldAtmosphere.ts`, checks in `scripts/check-world-atmosphere.mjs`) — shared verbatim with the 3D game: 12-minute living clock (Living Clock preset default; daylight/dusk/cipher-night pin the hour), blended weather fronts, Blueprint A region flavour (Dark a region, domain null), sun/moon/stars sky, fog, player-following shadows, rain/snow/leaves/embers/mist particles, synth ambience (personal hooks ineligible until hash-pinned) and disasters (hurricane, acid rain, asteroid rain, blizzard, Fire-only lava rain) with warnings, shelter and effects. Test/build-checked, not playtested.
+
 ## The decision (Ashley, 11 Dec 2026)
 
 - One big final 3D game with multiple modes inside it.
@@ -27,8 +29,9 @@ This repo is the home of the final 5 Sleeves game. It supersedes all previous 5 
 
 - Ajaye, 16, 5'6" / 168 cm, slim and athletic, blue eyes, tight curls that drop down, layered dark charcoal outfit, green Sleeve on the LEFT FOREARM only.
 - Cipher: holographic blue, long braids, gold hoops, purple orb. Objects she plays with are holographic purple. Text in her space is matrix green. "Not Valerie. Not a copy. Cipher."
-- Four elemental domains: Wind, Water, Earth, Fire. Cipher is a fifth distinct identity, not a domain.
-- Rebind stabilises the world; it does not fix it. Setting is about 2036, five years after collapse.
+- Four elemental domains: Wind, Water, Earth, Fire. Dark is a Darkness-spirit identity/region, not a fifth domain. Cipher is a distinct, non-playable ally (AI sparring hologram only in fighting modes) who appears only after the first tower is stabilised.
+- Rebind stabilises the world; it does not fix it. Setting is about 2036, five years after collapse. Towers stabilise local conditions, never a planetary reset.
+- Sensei bouts are first to 3 clean touches and nonlethal — stop at the yield. Spirits are intelligent agents: power needs willing cooperation, finite Sleeve energy and host stamina (charging a Sleeve does not rest the host). Blueprint A: disc r4600, settlements r2300, towers r3700. Canon regression checks: `node scripts/check-canon.mjs`.
 - The full canon lives in the Canon Bible (Google Drive). Proposed changes go in `Canon-Bible-v2.1-proposed-changes.md`, never by editing the Bible directly.
 
 ## Project notes (for ChatGPT and Muse)
@@ -50,3 +53,21 @@ This repo is the home of the final 5 Sleeves game. It supersedes all previous 5 
 - Ajaye 3D model: v6 built in Blender from the Human Base Meshes stylised male (1.68 m, 17-bone rig). v7 to be built from the asset library. Curly hair is the main gap: the free Quaternius pack has no curly hairstyle and no Teen body.
 - Asset library landed on D: (see `docs/ASSET_LIBRARY.md`): Quaternius animations (43 actions), Shooter Asset Library (3,309 models), Unity/Godot controller templates.
 - Next: finish Ajaye v7, set up the Unity project in this repo, get Unity Starter Assets in, build story mode first, then fighting, then online.
+
+## Deployment & APK (owner deployment)
+
+Web: Vercel (Vite) — `npm run build`, output `dist`, see `vercel.json`.
+Android: Capacitor wrapper config in `capacitor.config.json`; owner build/signing steps in `docs/APK-BUILD.md`.
+
+**Decision pending:** this repo's "final game" claim vs the Unity game needs owner/Ashley confirmation before promotion or public redeployment. Nothing deploys without Ashley's explicit approval (see Working rules).
+
+## Local build status 2026-12-14 (final polish)
+Local-only work, no push from this account; other account pushes. Branches-only for Blueprint A handover work — no merge/publish without Ashley approval + Valerie go-ahead. Syntax/test-checked is not playtested.
+Includes: real BGM (Sakura Haze/Darkness Awaits/Ajaye jingle, hash-pinned; KungFu synth pending source), Unity menu backgrounds, Platinum Studioz startup video, Blueprint A mega-map (disc r4600, centre+Training Yard, settlements r2300, towers r3700, Dark region not domain), shared world design/sprites, menus/pause/skill/cash over Unity artwork with touch/mouse/arrows/WASD/D-pad, boss rush, NG+, companions+difficulty, replay/ghost, story, cosmetics, i18n/a11y, photo/daily, guild social, raids, marketplace, housing, mounts, minigames, season pass, region dressing, NPC dialogue/story, scenes/walk-ins/win-draw-lose where applicable.
+Owner steps: push, deploy, APK signing/appId freeze, Roblox Studio scan/DataStore/asset uploads+IDs, KungFu source, Guild canonical origin, device/phone playtest.
+
+Expedition Stamp Card (`src/game/expeditionStamps.ts`, checks in `scripts/check-expedition-stamps.mjs`) — shared with the 3D game: eleven stamps over the locked Blueprint A map (centre, five settlements r2300, five towers r3700; Dark a region, domain null), visits judged by recomputed distance within 120 units, display-only tiers up to Full Circuit (1300 pts), seeded daily featured stamp, nearest-unstamped guidance, forged-safe local store. Stamp-card panel wired into the Minigames hub (display-only; world-host visit recording still pending); test-checked, not playtested.
+
+Course Trials (`src/game/courseTrials.ts`, checks in `scripts/check-course-trials.mjs`) — four original pastimes in the Minigames hub beside the domain slots, shared seeded design with the 3D game (seed 42 pinned in both): Sakura Rooftop Run parkour course (ten rooftops, Training Yard → settlement ring r2300 → tower scaffold r3700), Mistfall Obby obstacle course (eight clue-read platform stages), Tower Sigils card game (five tricks, trump rotates Wind/Water/Earth/Fire then a Dark-region no-trump trick; Cipher Echo only after the first tower is stabilised), and Pylon Stack block drop. Display-only titles, forged-safe local records; test-checked, not playtested.
+
+Hunger, thirst and scent (`src/game/survival.ts`, checks `scripts/check-survival.mjs`) — shared identically-seeded design with the 3D game (seed 20261214, pinned source layout in both suites): hunger/thirst meters deplete with exertion and weather (Sanctuary slower), tiered debuffs to speed/stamina/attack plus empty-meter HP drain floored at 1 HP, six food/water/scent-mask supplies in the Supply Shop (in-game Shards only; eat [7], drink [8], mask [9]), 18 seeded forage/well/pond/spring sources across centre and the Wind/Water/Earth/Fire spokes plus the Dark region (not a domain) with markers and regrow cooldowns, scent trail points enemies track, and wind/weather-modified enemy scent detection (downwind far, upwind almost none; rain/snow/ash/storm wash scent, fog does not). HUD hunger/thirst meters + scent/wind indicator; persisted in the story save (trail transient). Test-checked, not playtested.

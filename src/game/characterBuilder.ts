@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CharacterConfig, ElementDomain } from '../types/game';
 import { DOMAINS } from './canon';
 import { modelManager } from './assetLoader';
+import type { EmotePose, WardrobeVisual } from './wardrobe';
 
 export interface ArticulatedCharacter {
   root: THREE.Group;
@@ -18,6 +19,11 @@ export interface ArticulatedCharacter {
   gliderMesh: THREE.Group | null;
   isProcedural: boolean;
   hitMaterials: THREE.MeshStandardMaterial[];
+  /** Materials the wardrobe outfit colour recolours (jacket / tinted GLB
+   *  parts). Never skin, never the Sleeve — its colour is the domain's. */
+  outfitMaterials: THREE.MeshStandardMaterial[];
+  /** Canon/Character Studio outfit colour, restored by the default outfit. */
+  baseOutfitColor: string;
 }
 
 export interface RigAnimInput {
@@ -267,6 +273,8 @@ export function createAjayeRig(domain: ElementDomain, outfitHex = 0x27272a, skin
     gliderMesh,
     isProcedural: true,
     hitMaterials,
+    outfitMaterials: [jacketMat],
+    baseOutfitColor: `#${outfitHex.toString(16).padStart(6, '0')}`,
   };
 }
 
@@ -426,6 +434,8 @@ export async function buildCharacterFromConfig(config: CharacterConfig): Promise
   const headGroup = new THREE.Group();
   const weaponAnchor = new THREE.Group();
   const hitMaterials: THREE.MeshStandardMaterial[] = [];
+  const outfitMaterials: THREE.MeshStandardMaterial[] = [];
+  const outfitTintHex = parseInt(config.outfitColor.replace('#', ''), 16) || 0x3b82f6;
 
   const loaded = await modelManager.load(config.bodyModel, {
     tintHex: parseInt(config.outfitColor.replace('#', ''), 16) || 0x3b82f6,
@@ -444,7 +454,11 @@ export async function buildCharacterFromConfig(config: CharacterConfig): Promise
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
         if (mesh.material && !Array.isArray(mesh.material)) {
-          hitMaterials.push(mesh.material as THREE.MeshStandardMaterial);
+          const mat = mesh.material as THREE.MeshStandardMaterial;
+          hitMaterials.push(mat);
+          // Parts the loader tinted with the outfit colour are the parts
+          // a wardrobe outfit may recolour; textured/skin parts keep theirs.
+          if (mat.color && mat.color.getHex() === outfitTintHex) outfitMaterials.push(mat);
         }
       }
     });
@@ -514,6 +528,8 @@ export async function buildCharacterFromConfig(config: CharacterConfig): Promise
     gliderMesh,
     isProcedural: false,
     hitMaterials,
+    outfitMaterials,
+    baseOutfitColor: config.outfitColor,
   };
 }
 
@@ -696,5 +712,152 @@ export function animateCharacterRig(rig: ArticulatedCharacter, anim: RigAnimInpu
     rig.bodyGroup.rotation.y = Math.sin(anim.attackTimer * 24) * 0.25;
   } else {
     rig.bodyGroup.rotation.y = THREE.MathUtils.damp(rig.bodyGroup.rotation.y, 0, 12, dt);
+  }
+}
+
+// --- Wardrobe cosmetics on the rig (display-only) ---
+// Outfit recolours the jacket/tinted parts, the palette becomes a neck
+// trim + waist sash, and the aura is a decorative ring at the feet. The
+// Sleeve mesh is never touched: its colour stays the active domain's
+// (Wind/Water/Earth/Fire — Cipher is not a domain).
+const WARDROBE_TRIM_NAME = 'wardrobe-trim';
+const WARDROBE_AURA_NAME = 'wardrobe-aura';
+
+function removeWardrobeGroup(parent: THREE.Group, name: string): void {
+  const existing = parent.getObjectByName(name);
+  if (!existing) return;
+  parent.remove(existing);
+  existing.traverse((obj) => {
+    if ((obj as THREE.Mesh).isMesh) {
+      const mesh = obj as THREE.Mesh;
+      mesh.geometry?.dispose();
+      if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
+      else mesh.material?.dispose();
+    }
+  });
+}
+
+export function applyWardrobeToRig(rig: ArticulatedCharacter, visual: WardrobeVisual): void {
+  for (const mat of rig.outfitMaterials) {
+    mat.color.set(visual.outfitColor ?? rig.baseOutfitColor);
+  }
+
+  removeWardrobeGroup(rig.bodyGroup, WARDROBE_TRIM_NAME);
+  if (visual.palettePrimary && visual.paletteSecondary) {
+    const trim = new THREE.Group();
+    trim.name = WARDROBE_TRIM_NAME;
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: visual.palettePrimary,
+      emissive: visual.paletteSecondary,
+      emissiveIntensity: 0.35,
+      roughness: 0.4,
+      metalness: 0.3,
+    });
+    const collarTrim = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.028, 8, 24), trimMat);
+    collarTrim.rotation.x = Math.PI / 2;
+    collarTrim.position.y = 1.34;
+    const sashMat = new THREE.MeshStandardMaterial({
+      color: visual.paletteSecondary,
+      emissive: visual.palettePrimary,
+      emissiveIntensity: 0.25,
+      roughness: 0.45,
+      metalness: 0.25,
+    });
+    const sash = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.02, 8, 24), sashMat);
+    sash.rotation.x = Math.PI / 2;
+    sash.position.y = 0.86;
+    trim.add(collarTrim, sash);
+    rig.bodyGroup.add(trim);
+  }
+
+  removeWardrobeGroup(rig.root, WARDROBE_AURA_NAME);
+  if (visual.auraColor) {
+    const aura = new THREE.Group();
+    aura.name = WARDROBE_AURA_NAME;
+    const ring = (radius: number, tube: number, y: number, opacity: number) => {
+      const mesh = new THREE.Mesh(
+        new THREE.TorusGeometry(radius, tube, 8, 40),
+        new THREE.MeshStandardMaterial({
+          color: visual.auraColor as string,
+          emissive: visual.auraColor as string,
+          emissiveIntensity: 1.2,
+          transparent: true,
+          opacity,
+          depthWrite: false,
+          roughness: 0.3,
+        }),
+      );
+      mesh.rotation.x = Math.PI / 2;
+      mesh.position.y = y;
+      return mesh;
+    };
+    aura.add(ring(0.55, 0.018, 0.03, 0.85), ring(0.42, 0.012, 0.055, 0.6));
+    rig.root.add(aura);
+  }
+}
+
+// --- Emote pose (display-only) ---
+// Applied after animateCharacterRig so it layers over locomotion/combat
+// animation without changing position, velocity or any stat. Procedural
+// rigs pose their arms/head; GLB rigs (no articulated arms here) tilt and
+// bob the whole body instead. Reduced motion holds one static pose: no
+// oscillation, bobbing or spinning.
+export function applyEmotePoseToRig(
+  rig: ArticulatedCharacter,
+  pose: EmotePose,
+  progress: number,
+  reducedMotion: boolean,
+): void {
+  const p = THREE.MathUtils.clamp(Number.isFinite(progress) ? progress : 0, 0, 1);
+  const env = reducedMotion ? 1 : Math.sin(Math.PI * p);
+  const wave = reducedMotion ? 0 : Math.sin(p * Math.PI * 8);
+  const bob = reducedMotion ? 0 : Math.abs(Math.sin(p * Math.PI * 6)) * 0.08 * env;
+
+  switch (pose) {
+    case 'wave':
+      rig.rightArm.rotation.z = -2.2 * env + wave * 0.3 * env;
+      rig.bodyGroup.rotation.z += 0.06 * env;
+      break;
+    case 'bow':
+      rig.bodyGroup.rotation.x += 0.55 * env;
+      rig.headGroup.rotation.x = 0.3 * env;
+      rig.leftArm.rotation.x += 0.4 * env;
+      rig.rightArm.rotation.x += 0.4 * env;
+      break;
+    case 'salute':
+      rig.rightArm.rotation.z = -2.6 * env;
+      rig.rightArm.rotation.x = -0.5 * env;
+      rig.headGroup.rotation.x = -0.08 * env;
+      break;
+    case 'cheer':
+      rig.leftArm.rotation.z = 2.4 * env;
+      rig.rightArm.rotation.z = -2.4 * env;
+      rig.bodyGroup.position.y += bob;
+      break;
+    case 'meditate':
+      rig.leftArm.rotation.x = -0.9 * env;
+      rig.rightArm.rotation.x = -0.9 * env;
+      rig.leftArm.rotation.z = -0.5 * env;
+      rig.rightArm.rotation.z = 0.5 * env;
+      rig.bodyGroup.position.y -= 0.12 * env;
+      rig.headGroup.rotation.x = 0.15 * env;
+      break;
+    case 'point':
+      rig.rightArm.rotation.x = -1.5 * env;
+      rig.leftArm.rotation.x += 0.3 * env;
+      rig.bodyGroup.rotation.y += 0.2 * env;
+      break;
+    case 'laugh':
+      rig.bodyGroup.rotation.x += (0.15 + (reducedMotion ? 0 : Math.sin(p * Math.PI * 12) * 0.04)) * env;
+      rig.headGroup.rotation.x = -0.2 * env;
+      rig.leftArm.rotation.x += 0.3 * env;
+      rig.rightArm.rotation.x += 0.3 * env;
+      break;
+    case 'dance':
+      rig.bodyGroup.rotation.y += (reducedMotion ? 0.3 : Math.sin(p * Math.PI * 6) * 0.45) * env;
+      rig.bodyGroup.position.y += bob;
+      rig.leftArm.rotation.z = (reducedMotion ? 1.6 : 1.6 + wave * 0.5) * env;
+      rig.rightArm.rotation.z = (reducedMotion ? -1.6 : -1.6 - wave * 0.5) * env;
+      break;
   }
 }

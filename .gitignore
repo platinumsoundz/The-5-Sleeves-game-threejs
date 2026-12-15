@@ -63,3 +63,18 @@ Desktop.ini
 
 # Raw asset library (lives on the dev PC at D:\game-assets\, NOT in this repo)
 # Only assets actually used in the game go under Assets/.
+
+# Node / Vite / Capacitor (Three.js web build)
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+android/app/build/
+android/build/
+android/.gradle/
+*.jks
+*.keystore
+keystore.properties
+
+*.tsbuildinfo
