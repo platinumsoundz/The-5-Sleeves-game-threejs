@@ -41,23 +41,23 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="sleeves-title-heading"
-      className="sleeves-shell sleeves-scroll-screen pointer-events-auto fixed inset-0 z-20 flex flex-col overflow-y-auto p-4 sm:p-6 md:p-10"
+      className="sleeves-shell sleeves-scroll-screen pointer-events-auto fixed inset-0 z-20 flex flex-col overflow-y-auto px-3 py-4 sm:p-6 md:p-10"
     >
       <UnityBackground context="menu" />
-      <div className="relative z-10 mx-auto my-auto w-full max-w-2xl text-center">
+      <div className="relative z-10 mx-auto my-auto w-full max-w-xl text-center">
         <div className="sleeves-title-mark" aria-hidden="true">
           <span /><span /><span /><span /><span />
         </div>
-        <p className="sleeves-kicker mt-4">{t('title.kicker')}</p>
-        <h1 id="sleeves-title-heading" className="sleeves-title mt-2 text-4xl font-black text-white sm:text-6xl">
+        <p className="sleeves-kicker mt-3">{t('title.kicker')}</p>
+        <h1 id="sleeves-title-heading" className="sleeves-title mt-1.5 text-3xl font-black text-white sm:text-5xl md:text-6xl">
           THE <span className="text-cyan-300">5</span> SLEEVES
         </h1>
-        <p className="mt-3 text-sm tracking-wide text-zinc-200">{t('title.subtitle')}</p>
+        <p className="mt-2.5 text-xs tracking-wide text-zinc-200 sm:text-sm">{t('title.subtitle')}</p>
         <div className="sleeves-title-divider" aria-hidden="true"><span /></div>
 
-        <nav className="mx-auto mt-6 flex w-full max-w-sm flex-col gap-3" aria-label={t('title.actions')}>
+        <nav className="mx-auto mt-5 flex w-full max-w-sm flex-col gap-2.5" aria-label={t('title.actions')}>
           <button ref={chooseRef} type="button" onClick={onChooseMode} className="sleeves-title-btn sleeves-title-btn-primary">
-            <Compass aria-hidden="true" className="h-5 w-5" /> {t('title.chooseMode')}
+            <Compass aria-hidden="true" className="h-5 w-5 shrink-0" /> {t('title.chooseMode')}
           </button>
           <button
             type="button"

@@ -1,31 +1,30 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
-// Touch controls for Three.js, taking ideas from the 3D game (floating
-// stick, action pad, hold-to-run/guard, touch layout settings) with its
-// own interactions:
-//  - floating analogue joystick: the base lands where the thumb touches
-//    in the stick zone, magnitude walks/runs, release recentres;
-//  - in Fighting the stick is a fight stick: left/right moves, flick up
-//    jumps, pull down blocks;
-//  - big multi-touch action buttons with real hold semantics (RUN and
-//    BLOCK stay held while the thumb is down, everything else taps);
-//  - camera swipe anywhere on empty screen (story/customizer) plus
-//    two-finger pinch zoom — the layer sits under the HUD, so panels and
-//    buttons still get their own touches first.
-// Menus stay native buttons (44px+, scrolling screens), so title, pause
-// and every panel are already touch-first. Only rendered on coarse
-// pointers / touch-capable devices (App decides); mouse users keep the
-// existing docks and canvas drag.
+// Touch controls for Three.js, taking inspiration from The-5-Sleeves-3D
+// (floating thumbstick, crisp radial/grid action pad, hold-to-run/guard,
+// camera swipe & pinch zoom) and The-5-Sleeves-Fighting-Game (arcade
+// 6-button strike cluster + throw/EX/super/dash/block):
+//  - floating analogue joystick: base lands where thumb touches in the
+//    stick zone; magnitude walks/runs; release recentres;
+//  - in Fighting the stick acts as a fight stick (left/right, up=jump,
+//    down=crouch/block);
+//  - responsive button scaling ensures 44px+ hit targets fit cleanly inside
+//    narrow phones (portrait & landscape) without colliding with the stick;
+//  - when keyboard+mouse or a gamepad controller is active, App hides this
+//    layer so HUD bars and quick-action strips expand into the bottom space.
 
 export type TouchAction =
   | 'jump' | 'melee' | 'cast' | 'interact' | 'dash' | 'fish'
-  | 'throw' | 'launcher' | 'super' | 'blaster';
+  | 'throw' | 'launcher' | 'super' | 'blaster'
+  | 'lp' | 'mp' | 'hp' | 'lk' | 'mk' | 'hk' | 'slide' | 'overdrive';
 
 interface TouchControlsProps {
   mode: 'story' | 'fighting' | 'customizer';
   scale: number;
   opacity: number;
   leftHanded: boolean;
+  /** True when user explicitly forced touch UI ON (lets mouse drag test stick). */
+  allowMouseTest?: boolean;
   onMove: (x: number, z: number) => void;
   onHeld: (held: 'sprint' | 'block', down: boolean) => void;
   onAction: (action: TouchAction) => void;
@@ -51,16 +50,32 @@ export function joystickVector(dx: number, dy: number, radius: number): { x: num
 }
 
 export const TouchControls: React.FC<TouchControlsProps> = ({
-  mode, scale, opacity, leftHanded, onMove, onHeld, onAction, onCameraSwipe, onCameraZoom,
+  mode, scale, opacity, leftHanded, allowMouseTest = false,
+  onMove, onHeld, onAction, onCameraSwipe, onCameraZoom,
 }) => {
   const [stick, setStick] = useState<{ baseX: number; baseY: number; knobX: number; knobY: number } | null>(null);
   const [pressed, setPressed] = useState<ReadonlySet<string>>(new Set());
+  const [viewport, setViewport] = useState(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 1024,
+    h: typeof window !== 'undefined' ? window.innerHeight : 768,
+  }));
   const stickPointer = useRef<number | null>(null);
   const stickOrigin = useRef({ x: 0, y: 0 });
   const jumpLatched = useRef(false);
   const cameraPointers = useRef(new Map<number, { x: number; y: number }>());
   const pinchDistance = useRef<number | null>(null);
-  const radius = 52 * scale;
+
+  useEffect(() => {
+    const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const compactPhone = viewport.w <= 480 || viewport.h <= 520;
+  const effScale = Math.max(0.75, scale * (compactPhone ? 0.84 : 1));
+  const radius = Math.round(48 * effScale);
+  const btnPx = Math.max(44, Math.round(54 * effScale));
+  const compactBtnPx = Math.max(44, Math.round(46 * effScale));
 
   const endStick = useCallback(() => {
     stickPointer.current = null;
@@ -69,9 +84,6 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
     onMove(0, 0);
   }, [onMove]);
 
-  // Never leave movement/held inputs stuck if the overlay unmounts
-  // (pause opens, mode changes, panel opens over gameplay). Refs keep
-  // this unmount-only even if the parent re-renders with new callbacks.
   const callbacksRef = useRef({ onMove, onHeld });
   callbacksRef.current = { onMove, onHeld };
   useEffect(() => () => {
@@ -81,7 +93,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   }, []);
 
   const onStickDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === 'mouse') return; // stick is for thumbs/pens
+    if (e.pointerType === 'mouse' && !allowMouseTest) return;
     if (stickPointer.current !== null) return;
     e.preventDefault();
     stickPointer.current = e.pointerId;
@@ -95,11 +107,9 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
     const v = joystickVector(e.clientX - stickOrigin.current.x, e.clientY - stickOrigin.current.y, radius);
     setStick((s) => (s ? { ...s, knobX: v.knobX, knobY: v.knobY } : s));
     if (mode === 'fighting') {
-      // Fight stick: horizontal move, flick up = jump (once per flick),
-      // pull down = block while held down.
-      onMove(Math.abs(v.x) < 0.3 ? 0 : v.x, 0);
-      onHeld('block', v.z < -0.55);
-      if (v.z > 0.65 && !jumpLatched.current) {
+      onMove(Math.abs(v.x) < 0.28 ? 0 : v.x, 0);
+      onHeld('block', v.z < -0.52);
+      if (v.z > 0.62 && !jumpLatched.current) {
         jumpLatched.current = true;
         onAction('jump');
       } else if (v.z < 0.35) {
@@ -116,8 +126,6 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   };
 
   const onCameraDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    // The layer sits over the canvas, so mouse drag/right-click cast are
-    // forwarded here instead of reaching the engine's canvas handlers.
     if (e.pointerType === 'mouse' && e.button === 2) {
       if (mode === 'story') onAction('cast');
       return;
@@ -140,7 +148,6 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       const [a, b] = [...cameraPointers.current.values()];
       const dist = Math.hypot(a.x - b.x, a.y - b.y);
       if (pinchDistance.current !== null && dist > 0) {
-        // Spread = zoom in (distance shrinks), pinch = zoom out.
         onCameraZoom((pinchDistance.current - dist) * 0.02);
       }
       pinchDistance.current = dist;
@@ -175,38 +182,51 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
     onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
   });
 
-  const btn = (id: string, label: string, aria: string, props: object, extra = '') => (
+  const btn = (id: string, label: string, aria: string, props: object, extra = '', px = btnPx) => (
     <button
       key={id}
       type="button"
       aria-label={aria}
       aria-pressed={pressed.has(id)}
       className={`sleeves-touch-btn ${extra}${pressed.has(id) ? ' sleeves-touch-btn-down' : ''}`}
-      style={{ width: 60 * scale, height: 60 * scale, fontSize: 11 * scale }}
+      style={{ width: px, height: px, fontSize: Math.max(10, Math.round(10.5 * effScale)) }}
       {...props}
     >
       {label}
     </button>
   );
 
+  // Story pad: crisp 3x3 tactile cluster modeled after The-5-Sleeves-3D.
   const storyButtons = [
-    btn('jump', 'JUMP', 'Jump', tapProps('jump'), 'sleeves-touch-btn-primary'),
-    btn('melee', 'ATK', 'Attack', tapProps('melee')),
-    btn('cast', 'SLEEVE', 'Use Sleeve ability', tapProps('cast')),
-    btn('interact', 'USE', 'Use or interact', tapProps('interact')),
-    // Fishing was keyboard-only ([0]) on touch devices; FISH casts at a
-    // pond/spring exactly like [0] (engine.castFishingHere, via App).
-    btn('fish', 'FISH', 'Fish at a pond or spring', tapProps('fish')),
+    btn('melee', 'ATK', 'Melee combo attack', tapProps('melee'), 'sleeves-touch-btn-crimson'),
+    btn('blaster', 'FIRE', 'Fire equipped blaster', tapProps('blaster'), 'sleeves-touch-btn-cyan'),
+    btn('cast', 'SLEEVE', 'Use Sleeve ability', tapProps('cast'), 'sleeves-touch-btn-primary'),
+    btn('jump', 'JUMP', 'Jump or mantle', tapProps('jump'), 'sleeves-touch-btn-primary'),
     btn('dash', 'DASH', 'Phantom dash', tapProps('dash')),
-    btn('sprint', 'RUN', 'Hold to run', holdProps('sprint', 'sprint')),
+    btn('sprint', 'RUN', 'Hold to run or boost mount', holdProps('sprint', 'sprint')),
+    btn('interact', 'USE', 'Use, talk, loot or drive', tapProps('interact'), 'sleeves-touch-btn-teal'),
+    // Required by check-field-chain.mjs: exact FISH tap button mapped to castFishingHere.
+    btn('fish', 'FISH', 'Fish at a pond or spring', tapProps('fish'), 'sleeves-touch-btn-teal'),
+    btn('slide', 'SLIDE', 'Power slide or drop', tapProps('slide')),
   ];
-  const fightingButtons = [
-    btn('jump', 'JUMP', 'Jump', tapProps('jump'), 'sleeves-touch-btn-primary'),
-    btn('melee', 'LIGHT', 'Light attack', tapProps('melee')),
-    btn('cast', 'HEAVY', 'Heavy attack', tapProps('cast')),
-    btn('throw', 'THROW', 'Throw', tapProps('throw')),
-    btn('super', 'SUPER', 'Super', tapProps('super')),
-    btn('block', 'BLOCK', 'Hold to block', holdProps('block', 'block')),
+
+  // Fighting 6-button arcade layout inspired by The-5-Sleeves-Fighting-Game:
+  // Top row: LP / MP / HP | Bottom row: LK / MK / HK + utility row above.
+  const fightingUtility = [
+    btn('jump', 'JUMP', 'Jump', tapProps('jump'), 'sleeves-touch-btn-primary', compactBtnPx),
+    btn('block', 'BLK', 'Hold to block', holdProps('block', 'block'), 'sleeves-touch-btn-cyan', compactBtnPx),
+    btn('throw', 'THRW', 'Close throw', tapProps('throw'), 'sleeves-touch-btn-crimson', compactBtnPx),
+    btn('launcher', 'SLAM', 'Anti-guard launcher', tapProps('launcher'), 'sleeves-touch-btn-crimson', compactBtnPx),
+    btn('blaster', 'EX', 'EX Sleeve special', tapProps('blaster'), 'sleeves-touch-btn-cyan', compactBtnPx),
+    btn('super', 'SUPR', '5-Sleeves Super Art', tapProps('super'), 'sleeves-touch-btn-primary', compactBtnPx),
+  ];
+  const fightingSixBtn = [
+    btn('lp', 'LP', 'Light Punch', tapProps('lp'), 'sleeves-touch-btn-cyan', compactBtnPx),
+    btn('mp', 'MP', 'Medium Punch', tapProps('mp'), 'sleeves-touch-btn-primary', compactBtnPx),
+    btn('hp', 'HP', 'Heavy Punch', tapProps('hp'), 'sleeves-touch-btn-crimson', compactBtnPx),
+    btn('lk', 'LK', 'Light Kick', tapProps('lk'), 'sleeves-touch-btn-cyan', compactBtnPx),
+    btn('mk', 'MK', 'Medium Kick', tapProps('mk'), 'sleeves-touch-btn-primary', compactBtnPx),
+    btn('hk', 'HK', 'Heavy Kick', tapProps('hk'), 'sleeves-touch-btn-crimson', compactBtnPx),
   ];
 
   return (
@@ -234,7 +254,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
           >
             {!stick && (
               <div className="sleeves-touch-stick-rest" style={{ width: radius * 2, height: radius * 2 }}>
-                <div className="sleeves-touch-knob" style={{ width: 52 * scale, height: 52 * scale }} />
+                <div className="sleeves-touch-knob" style={{ width: Math.round(46 * effScale), height: Math.round(46 * effScale) }} />
               </div>
             )}
           </div>
@@ -250,15 +270,27 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               <div
                 className="sleeves-touch-knob sleeves-touch-knob-active"
                 style={{
-                  width: 52 * scale, height: 52 * scale,
+                  width: Math.round(46 * effScale), height: Math.round(46 * effScale),
                   transform: `translate(calc(-50% + ${stick.knobX}px), calc(-50% + ${stick.knobY}px))`,
                 }}
               />
             </div>
           )}
-          <div className={`sleeves-touch-pad${leftHanded ? ' sleeves-touch-pad-left' : ''}`}>
-            {mode === 'story' ? storyButtons : fightingButtons}
-          </div>
+
+          {mode === 'story' ? (
+            <div className={`sleeves-touch-pad sleeves-touch-pad-story${leftHanded ? ' sleeves-touch-pad-left' : ''}`}>
+              {storyButtons}
+            </div>
+          ) : (
+            <div className={`sleeves-touch-pad-fight${leftHanded ? ' sleeves-touch-pad-left' : ''}`}>
+              <div className="sleeves-touch-fight-row" role="group" aria-label="Guard and special actions">
+                {fightingUtility}
+              </div>
+              <div className="sleeves-touch-fight-grid" role="group" aria-label="Six-button arcade strikes">
+                {fightingSixBtn}
+              </div>
+            </div>
+          )}
         </>
       )}
     </div>

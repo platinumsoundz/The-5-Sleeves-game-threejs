@@ -241,12 +241,26 @@ export const PresentationPanel: React.FC<Props> = ({
               <input id="sleeves-screen-shake" type="checkbox" checked={settings.screenShake} onChange={(e) => set({ screenShake: e.target.checked })} aria-label={t('settings.screenShake')} />
             </label>
             <h2 className="sleeves-heading">{t('settings.touchLayout')}</h2>
-            <label htmlFor="sleeves-touch-scale" className="flex items-center justify-between gap-3">
+            <label htmlFor="sleeves-touch-mode" className="flex flex-wrap items-center justify-between gap-2">
+              <span>On-Screen Touch Pad</span>
+              <select
+                id="sleeves-touch-mode"
+                value={settings.touchControls}
+                onChange={(e) => set({ touchControls: e.target.value as PresentationSettings['touchControls'] })}
+                className="sleeves-select"
+                aria-label="On-screen touch controls mode"
+              >
+                <option value="auto">Auto (Touch Devices)</option>
+                <option value="on">Always On</option>
+                <option value="off">Off</option>
+              </select>
+            </label>
+            <label htmlFor="sleeves-touch-scale" className="flex flex-wrap items-center justify-between gap-2">
               <span>{t('settings.touchScale')} <output htmlFor="sleeves-touch-scale">{formatPercent(settings.touchScale)}</output></span>
               <input id="sleeves-touch-scale" type="range" min={0.8} max={1.3} step={0.05} value={settings.touchScale}
                 onChange={(e) => set({ touchScale: Number(e.target.value) })} aria-label={t('settings.touchScale')} />
             </label>
-            <label htmlFor="sleeves-touch-opacity" className="flex items-center justify-between gap-3">
+            <label htmlFor="sleeves-touch-opacity" className="flex flex-wrap items-center justify-between gap-2">
               <span>{t('settings.touchOpacity')} <output htmlFor="sleeves-touch-opacity">{formatPercent(settings.touchOpacity)}</output></span>
               <input id="sleeves-touch-opacity" type="range" min={0.4} max={1} step={0.05} value={settings.touchOpacity}
                 onChange={(e) => set({ touchOpacity: Number(e.target.value) })} aria-label={t('settings.touchOpacity')} />
@@ -258,7 +272,7 @@ export const PresentationPanel: React.FC<Props> = ({
             </label>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="sleeves-note">{t('settings.savedNote')}</p>
-              <button type="button" className="sleeves-chip" onClick={() => onSettingsChange({ ...DEFAULT_SETTINGS, locale: settings.locale, touchScale: settings.touchScale, touchOpacity: settings.touchOpacity, touchLeftHanded: settings.touchLeftHanded })}>{t('settings.reset')}</button>
+              <button type="button" className="sleeves-chip" onClick={() => onSettingsChange({ ...DEFAULT_SETTINGS, locale: settings.locale, touchControls: settings.touchControls, touchScale: settings.touchScale, touchOpacity: settings.touchOpacity, touchLeftHanded: settings.touchLeftHanded })}>{t('settings.reset')}</button>
             </div>
             <div className="sleeves-note">
               BGM cues: {BGM_CUES.map((c) => `${c.context} — ${c.title} (${c.assetId})`).join(' · ')}.

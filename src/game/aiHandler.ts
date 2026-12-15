@@ -20,6 +20,8 @@ import {
 } from './wildlife';
 import { buildWildlifeModel, type BuiltWildlife } from './wildlifeModels';
 
+import { animateCharacterRig, type ArticulatedCharacter } from './characterBuilder';
+
 export interface WildlifeEntity {
   id: string;
   kind: WildlifeKind;
@@ -47,6 +49,7 @@ export interface FriendlyNpcEntity {
   name: string;
   role: NpcRole;
   mesh: THREE.Group;
+  rig?: ArticulatedCharacter;
   position: THREE.Vector3;
   homePosition: THREE.Vector3;
   patrolTarget: THREE.Vector3;
@@ -55,6 +58,8 @@ export interface FriendlyNpcEntity {
   state: 'patrol' | 'shelter' | 'alert' | 'idle';
   stateTimer: number;
   fireCooldown: number;
+  muzzleTimer?: number;
+  castAnimTimer?: number;
   talkCount: number;
 }
 
@@ -118,6 +123,43 @@ export interface AIWorldContext {
   /** Shared 12-minute day clock hour for wildlife activity (default noon). */
   hour?: number;
   reducedMotion?: boolean;
+  /** World solid building/prop colliders to steer AI entities around. */
+  colliders?: PlatformBox[];
+}
+
+const REGION_SHELTERS: Record<WildlifeRegionId, { x: number; z: number }> = {
+  centre: { x: 0, z: 14 },
+  wind: { x: 0, z: -75 },
+  water: { x: 71.3, z: -23.2 },
+  earth: { x: 44.1, z: 60.7 },
+  fire: { x: -44.1, z: 60.7 },
+  dark: { x: -71.3, z: -23.2 },
+};
+
+function pushOutOfColliders(
+  pos: THREE.Vector3,
+  radius: number,
+  colliders: PlatformBox[] | undefined,
+): void {
+  if (!colliders || colliders.length === 0) return;
+  for (let i = 0; i < colliders.length; i++) {
+    const c = colliders[i];
+    if (c.maxY < pos.y + 0.35 || c.minY > pos.y + 1.5) continue;
+    const minX = c.minX - radius;
+    const maxX = c.maxX + radius;
+    const minZ = c.minZ - radius;
+    const maxZ = c.maxZ + radius;
+    if (pos.x <= minX || pos.x >= maxX || pos.z <= minZ || pos.z >= maxZ) continue;
+    const dxLeft = pos.x - minX;
+    const dxRight = maxX - pos.x;
+    const dzFront = pos.z - minZ;
+    const dzBack = maxZ - pos.z;
+    const minPen = Math.min(dxLeft, dxRight, dzFront, dzBack);
+    if (minPen === dxLeft) pos.x = minX;
+    else if (minPen === dxRight) pos.x = maxX;
+    else if (minPen === dzFront) pos.z = minZ;
+    else pos.z = maxZ;
+  }
 }
 
 /** Turn `current` yaw toward `target` along the shortest arc (no snapping). */
@@ -238,10 +280,12 @@ export class WorldAIHandler {
    * day/night activity by variant, weather sheltering, herd cohesion.
    */
   public updateWildlife(wildlife: WildlifeEntity[], ctx: AIWorldContext): void {
+    const byRegion = new Map<WildlifeRegionId, WildlifeAgent[]>();
     for (const w of wildlife) {
+      const reg: WildlifeRegionId = w.region || 'centre';
       if (!w.agent) {
         w.agent = createWildlifeAgent({
-          id: w.id, kind: w.kind, region: w.region || 'centre',
+          id: w.id, kind: w.kind, region: reg,
           x: w.position.x, z: w.position.z, yaw: w.yaw,
           seed: 1000 + wildlife.indexOf(w),
           home: { x: w.homePosition.x, z: w.homePosition.z },
@@ -249,19 +293,24 @@ export class WorldAIHandler {
         });
         w.variantId = w.agent.variantId;
       }
+      const list = byRegion.get(reg);
+      if (list) list.push(w.agent);
+      else byRegion.set(reg, [w.agent]);
     }
-    stepWildlifePopulation(wildlife.map((w) => w.agent!), {
-      dt: ctx.dt,
-      elapsed: ctx.elapsed,
-      hour: ctx.hour ?? 12,
-      weather: ctx.weather,
-      player: { x: ctx.playerPos.x, z: ctx.playerPos.z },
-      playerNoise: ctx.playerRecentShot ? 1 : 0,
-      shelter: { x: 0, z: 14 }, // Sanctuary shelter, as before
-      boundsRadius: 78,
-      leashRadius: 20,
-      reducedMotion: ctx.reducedMotion,
-    });
+    for (const [reg, agents] of byRegion.entries()) {
+      stepWildlifePopulation(agents, {
+        dt: ctx.dt,
+        elapsed: ctx.elapsed,
+        hour: ctx.hour ?? 12,
+        weather: ctx.weather,
+        player: { x: ctx.playerPos.x, z: ctx.playerPos.z },
+        playerNoise: ctx.playerRecentShot ? 1 : 0,
+        shelter: REGION_SHELTERS[reg] ?? REGION_SHELTERS.centre,
+        boundsRadius: 142,
+        leashRadius: 28,
+        reducedMotion: ctx.reducedMotion,
+      });
+    }
     for (const w of wildlife) {
       const agent = w.agent!;
       w.state = agent.state === 'wander' ? 'roam' : agent.state;
@@ -273,6 +322,12 @@ export class WorldAIHandler {
         ctx.groundHeightAt(agent.x, agent.z) + agent.y,
         agent.z,
       );
+      if (w.altitudeOffset <= 0.1) {
+        pushOutOfColliders(w.position, w.kind === 'ash-rat' ? 0.35 : 0.65, ctx.colliders);
+        w.position.y = ctx.groundHeightAt(w.position.x, w.position.z) + agent.y;
+        agent.x = w.position.x;
+        agent.z = w.position.z;
+      }
       w.mesh.position.copy(w.position);
       w.mesh.rotation.y = w.yaw;
       const pose = wildlifePose(agent, { elapsed: ctx.elapsed, reducedMotion: ctx.reducedMotion });
@@ -297,7 +352,11 @@ export class WorldAIHandler {
     const partySize = ctx.partyOrders ? Object.keys(ctx.partyOrders).length : npcs.length;
     for (const npc of npcs) {
       if (npc.fireCooldown > 0) npc.fireCooldown -= ctx.dt;
+      if ((npc.muzzleTimer ?? 0) > 0) npc.muzzleTimer = Math.max(0, (npc.muzzleTimer ?? 0) - ctx.dt);
+      if ((npc.castAnimTimer ?? 0) > 0) npc.castAnimTimer = Math.max(0, (npc.castAnimTimer ?? 0) - ctx.dt);
       npc.stateTimer -= ctx.dt;
+      const prevX = npc.position.x;
+      const prevZ = npc.position.z;
       const order = ctx.partyOrders?.[npc.id];
       if (order && order.command !== 'free') {
         // --- Party / co-op companion behaviour (difficulty-scaled) ---
@@ -328,6 +387,7 @@ export class WorldAIHandler {
         const coverFire = (threat: EnemyEntity) => {
           if (npc.fireCooldown > 0) return;
           npc.fireCooldown = companionFireCooldown(npc.role, difficulty);
+          npc.muzzleTimer = 0.24;
           const origin = npc.position.clone().setY(npc.position.y + 1.25);
           const dir = new THREE.Vector3(threat.position.x - npc.position.x, 0, threat.position.z - npc.position.z).normalize();
           ctx.onSentryFire(origin, dir, boltColor, companionBoltDamage(npc.role, difficulty));
@@ -336,6 +396,7 @@ export class WorldAIHandler {
           if (npc.role !== 'medic' || npc.fireCooldown > 0) return;
           if (ctx.playerHpRatio >= 0.85 || distToPlayer >= 7) return;
           npc.fireCooldown = diffProfile.supportCooldownSeconds;
+          npc.castAnimTimer = 0.36;
           ctx.onPartySupport?.(npc.role);
         };
 
@@ -456,9 +517,25 @@ export class WorldAIHandler {
           }
         }
 
+        pushOutOfColliders(npc.position, 0.5, ctx.colliders);
         npc.position.y = ctx.groundHeightAt(npc.position.x, npc.position.z);
         npc.mesh.position.copy(npc.position);
         npc.mesh.rotation.y = npc.yaw;
+        if (npc.rig) {
+          const npcSpeed = Math.hypot(npc.position.x - prevX, npc.position.z - prevZ) / Math.max(0.001, ctx.dt);
+          animateCharacterRig(npc.rig, {
+            speed: npcSpeed,
+            isGrounded: true,
+            isWallRunning: false,
+            wallSide: 0,
+            attackTimer: npc.muzzleTimer ?? 0,
+            castTimer: npc.castAnimTimer ?? 0,
+            comboStyle: npc.role === 'sentry' || npc.role === 'quartermaster' ? 'gun' : 'unarmed',
+            isBlocking: false,
+            hitFlashTimer: 0,
+            elapsed: ctx.elapsed,
+          }, ctx.dt);
+        }
         continue;
       }
 
@@ -481,6 +558,7 @@ export class WorldAIHandler {
           npc.yaw = Math.atan2(dirX, dirZ);
           if (npc.fireCooldown <= 0) {
             npc.fireCooldown = 1.45;
+            npc.muzzleTimer = 0.24;
             const origin = npc.position.clone().setY(npc.position.y + 1.25);
             const dir = new THREE.Vector3(dirX, 0, dirZ).normalize();
             ctx.onSentryFire(origin, dir, 0x22c55e);
@@ -512,18 +590,37 @@ export class WorldAIHandler {
         const dz = npc.patrolTarget.z - npc.position.z;
         const dist = Math.hypot(dx, dz);
         if (dist > 0.35) {
-          npc.yaw = Math.atan2(dx, dz);
+          npc.yaw = turnToward(npc.yaw, Math.atan2(dx, dz), ctx.dt);
           const step = Math.min(dist, npc.speed * scheduleAt(npc.id, ctx.elapsed).speedScale * ctx.dt);
           npc.position.x += (dx / dist) * step;
           npc.position.z += (dz / dist) * step;
         }
       } else if (npc.position.distanceTo(ctx.playerPos) < 4.5 && npc.role !== 'sentry') {
-        npc.yaw = Math.atan2(ctx.playerPos.x - npc.position.x, ctx.playerPos.z - npc.position.z);
+        npc.yaw = turnToward(npc.yaw, Math.atan2(ctx.playerPos.x - npc.position.x, ctx.playerPos.z - npc.position.z), ctx.dt);
       }
 
+      pushOutOfColliders(npc.position, 0.5, ctx.colliders);
       npc.position.y = ctx.groundHeightAt(npc.position.x, npc.position.z);
       npc.mesh.position.copy(npc.position);
       npc.mesh.rotation.y = npc.yaw;
+
+      if (npc.rig) {
+        const npcSpeed = Math.hypot(npc.position.x - prevX, npc.position.z - prevZ) / Math.max(0.001, ctx.dt);
+        const isSenseiIdle = npc.id === 'npc-sensei' && npcSpeed < 0.25 && npc.state === 'patrol';
+        animateCharacterRig(npc.rig, {
+          speed: npcSpeed,
+          isGrounded: true,
+          isWallRunning: false,
+          wallSide: 0,
+          attackTimer: isSenseiIdle ? ((ctx.elapsed % 2.8) < 0.32 ? 0.2 : 0) : (npc.muzzleTimer ?? 0),
+          castTimer: npc.castAnimTimer ?? 0,
+          comboStep: isSenseiIdle ? (Math.floor(ctx.elapsed / 2.8) % 4) + 1 : 1,
+          comboStyle: npc.role === 'sentry' || npc.role === 'quartermaster' ? 'gun' : 'unarmed',
+          isBlocking: false,
+          hitFlashTimer: 0,
+          elapsed: ctx.elapsed,
+        }, ctx.dt);
+      }
     }
   }
 
@@ -658,6 +755,8 @@ export class WorldAIHandler {
         }
       }
 
+      pushOutOfColliders(enemy.position, enemy.isBoss ? 1.0 : 0.55, ctx.colliders);
+      enemy.position.y = ctx.groundHeightAt(enemy.position.x, enemy.position.z);
       enemy.mesh.position.copy(enemy.position);
     }
 

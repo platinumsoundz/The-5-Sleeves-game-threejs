@@ -240,6 +240,7 @@ export interface PlayerStats {
   isGliding: boolean;
   isSliding: boolean;
   isGrounded: boolean;
+  terrainSurfaceLabel?: string | null;
   inVehicle: boolean;
   vehicleName: string | null;
   /** Summoned mount/vehicle (mounts.ts) currently ridden, if any.
@@ -331,7 +332,7 @@ export interface FightingState {
 }
 
 export interface NearbyPrompt {
-  type: 'cipher' | 'tower' | 'scout' | 'npc' | 'pylon' | 'vehicle' | 'crate' | 'survival' | 'gathering' | 'cooking' | 'workbench' | null;
+  type: 'cipher' | 'tower' | 'scout' | 'npc' | 'pylon' | 'vehicle' | 'crate' | 'survival' | 'gathering' | 'cooking' | 'workbench' | 'caravan' | null;
   label: string;
   targetId?: string;
 }

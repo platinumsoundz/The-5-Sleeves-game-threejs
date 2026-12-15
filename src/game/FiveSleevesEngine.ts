@@ -136,6 +136,14 @@ import {
   createSeededRng, newMatchSeed, sampleGhostAt,
   type MatchReplay,
 } from './replay';
+import { GamepadPoller, type GamepadFrame } from './inputManager';
+import { resolveTerrainFloorY, terrainSurfaceAt } from './terrainWaterLava';
+import {
+  CARAVAN_AID_RADIUS_METRES, caravanEntities, nearestCaravanEntity,
+  type CaravanEntity,
+} from './caravanWorld';
+import { caravanDayIndex, caravanHourUtc, claimCaravanAid } from './hostLinks';
+import type { CaravanSpoke } from './spokeCaravans';
 
 interface Projectile {
   mesh: THREE.Group;
@@ -169,10 +177,15 @@ export interface EngineCallbacks {
   onNpcDialogue?: (npc: { id: string; name: string; role: string }) => void;
   onPartyChange?: (party: PartyState) => void;
   onAssetReady: () => void;
+  onLoadProgress?: (progress: number, stage: string) => void;
   /** A recordable match finished; carries its sealed replay/ghost. */
   onReplayRecorded?: (replay: MatchReplay) => void;
   /** Replay playback progress (throttled); finished=true at the last frame. */
   onReplayProgress?: (progressMs: number, durationMs: number, finished: boolean) => void;
+  /** Fired whenever Gamepad input is detected so UI hides touch controls cleanly. */
+  onGamepadActivity?: (name: string) => void;
+  /** Fired on Gamepad Start/Select presses. */
+  onGamepadUiAction?: (action: 'pause' | 'map') => void;
 }
 
 const _vec3A = new THREE.Vector3();
@@ -181,8 +194,10 @@ const _projVec = new THREE.Vector3();
 const _camTarget = new THREE.Vector3();
 
 // Seeded survival sources (survival.ts, shared with the 3D game) mapped
-// onto this game's playable disc.
-const SURVIVAL_BOUNDS = { minX: -72, maxX: 72, minZ: -72, maxZ: 72 };
+// onto this game's full open-world disc.
+const SURVIVAL_BOUNDS = { minX: -135, maxX: 135, minZ: -135, maxZ: 135 };
+
+type FightMoveKind = 'lp' | 'mp' | 'hp' | 'lk' | 'mk' | 'hk' | 'throw' | 'special' | 'super';
 
 export class FiveSleevesEngine {
   private container: HTMLElement;
@@ -260,6 +275,11 @@ export class FiveSleevesEngine {
   private shelteredOverride: boolean | null = null;
   private shelterPoints: { x: number; z: number; radius?: number }[] = [];
   private disasterDamageCarry = 0;
+  private terrainSpeedFactor = 1;
+  private terrainHazardCarry = 0;
+  private lastTerrainBodyId: string | null = null;
+  private caravanMeshes = new Map<CaravanSpoke, { group: THREE.Group; wheels: THREE.Mesh[]; lanternMat: THREE.MeshStandardMaterial }>();
+  private caravanSnapshot: CaravanEntity[] = [];
 
   // Player & Companion
   private playerConfig: CharacterConfig = AJAYE_CANON_CONFIG;
@@ -292,10 +312,28 @@ export class FiveSleevesEngine {
   private f2HitFlash = 0;
   private f1Blocking = false;
   private f2Blocking = false;
+  private f1Crouching = false;
+  private f2Crouching = false;
+  private f1FightMove: FightMoveKind | null = null;
+  private f2FightMove: FightMoveKind | null = null;
+  private f1DashTimer = 0;
+  private f2DashTimer = 0;
   private f1Facing = 1;
   private f2Facing = -1;
   private f2AiDecisionTimer = 0;
-  private f2AiAction: 'approach' | 'retreat' | 'light' | 'heavy' | 'special' | 'throw' | 'super' | 'block' = 'approach';
+  private f2AiAction:
+    | 'approach'
+    | 'retreat'
+    | 'lp'
+    | 'mp'
+    | 'hp'
+    | 'lk'
+    | 'mk'
+    | 'hk'
+    | 'special'
+    | 'throw'
+    | 'super'
+    | 'block' = 'approach';
   private hitStopTimer = 0;
   private screenShake = 0;
   private screenShakeEnabled = true;
@@ -358,12 +396,17 @@ export class FiveSleevesEngine {
   private mountBobPhase = 0;
   private playerAttackTimer = 0;
   private playerCastTimer = 0;
+  private playerWeaponFireTimer = 0;
+  private storyComboStep = 1;
+  private storyComboTimer = 0;
   private playerHitFlash = 0;
   private wallSparkTimer = 0;
   private dmgSeq = 1;
 
   // Input state
   private keys: Record<string, boolean> = {};
+  private gamepadPoller = new GamepadPoller();
+  private gamepadFrame: GamepadFrame = this.gamepadPoller.poll();
   private jumpQueued = false;
   private dropQueued = false;
   /** Injectable for tests; weighted bonus-loot rolls draw from here. */
@@ -441,6 +484,7 @@ export class FiveSleevesEngine {
     mountName: null,
     mountStamina: 0,
     mountStaminaMax: 0,
+    terrainSurfaceLabel: null,
     cameraMode: 'third-person',
   };
 
@@ -584,17 +628,21 @@ export class FiveSleevesEngine {
   }
 
   private async initSceneAsync(): Promise<void> {
-    this.world = await buildWorlds(this.renderer);
+    this.callbacks.onLoadProgress?.(12, 'Booting Three.js renderer...');
+    this.world = await buildWorlds(this.renderer, this.callbacks.onLoadProgress);
     if (this.disposed) return;
 
     this.scene.add(this.world.skyDome);
     for (const kind of PARTICLE_KINDS) this.scene.add(this.world.particleFields[kind].points);
     this.scene.add(this.world.storyGroup);
     this.scene.add(this.world.fightingGroup);
+    this.buildSpokeCaravans();
 
+    this.callbacks.onLoadProgress?.(80, 'Rigging Ajaye & combat stances...');
     await this.rebuildPlayerRig(this.playerConfig);
     await this.rebuildCustomPreview(this.playerConfig);
 
+    this.callbacks.onLoadProgress?.(90, 'Synchronizing saves & world clock...');
     // Prestige tier first (old saves simply yield 0), so story enemies are
     // scaled before the checkpoint load reconciles anything further.
     this.prestigeTier = loadPrestige().tier;
@@ -604,9 +652,109 @@ export class FiveSleevesEngine {
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
     }
+    this.callbacks.onLoadProgress?.(100, 'Sector 01 ready');
     this.callbacks.onAssetReady();
     this.emitMissions();
     this.callbacks.onStatsChange({ ...this.stats });
+  }
+
+  private buildSpokeCaravans(): void {
+    if (!this.world) return;
+    const spokeColors: Record<CaravanSpoke, number> = {
+      wind: 0x22c55e,
+      water: 0x0ea5e9,
+      earth: 0xf59e0b,
+      fire: 0xef4444,
+      dark: 0x818cf8, // Region identity only (domain null)
+    };
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.88, metalness: 0.08 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6, metalness: 0.35 });
+    const canopyMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.92, metalness: 0.04 });
+    const crateMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.85, metalness: 0.05 });
+
+    (['wind', 'water', 'earth', 'fire', 'dark'] as CaravanSpoke[]).forEach((spoke) => {
+      const group = new THREE.Group();
+      const bed = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.28, 3.1), woodMat);
+      bed.position.y = 0.62;
+      bed.castShadow = !this.isSoftwareGl;
+      bed.receiveShadow = true;
+      group.add(bed);
+
+      // Arched canopy roof + timber ribs (open ends so cargo crates are visible)
+      const canopy = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.92, 0.92, 2.75, 10, 1, true, -Math.PI / 2, Math.PI),
+        canopyMat,
+      );
+      canopy.rotation.z = Math.PI / 2;
+      canopy.rotation.y = Math.PI / 2;
+      canopy.position.set(0, 1.32, -0.05);
+      canopy.material.side = THREE.DoubleSide;
+      group.add(canopy);
+
+      const accentBand = new THREE.Mesh(
+        new THREE.BoxGeometry(1.82, 0.14, 2.85),
+        new THREE.MeshStandardMaterial({ color: spokeColors[spoke], roughness: 0.55, metalness: 0.2 }),
+      );
+      accentBand.position.set(0, 0.82, -0.05);
+      group.add(accentBand);
+
+      for (const [cx, cy, cz] of [[-0.4, 0.98, 0.55], [0.42, 0.98, 0.48], [0, 0.98, -0.55]] as [number, number, number][]) {
+        const crate = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.46, 0.56), crateMat);
+        crate.position.set(cx, cy, cz);
+        group.add(crate);
+      }
+
+      // Hitch yoke + front/rear axles + 4 spoked wheels (pivot at bottom y = 0)
+      const pole = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 1.3), trimMat);
+      pole.position.set(0, 0.55, 2.0);
+      group.add(pole);
+
+      const lanternMat = new THREE.MeshStandardMaterial({
+        color: spokeColors[spoke],
+        emissive: spokeColors[spoke],
+        emissiveIntensity: 1.35,
+        roughness: 0.25,
+      });
+      const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 10), lanternMat);
+      lantern.position.set(0, 1.95, 1.38);
+      group.add(lantern);
+
+      const wheels: THREE.Mesh[] = [];
+      const wheelGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.16, 12);
+      wheelGeo.rotateZ(Math.PI / 2);
+      for (const [wx, wz] of [[-0.95, 1.05], [0.95, 1.05], [-0.95, -1.05], [0.95, -1.05]] as [number, number][]) {
+        const wheel = new THREE.Mesh(wheelGeo, trimMat);
+        wheel.position.set(wx, 0.46, wz);
+        wheel.castShadow = !this.isSoftwareGl;
+        group.add(wheel);
+        wheels.push(wheel);
+      }
+
+      group.visible = false;
+      this.world!.storyGroup.add(group);
+      this.caravanMeshes.set(spoke, { group, wheels, lanternMat });
+    });
+  }
+
+  private syncSpokeCaravans(dt: number, elapsed: number): void {
+    const now = new Date();
+    const list = caravanEntities(caravanDayIndex(now), caravanHourUtc(now), SURVIVAL_BOUNDS);
+    this.caravanSnapshot = list;
+    for (const entity of list) {
+      const entry = this.caravanMeshes.get(entity.spoke);
+      if (!entry) continue;
+      entry.group.visible = entity.visibleOnRoad;
+      if (!entity.visibleOnRoad) continue;
+      const gy = groundHeightAt(entity.x, entity.z);
+      entry.group.position.set(entity.x, gy, entity.z);
+      entry.group.rotation.y = entity.heading;
+      entry.lanternMat.emissiveIntensity = entity.state === 'arrived'
+        ? 1.55 + Math.sin(elapsed * 3.2) * 0.25
+        : 1.15;
+      if (entity.state === 'en-route') {
+        for (const wheel of entry.wheels) wheel.rotation.x += dt * 1.1;
+      }
+    }
   }
 
   public setAtmosphere(preset: AtmospherePreset): void {
@@ -1872,7 +2020,8 @@ export class FiveSleevesEngine {
   private syncControllerSpeed(): void {
     const diseaseMult = (this.stats.disease === 'chill-fever' ? 0.78 : 1)
       * this.getDisaster().moveMultiplier
-      * survivalDebuffs(this.survival).speedMultiplier;
+      * survivalDebuffs(this.survival).speedMultiplier
+      * this.terrainSpeedFactor;
     if (this.mountedMount) {
       // Mount traversal replaces on-foot speeds wholesale: cruise/boost
       // from the catalogue, handling as turn smoothing + velocity damping.
@@ -2327,7 +2476,14 @@ export class FiveSleevesEngine {
     if (nextMode !== 'story') this.setStorySceneCamera(null);
     // Mounts are story traversal only: arena/fighting/boss-rush/raid,
     // menu and customizer all auto-dismount.
-    if (nextMode !== 'story') this.dismountMount('mode change', false);
+    if (nextMode !== 'story') {
+      this.dismountMount('mode change', false);
+      this.terrainSpeedFactor = 1;
+      this.terrainHazardCarry = 0;
+      this.lastTerrainBodyId = null;
+      this.stats.terrainSurfaceLabel = null;
+      this.syncControllerSpeed();
+    }
     this.mode = nextMode;
     this.clearTouchInput();
     this.matchToken += 1;
@@ -2543,8 +2699,15 @@ export class FiveSleevesEngine {
       | 'cast'
       | 'blaster'
       | 'throw'
+      | 'special'
       | 'super'
       | 'launcher'
+      | 'lp'
+      | 'mp'
+      | 'hp'
+      | 'lk'
+      | 'mk'
+      | 'hk'
       | 'dash'
       | 'kick'
       | 'slam'
@@ -2572,12 +2735,22 @@ export class FiveSleevesEngine {
       if (action === 'cover') this.deployHardlightCover();
       if (action === 'interact') this.performStoryInteract();
     } else if (this.mode === 'fighting' && this.fightState.phase === 'fight' && !this.playback) {
-      if (action === 'melee') this.performFightAttack('p1', 'light');
-      if (action === 'cast') this.performFightAttack('p1', 'heavy');
-      if (action === 'blaster') this.performFightAttack('p1', 'special');
+      if (action === 'melee') this.performFightAttack('p1', 'lp');
+      if (action === 'cast') this.performFightAttack('p1', 'hp');
+      if (action === 'blaster' || action === 'special') this.performFightAttack('p1', 'special');
+      if (action === 'lp' || action === 'mp' || action === 'hp' || action === 'lk' || action === 'mk' || action === 'hk') {
+        this.performFightAttack('p1', action);
+      }
       if (action === 'throw') this.performFightAttack('p1', 'throw');
       if (action === 'super') this.performFightAttack('p1', 'super');
       if (action === 'launcher') this.performFightAttack('p1', 'launcher');
+      if (action === 'dash' && this.f1DashTimer <= 0) {
+        const dashDir = Math.abs(this.touchMove.x) > 0.35 ? Math.sign(this.touchMove.x) : this.f1Facing;
+        this.f1DashTimer = 0.2;
+        this.fighter1Vel.x = dashDir * 13.5;
+        this.recorder?.noteAction(INPUT_BITS.sprint);
+        soundFX.playJump();
+      }
       if (action === 'jump' && this.fighter1Pos.y <= 0.02) {
         this.fighter1Vel.y = 10.5;
         this.recorder?.noteAction(INPUT_BITS.jump);
@@ -2741,8 +2914,16 @@ export class FiveSleevesEngine {
     this.f2Facing = -1;
     this.f1AttackTimer = 0;
     this.f2AttackTimer = 0;
+    this.f1CastTimer = 0;
+    this.f2CastTimer = 0;
+    this.f1FightMove = null;
+    this.f2FightMove = null;
     this.f1Blocking = false;
     this.f2Blocking = false;
+    this.f1Crouching = false;
+    this.f2Crouching = false;
+    this.f1DashTimer = 0;
+    this.f2DashTimer = 0;
     this.clearProjectiles();
   }
 
@@ -3039,13 +3220,26 @@ export class FiveSleevesEngine {
         this.recorder?.noteAction(INPUT_BITS.jump);
         soundFX.playJump();
       }
-      if (e.code === 'KeyJ') this.performFightAttack('p1', 'light');
-      if (e.code === 'KeyK') this.performFightAttack('p1', 'heavy');
+      if (e.code === 'KeyJ') this.performFightAttack('p1', 'lp');
+      if (e.code === 'KeyK') this.performFightAttack('p1', 'hp');
+      if (e.code === 'KeyN') this.performFightAttack('p1', 'lk');
+      if (e.code === 'KeyM') this.performFightAttack('p1', 'mk');
+      if (e.code === 'Comma') this.performFightAttack('p1', 'hk');
       if (e.code === 'KeyU') this.performFightAttack('p1', 'throw');
       if (e.code === 'KeyX') this.performFightAttack('p1', 'launcher');
       if (e.code === 'KeyL') this.performFightAttack('p1', 'special');
       if (e.code === 'KeyH' || (this.fightState.vsMode !== 'local-2p' && e.code === 'KeyO')) {
         this.performFightAttack('p1', 'super');
+      }
+      if (this.fightState.vsMode !== 'local-2p' && e.code === 'KeyI') {
+        this.performFightAttack('p1', 'mp');
+      }
+      if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && this.f1DashTimer <= 0 && !this.playback) {
+        const dashDir = this.keys['KeyA'] || this.keys['ArrowLeft'] ? -1 : this.keys['KeyD'] || this.keys['ArrowRight'] ? 1 : this.f1Facing;
+        this.f1DashTimer = 0.2;
+        this.fighter1Vel.x = dashDir * 13.5;
+        this.recorder?.noteAction(INPUT_BITS.sprint);
+        soundFX.playJump();
       }
 
       if (this.fightState.vsMode === 'local-2p') {
@@ -3053,8 +3247,8 @@ export class FiveSleevesEngine {
           this.fighter2Vel.y = 10.5;
           soundFX.playJump();
         }
-        if (e.code === 'KeyI' || e.code === 'Numpad1') this.performFightAttack('p2', 'light');
-        if (e.code === 'KeyO' || e.code === 'Numpad2') this.performFightAttack('p2', 'heavy');
+        if (e.code === 'KeyI' || e.code === 'Numpad1') this.performFightAttack('p2', 'lp');
+        if (e.code === 'KeyO' || e.code === 'Numpad2') this.performFightAttack('p2', 'hp');
         if (e.code === 'BracketLeft' || e.code === 'Numpad4') this.performFightAttack('p2', 'throw');
         if (e.code === 'KeyP' || e.code === 'Numpad3') this.performFightAttack('p2', 'special');
         if (e.code === 'BracketRight' || e.code === 'Numpad0') this.performFightAttack('p2', 'super');
@@ -3121,23 +3315,31 @@ export class FiveSleevesEngine {
   private performStoryMelee(): void {
     if (this.attackCooldown > 0 || !this.world) return;
     this.autoDismountForCombat();
-    this.attackCooldown = 0.34;
-    this.playerAttackTimer = 0.24;
+    this.storyComboStep = this.storyComboTimer > 0 ? (this.storyComboStep % 4) + 1 : 1;
+    this.storyComboTimer = 0.95;
+    this.playerWeaponFireTimer = 0;
+    this.attackCooldown = this.storyComboStep === 4 ? 0.42 : 0.3;
+    this.playerAttackTimer = this.storyComboStep === 4 ? 0.34 : 0.25;
     soundFX.playMelee();
 
     const forwardX = Math.sin(this.controller.yaw);
     const forwardZ = Math.cos(this.controller.yaw);
+    if (this.controller.isGrounded && !this.activeVehicle && !this.controller.isSliding) {
+      this.controller.triggerDash(forwardX, forwardZ, this.storyComboStep === 4 ? 9.5 : 6.8, 0.09);
+    }
     const hitCenter = _vec3A.set(
       this.controller.position.x + forwardX * 1.55,
       this.controller.position.y + 1.0,
       this.controller.position.z + forwardZ * 1.55,
     );
+    this.spawnSparks(hitCenter, DOMAINS[this.stats.activeDomain].hex, this.storyComboStep === 4 ? 9 : 5);
 
-    const baseDamage = (this.stats.attack + 10) * survivalDebuffs(this.survival).attackMultiplier;
+    const comboMult = this.storyComboStep === 4 ? 1.32 : this.storyComboStep === 3 ? 1.15 : 1.0;
+    const baseDamage = (this.stats.attack + 10) * comboMult * survivalDebuffs(this.survival).attackMultiplier;
     for (const enemy of this.world.enemies) {
       if (!enemy.alive) continue;
       const dist = enemy.position.distanceTo(hitCenter);
-      if (dist < (enemy.isBoss ? 2.8 : 2.25)) {
+      if (dist < (enemy.isBoss ? 3.0 : 2.45)) {
         const hit = this.rollStoryDamage(baseDamage);
         this.damageEnemy(enemy, hit.amount, DOMAINS[this.stats.activeDomain].hex, hit.isCrit);
       }
@@ -3204,12 +3406,16 @@ export class FiveSleevesEngine {
 
     const rateMult = this.stats.equippedModules.includes('kinetic-recoil') ? 0.85 : 1;
     this.blasterCooldown = weapon.cooldown * rateMult;
-    this.playerAttackTimer = 0.16;
+    this.playerAttackTimer = 0.2;
+    this.playerWeaponFireTimer = 0.28;
     this.recentShotTimer = 2.2;
     this.stats.energy = Math.max(0, this.stats.energy - energyCost);
     soundFX.playBlaster();
 
     const baseYaw = this.controller.yaw;
+    const muzzleX = this.controller.position.x + Math.sin(baseYaw) * 0.95 - Math.cos(baseYaw) * 0.24;
+    const muzzleZ = this.controller.position.z + Math.cos(baseYaw) * 0.95 + Math.sin(baseYaw) * 0.24;
+    this.spawnSparks(new THREE.Vector3(muzzleX, this.controller.position.y + 1.18, muzzleZ), weapon.colorHex, 6);
     for (let i = 0; i < weapon.pellets; i++) {
       const offsetRatio = weapon.pellets === 1 ? 0 : i / (weapon.pellets - 1) - 0.5;
       const shotYaw = baseYaw + offsetRatio * weapon.spread;
@@ -3676,6 +3882,36 @@ export class FiveSleevesEngine {
       }
     }
 
+    // Spoke Relief Caravans (caravanWorld.ts + hostLinks.ts)
+    const nearbyCaravan = nearestCaravanEntity(
+      this.caravanSnapshot, pos, CARAVAN_AID_RADIUS_METRES,
+    );
+    if (nearbyCaravan) {
+      if (nearbyCaravan.state === 'arrived') {
+        const res = claimCaravanAid({
+          spoke: nearbyCaravan.spoke,
+          mode: 'story',
+          storage: localStorage,
+        });
+        if (res.ok) soundFX.playLevelUp();
+        else soundFX.playCipherBlip();
+        this.callbacks.onCipherComms('REBIND', res.message);
+        if (res.ok) {
+          const cy = groundHeightAt(nearbyCaravan.x, nearbyCaravan.z);
+          this.spawnSparks(new THREE.Vector3(nearbyCaravan.x, cy + 1.4, nearbyCaravan.z), 0xfbbf24, 16);
+          this.emitDamageNumber(
+            new THREE.Vector3(nearbyCaravan.x, cy + 2.0, nearbyCaravan.z),
+            'AID RECORDED',
+            '#fbbf24',
+          );
+        }
+      } else {
+        soundFX.playCipherBlip();
+        this.callbacks.onCipherComms('REBIND', nearbyCaravan.prompt);
+      }
+      return;
+    }
+
     // Check Friendly Story-Reactive NPCs
     for (const npc of this.world.npcs) {
       if (Math.hypot(pos.x - npc.position.x, pos.z - npc.position.z) < 3.6) {
@@ -3867,9 +4103,9 @@ export class FiveSleevesEngine {
     // Taking a hit is combat: the mount dismisses (it grants no armour).
     this.autoDismountForCombat();
     const vehicleArmor = this.activeVehicle ? 4 : 0;
-    // Story guard: hold [;] or the touch BLOCK button. Halves the blow
+    // Story guard: hold [;], controller LB, or the touch BLOCK button. Halves the blow
     // for a stamina cost and fires on-block enchantments.
-    const guarding = Boolean(this.keys['Semicolon'] || this.touchBlock)
+    const guarding = Boolean(this.keys['Semicolon'] || this.touchBlock || this.gamepadFrame.block)
       && this.stats.stamina >= 4;
     // Parry: a blow landing inside the parry window after guard starts
     // (base window + Parry Spring enchantments) is turned aside entirely.
@@ -3955,11 +4191,19 @@ export class FiveSleevesEngine {
 
   private performFightAttack(
     who: 'p1' | 'p2',
-    kind: 'light' | 'heavy' | 'special' | 'throw' | 'super' | 'launcher',
+    kind: 'light' | 'heavy' | 'lp' | 'mp' | 'hp' | 'lk' | 'mk' | 'hk' | 'special' | 'throw' | 'super' | 'launcher',
   ): void {
     if (this.playback) return; // watching a replay: nobody can attack
     const isP1 = who === 'p1';
-    if (isP1) this.recorder?.noteAction(INPUT_BITS[kind]);
+    if (isP1) {
+      const bit =
+        kind === 'lp' || kind === 'lk' || kind === 'light'
+          ? INPUT_BITS.light
+          : kind === 'mp' || kind === 'hp' || kind === 'mk' || kind === 'hk' || kind === 'heavy'
+            ? INPUT_BITS.heavy
+            : INPUT_BITS[kind];
+      this.recorder?.noteAction(bit);
+    }
     if (isP1 && this.f1AttackTimer > 0) return;
     if (!isP1 && this.f2AttackTimer > 0) return;
 
@@ -3969,17 +4213,23 @@ export class FiveSleevesEngine {
     const domain = isP1 ? this.fightState.p1Domain : this.fightState.p2Domain;
     const currentEnergy = isP1 ? this.fightState.p1Energy : this.fightState.p2Energy;
 
+    const setMoveState = (move: FightMoveKind, timer: number, cast = 0) => {
+      if (isP1) {
+        this.f1FightMove = move;
+        this.f1AttackTimer = timer;
+        if (cast > 0) this.f1CastTimer = cast;
+      } else {
+        this.f2FightMove = move;
+        this.f2AttackTimer = timer;
+        if (cast > 0) this.f2CastTimer = cast;
+      }
+    };
+
     if (kind === 'super') {
       if (currentEnergy < 100) return;
-      if (isP1) {
-        this.fightState.p1Energy = 0;
-        this.f1CastTimer = 0.55;
-        this.f1AttackTimer = 0.65;
-      } else {
-        this.fightState.p2Energy = 0;
-        this.f2CastTimer = 0.55;
-        this.f2AttackTimer = 0.65;
-      }
+      if (isP1) this.fightState.p1Energy = 0;
+      else this.fightState.p2Energy = 0;
+      setMoveState('super', 0.65, 0.55);
 
       soundFX.playSuper();
       this.hitStopTimer = 0.085;
@@ -4016,15 +4266,9 @@ export class FiveSleevesEngine {
 
     if (kind === 'special') {
       if (currentEnergy < 35) return;
-      if (isP1) {
-        this.fightState.p1Energy -= 35;
-        this.f1CastTimer = 0.35;
-        this.f1AttackTimer = 0.42;
-      } else {
-        this.fightState.p2Energy -= 35;
-        this.f2CastTimer = 0.35;
-        this.f2AttackTimer = 0.42;
-      }
+      if (isP1) this.fightState.p1Energy -= 35;
+      else this.fightState.p2Energy -= 35;
+      setMoveState('special', 0.42, 0.35);
 
       soundFX.playSleeveCast(domain);
       this.setFightCallout('EX SLEEVE SPECIAL!');
@@ -4051,8 +4295,7 @@ export class FiveSleevesEngine {
     }
 
     if (kind === 'throw') {
-      if (isP1) this.f1AttackTimer = 0.38;
-      else this.f2AttackTimer = 0.38;
+      setMoveState('throw', 0.38);
       const dist = Math.abs(attackerPos.x - defenderPos.x);
       const heightDiff = Math.abs(attackerPos.y - defenderPos.y);
       if (dist <= 1.9 && heightDiff < 1.1) {
@@ -4068,8 +4311,7 @@ export class FiveSleevesEngine {
     }
 
     if (kind === 'launcher') {
-      if (isP1) this.f1AttackTimer = 0.44;
-      else this.f2AttackTimer = 0.44;
+      setMoveState('hp', 0.44);
       soundFX.playHit(true);
       const dist = Math.abs(attackerPos.x - defenderPos.x);
       const heightDiff = Math.abs(attackerPos.y - defenderPos.y);
@@ -4082,29 +4324,37 @@ export class FiveSleevesEngine {
       return;
     }
 
-    if (isP1) this.f1AttackTimer = kind === 'heavy' ? 0.4 : 0.22;
-    else this.f2AttackTimer = kind === 'heavy' ? 0.4 : 0.22;
+    // 6-button normals (mapping legacy 'light'/'heavy' -> 'lp'/'hp')
+    const norm: 'lp' | 'mp' | 'hp' | 'lk' | 'mk' | 'hk' =
+      kind === 'light' ? 'lp' : kind === 'heavy' ? 'hp' : kind;
+    const isHeavy = norm === 'hp' || norm === 'hk';
+    const isMed = norm === 'mp' || norm === 'mk';
+    const isKick = norm === 'lk' || norm === 'mk' || norm === 'hk';
+    const frameTime = isHeavy ? 0.39 : isMed ? 0.28 : 0.19;
+    const reach = (isHeavy ? 2.45 : isMed ? 2.25 : 2.0) + (isKick ? 0.2 : 0);
+    const rawNormalDmg = isHeavy ? (isKick ? 16 : 15) : isMed ? (isKick ? 11 : 10) : isKick ? 7 : 6;
+
+    setMoveState(norm, frameTime);
     soundFX.playMelee();
 
     const dist = Math.abs(attackerPos.x - defenderPos.x);
     const heightDiff = Math.abs(attackerPos.y - defenderPos.y);
-    const reach = kind === 'heavy' ? 2.45 : 2.05;
 
-    if (dist <= reach && heightDiff < 1.5) {
+    if (dist <= reach && heightDiff < 1.55) {
       const defenderBlocking = isP1 ? this.f2Blocking : this.f1Blocking;
       const defenderAttacking = isP1 ? this.f2AttackTimer > 0.05 : this.f1AttackTimer > 0.05;
       const skillBonus = isP1 && this.stats.unlockedSkills.includes('critical-focus') ? 1.15 : 1;
-      const baseDmg = Math.round((kind === 'heavy' ? 16 : 8) * skillBonus);
+      const baseDmg = Math.round(rawNormalDmg * skillBonus);
       let dmg = defenderBlocking ? Math.max(2, Math.round(baseDmg * 0.22)) : baseDmg;
 
       if (!defenderBlocking && defenderAttacking) {
         dmg = Math.round(dmg * 1.25);
         this.setFightCallout('COUNTER HIT!');
-      } else if (defenderBlocking && kind === 'heavy') {
+      } else if (defenderBlocking && isHeavy) {
         this.setFightCallout('GUARD PRESSURE!');
       }
 
-      this.applyFightDamage(isP1 ? 'p2' : 'p1', dmg, kind === 'heavy', facing);
+      this.applyFightDamage(isP1 ? 'p2' : 'p1', dmg, isHeavy, facing);
     }
   }
 
@@ -4333,6 +4583,8 @@ export class FiveSleevesEngine {
     if (this.stats.overdriveCooldown > 0) this.stats.overdriveCooldown = Math.max(0, this.stats.overdriveCooldown - dt);
     if (this.stats.coverCooldown > 0) this.stats.coverCooldown = Math.max(0, this.stats.coverCooldown - dt);
     if (this.playerAttackTimer > 0) this.playerAttackTimer -= dt;
+    if (this.playerWeaponFireTimer > 0) this.playerWeaponFireTimer = Math.max(0, this.playerWeaponFireTimer - dt);
+    if (this.storyComboTimer > 0) this.storyComboTimer = Math.max(0, this.storyComboTimer - dt);
     if (this.playerCastTimer > 0) this.playerCastTimer -= dt;
     if (this.playerHitFlash > 0) this.playerHitFlash -= dt;
 
@@ -4378,13 +4630,24 @@ export class FiveSleevesEngine {
 
     const keyX = (this.keys['KeyD'] || this.keys['ArrowRight'] ? 1 : 0) - (this.keys['KeyA'] || this.keys['ArrowLeft'] ? 1 : 0);
     const keyZ = (this.keys['KeyW'] || this.keys['ArrowUp'] ? 1 : 0) - (this.keys['KeyS'] || this.keys['ArrowDown'] ? 1 : 0);
-    const moveX = THREE.MathUtils.clamp(keyX + this.touchMove.x, -1, 1);
-    const moveZ = THREE.MathUtils.clamp(keyZ + this.touchMove.z, -1, 1);
-    const touchMagnitude = Math.hypot(this.touchMove.x, this.touchMove.z);
-    const wantsSprint = Boolean(this.keys['ShiftLeft'] || this.keys['ShiftRight'] || this.touchSprint);
+    const gp = this.gamepadFrame;
+    const moveX = THREE.MathUtils.clamp(keyX + this.touchMove.x + gp.moveX, -1, 1);
+    const moveZ = THREE.MathUtils.clamp(keyZ + this.touchMove.z + gp.moveZ, -1, 1);
+    const touchMagnitude = Math.max(Math.hypot(this.touchMove.x, this.touchMove.z), Math.hypot(gp.moveX, gp.moveZ));
+    const wantsSprint = Boolean(this.keys['ShiftLeft'] || this.keys['ShiftRight'] || this.touchSprint || gp.sprint);
 
     if (this.keys['KeyQ']) this.controller.cameraYaw += dt * 2.2;
     if (this.keys['KeyC']) this.controller.cameraYaw -= dt * 2.2;
+    if (Math.abs(gp.camX) > 0.05) {
+      this.controller.cameraYaw -= gp.camX * dt * 2.5 * this.controller.cameraSensitivity;
+    }
+    if (Math.abs(gp.camY) > 0.05) {
+      this.controller.cameraPitch = THREE.MathUtils.clamp(
+        this.controller.cameraPitch + gp.camY * dt * 1.7 * this.controller.cameraSensitivity,
+        -0.25,
+        1.05,
+      );
+    }
 
     const prevPos = _vec3B.copy(this.controller.position);
 
@@ -4418,10 +4681,10 @@ export class FiveSleevesEngine {
       v.position.x += Math.sin(v.yaw) * v.speed * dt;
       v.position.z += Math.cos(v.yaw) * v.speed * dt;
       const distSq = v.position.x * v.position.x + v.position.z * v.position.z;
-      if (distSq > 80 * 80) {
+      if (distSq > 140 * 140) {
         const d = Math.sqrt(distSq);
-        v.position.x *= 80 / d;
-        v.position.z *= 80 / d;
+        v.position.x *= 140 / d;
+        v.position.z *= 140 / d;
         v.speed *= 0.25;
       }
       v.position.y = groundHeightAt(v.position.x, v.position.z);
@@ -4469,14 +4732,65 @@ export class FiveSleevesEngine {
           sprint: canSprint,
           moveMagnitude: keyX !== 0 || keyZ !== 0 ? 1 : touchMagnitude,
         },
-        groundHeightAt,
+        resolveTerrainFloorY,
         this.world.colliders,
-        82,
+        142,
       );
       this.jumpQueued = false;
       this.dropQueued = false;
       this.slideQueued = false;
       this.glideQueued = false;
+    }
+
+    // Terrain Water & Lava Physics (terrainWaterLava.ts): Tide Lake slows
+    // & supports swimming without harm; Ember Caldera scorches on contact.
+    const terrainSample = terrainSurfaceAt(this.controller.position.x, this.controller.position.z);
+    const activeSlow = this.activeVehicle ? 1 : terrainSample.slowFactor;
+    if (activeSlow !== this.terrainSpeedFactor) {
+      this.terrainSpeedFactor = activeSlow;
+      this.syncControllerSpeed();
+    }
+    this.stats.terrainSurfaceLabel =
+      terrainSample.kind === 'water'
+        ? (terrainSample.swimmable ? 'Tide Lake · Swimming' : 'Tide Lake · Shallow')
+        : terrainSample.kind === 'lava'
+          ? 'Ember Caldera · Lava Hazard'
+          : null;
+    if (terrainSample.kind !== 'land' && terrainSample.bodyId !== this.lastTerrainBodyId) {
+      this.lastTerrainBodyId = terrainSample.bodyId;
+      this.callbacks.onCipherComms(
+        'REBIND',
+        terrainSample.kind === 'lava'
+          ? 'Warning: Ember Caldera molten crust — severe heat hazard!'
+          : terrainSample.swimmable
+            ? 'Entered Tide Lake deep water — swimming.'
+            : 'Wading into Tide Lake shallows.',
+      );
+    } else if (terrainSample.kind === 'land') {
+      this.lastTerrainBodyId = null;
+    }
+    if (terrainSample.kind === 'lava' && terrainSample.damagePerSecond > 0 && !this.activeVehicle) {
+      const fireResist = this.stats.activeDomain === 'fire' ? 0.45 : 0;
+      const heatResist = Math.min(0.65, this.armourExploration.heatResist || 0);
+      const effectiveDps = terrainSample.damagePerSecond * (1 - Math.max(fireResist, heatResist));
+      this.terrainHazardCarry += effectiveDps * dt;
+      if (this.terrainHazardCarry >= 1) {
+        const dmg = Math.floor(this.terrainHazardCarry);
+        this.terrainHazardCarry -= dmg;
+        this.stats.hp = Math.max(0, this.stats.hp - dmg);
+        this.spawnSparks(this.controller.position.clone().setY(this.controller.position.y + 0.35), 0xf97316, 4);
+        if (this.stats.hp <= 0) {
+          this.exitVehicle();
+          this.stats.hp = this.stats.maxHp;
+          this.stats.stamina = this.stats.maxStamina;
+          this.heatScore = 0;
+          this.stats.wantedLevel = 0;
+          this.controller.reset(0, 0, 16, Math.PI);
+          this.callbacks.onCipherComms('REBIND', 'Emergency Rebind tether triggered — pulled you clear of Ember Caldera.');
+        }
+      }
+    } else {
+      this.terrainHazardCarry = 0;
     }
 
     // Stamina Drain & Regeneration
@@ -4552,6 +4866,7 @@ export class FiveSleevesEngine {
     this.syncSurvivalStats();
     this.syncSurvivalMarkers();
     this.syncGatheringMarkers();
+    this.syncSpokeCaravans(dt, elapsed);
 
     // Mount stamina: boost (Shift at speed) drains the mount's pool;
     // cruising, idling and being dismounted all refill it.
@@ -4756,7 +5071,7 @@ export class FiveSleevesEngine {
       if (mount) this.playerRig.root.position.y += mount.seatHeight;
       this.playerRig.root.rotation.y = this.controller.yaw;
 
-      const groundY = groundHeightAt(this.controller.position.x, this.controller.position.z);
+      const groundY = resolveTerrainFloorY(this.controller.position.x, this.controller.position.z);
       this.playerShadow.position.set(this.controller.position.x, groundY + 0.03, this.controller.position.z);
       if (this.armourLantern && this.armourLantern.intensity > 0) {
         this.armourLantern.position.set(
@@ -4769,6 +5084,21 @@ export class FiveSleevesEngine {
       const shadowScale = Math.max(0.35, 1 - heightGap * 0.18);
       this.playerShadow.scale.setScalar(shadowScale);
 
+      const weaponPath = this.playerConfig.weaponModel || 'none';
+      const activeComboStyle: 'unarmed' | 'katana' | 'bo-staff' | 'blunt-maul' | 'gun' =
+        this.playerWeaponFireTimer > 0
+          ? 'gun'
+          : weaponPath === 'procedural:katana'
+            ? 'katana'
+            : weaponPath === 'procedural:bo-staff'
+              ? 'bo-staff'
+              : weaponPath === 'procedural:blunt-maul'
+                ? 'blunt-maul'
+                : this.playerAttackTimer > 0
+                  ? 'unarmed'
+                  : weaponPath !== 'none'
+                    ? 'gun'
+                    : 'unarmed';
       animateCharacterRig(
         this.playerRig,
         {
@@ -4784,7 +5114,9 @@ export class FiveSleevesEngine {
           wallSide: this.controller.wallSide,
           attackTimer: this.playerAttackTimer,
           castTimer: this.playerCastTimer,
-          isBlocking: false,
+          comboStep: this.storyComboStep,
+          comboStyle: activeComboStyle,
+          isBlocking: Boolean(this.keys['Semicolon'] || this.touchBlock || gp.block),
           hitFlashTimer: this.playerHitFlash,
           elapsed,
         },
@@ -4876,6 +5208,7 @@ export class FiveSleevesEngine {
       towerStabilized: this.stats.towerStabilized,
       weather: this.weather,
       groundHeightAt,
+      colliders: this.world.colliders,
       deployableCovers: this.deployableCovers,
       onSentryFire: (origin: THREE.Vector3, dir: THREE.Vector3, colorHex: number, damage = 14) => {
         const boltGroup = new THREE.Group();
@@ -5066,6 +5399,21 @@ export class FiveSleevesEngine {
       }
     }
     if (!nextPrompt.type) {
+      const car = nearestCaravanEntity(
+        this.caravanSnapshot, this.controller.position, CARAVAN_AID_RADIUS_METRES,
+      );
+      if (car) {
+        const capSpoke = car.spoke[0].toUpperCase() + car.spoke.slice(1);
+        nextPrompt = {
+          type: 'caravan',
+          targetId: car.spoke,
+          label: car.state === 'arrived'
+            ? `[E] Record ${capSpoke} caravan aid (${car.crates} crates)`
+            : `[E] Inspect ${capSpoke} relief caravan`,
+        };
+      }
+    }
+    if (!nextPrompt.type) {
       for (const npc of this.world.npcs) {
         if (Math.hypot(this.controller.position.x - npc.position.x, this.controller.position.z - npc.position.z) < 3.6) {
           nextPrompt = {
@@ -5249,11 +5597,15 @@ export class FiveSleevesEngine {
     }
 
     if (this.f1AttackTimer > 0) this.f1AttackTimer -= dt;
+    if (this.f1AttackTimer <= 0) this.f1FightMove = null;
     if (this.f2AttackTimer > 0) this.f2AttackTimer -= dt;
+    if (this.f2AttackTimer <= 0) this.f2FightMove = null;
     if (this.f1CastTimer > 0) this.f1CastTimer -= dt;
     if (this.f2CastTimer > 0) this.f2CastTimer -= dt;
     if (this.f1HitFlash > 0) this.f1HitFlash -= dt;
     if (this.f2HitFlash > 0) this.f2HitFlash -= dt;
+    if (this.f1DashTimer > 0) this.f1DashTimer -= dt;
+    if (this.f2DashTimer > 0) this.f2DashTimer -= dt;
 
     if (this.calloutTimer > 0) {
       this.calloutTimer -= dt;
@@ -5283,22 +5635,34 @@ export class FiveSleevesEngine {
       }
 
       const isLocal2P = this.fightState.vsMode === 'local-2p';
+      const gp = this.gamepadFrame;
       const keyDir =
         (this.keys['KeyD'] || (!isLocal2P && this.keys['ArrowRight']) ? 1 : 0) -
         (this.keys['KeyA'] || (!isLocal2P && this.keys['ArrowLeft']) ? 1 : 0);
+      const gpMoveX = Math.abs(gp.moveX) >= 0.25 ? gp.moveX : 0;
       const p1Dir = keyDir !== 0 ? keyDir
-        : Math.abs(this.touchMove.x) < 0.3 ? 0 : this.touchMove.x;
-      this.f1Blocking = Boolean(this.keys['KeyS'] || (!isLocal2P && this.keys['ArrowDown']) || this.touchBlock);
-      const p1Speed = this.f1Blocking ? 2.2 : (this.keys['ShiftLeft'] || this.touchSprint) ? 10.2 : 6.4;
-      this.fighter1Vel.x = THREE.MathUtils.damp(this.fighter1Vel.x, p1Dir * p1Speed, 14, dt);
+        : gpMoveX !== 0 ? gpMoveX
+          : Math.abs(this.touchMove.x) < 0.3 ? 0 : this.touchMove.x;
+      this.f1Blocking = Boolean(
+        this.keys['KeyS'] || (!isLocal2P && this.keys['ArrowDown']) || this.touchBlock || this.touchMove.z > 0.55 || gp.block || gp.crouch,
+      );
+      this.f1Crouching = this.f1Blocking && this.fighter1Pos.y <= 0.05;
+      const p1Speed = this.f1Blocking ? 2.2 : (this.keys['ShiftLeft'] || this.touchSprint || gp.sprint) ? 10.2 : 6.4;
+      if (this.f1DashTimer > 0) {
+        this.fighter1Vel.x = THREE.MathUtils.damp(this.fighter1Vel.x, Math.sign(this.fighter1Vel.x || this.f1Facing) * 11, 6, dt);
+      } else {
+        this.fighter1Vel.x = THREE.MathUtils.damp(this.fighter1Vel.x, p1Dir * p1Speed, 14, dt);
+      }
 
       if (isLocal2P) {
         const p2Dir = (this.keys['ArrowRight'] ? 1 : 0) - (this.keys['ArrowLeft'] ? 1 : 0);
         this.f2Blocking = Boolean(this.keys['ArrowDown']);
+        this.f2Crouching = this.f2Blocking && this.fighter2Pos.y <= 0.05;
         const p2Speed = this.f2Blocking ? 2.2 : 6.4;
         this.fighter2Vel.x = THREE.MathUtils.damp(this.fighter2Vel.x, p2Dir * p2Speed, 14, dt);
       } else if (isTraining) {
         this.f2Blocking = false;
+        this.f2Crouching = false;
         this.fighter2Vel.x = THREE.MathUtils.damp(this.fighter2Vel.x, 0, 12, dt);
       } else {
         this.f2AiDecisionTimer -= dt;
@@ -5315,11 +5679,15 @@ export class FiveSleevesEngine {
             this.f2AiAction = this.fightState.p2Energy >= 35 && this.fightRng() < 0.36 ? 'special' : 'approach';
           } else if (dist < 1.85 && this.f1Blocking && this.fightRng() < 0.4) {
             this.f2AiAction = 'throw';
-          } else if (dist < 2.25) {
+          } else if (dist < 2.35) {
             const r = this.fightRng();
-            if (r < 0.34) this.f2AiAction = 'light';
-            else if (r < 0.58) this.f2AiAction = 'heavy';
-            else if (r < 0.76) this.f2AiAction = 'block';
+            if (r < 0.16) this.f2AiAction = 'lp';
+            else if (r < 0.30) this.f2AiAction = 'lk';
+            else if (r < 0.43) this.f2AiAction = 'mp';
+            else if (r < 0.54) this.f2AiAction = 'mk';
+            else if (r < 0.64) this.f2AiAction = 'hp';
+            else if (r < 0.72) this.f2AiAction = 'hk';
+            else if (r < 0.86) this.f2AiAction = 'block';
             else this.f2AiAction = 'retreat';
           } else {
             this.f2AiAction = 'approach';
@@ -5327,18 +5695,29 @@ export class FiveSleevesEngine {
         }
 
         this.f2Blocking = this.f2AiAction === 'block';
+        this.f2Crouching = this.f2Blocking && this.fighter2Pos.y <= 0.05;
         let p2DesiredVx = 0;
         if (this.f2AiAction === 'approach') p2DesiredVx = Math.sign(dx) * (5.2 + stageAggro * 12);
         else if (this.f2AiAction === 'retreat') p2DesiredVx = -Math.sign(dx) * 4.5;
-        else if (this.f2AiAction === 'light') this.performFightAttack('p2', 'light');
-        else if (this.f2AiAction === 'heavy') this.performFightAttack('p2', 'heavy');
-        else if (this.f2AiAction === 'special') this.performFightAttack('p2', 'special');
-        else if (this.f2AiAction === 'throw') this.performFightAttack('p2', 'throw');
-        else if (this.f2AiAction === 'super') this.performFightAttack('p2', 'super');
+        else if (
+          this.f2AiAction === 'lp' ||
+          this.f2AiAction === 'mp' ||
+          this.f2AiAction === 'hp' ||
+          this.f2AiAction === 'lk' ||
+          this.f2AiAction === 'mk' ||
+          this.f2AiAction === 'hk' ||
+          this.f2AiAction === 'special' ||
+          this.f2AiAction === 'throw' ||
+          this.f2AiAction === 'super'
+        ) {
+          this.performFightAttack('p2', this.f2AiAction);
+        }
 
         this.fighter2Vel.x = THREE.MathUtils.damp(this.fighter2Vel.x, p2DesiredVx, 12, dt);
       }
     } else {
+      this.f1Crouching = false;
+      this.f2Crouching = false;
       this.fighter1Vel.x = THREE.MathUtils.damp(this.fighter1Vel.x, 0, 10, dt);
       this.fighter2Vel.x = THREE.MathUtils.damp(this.fighter2Vel.x, 0, 10, dt);
     }
@@ -5382,6 +5761,8 @@ export class FiveSleevesEngine {
         attackTimer: this.f1AttackTimer,
         castTimer: this.f1CastTimer,
         isBlocking: this.f1Blocking,
+        isCrouching: this.f1Crouching,
+        fightMove: this.f1AttackTimer > 0 ? this.f1FightMove : null,
         hitFlashTimer: this.f1HitFlash,
         elapsed,
       },
@@ -5399,6 +5780,8 @@ export class FiveSleevesEngine {
         attackTimer: this.f2AttackTimer,
         castTimer: this.f2CastTimer,
         isBlocking: this.f2Blocking,
+        isCrouching: this.f2Crouching,
+        fightMove: this.f2AttackTimer > 0 ? this.f2FightMove : null,
         hitFlashTimer: this.f2HitFlash,
         elapsed,
       },
@@ -5606,10 +5989,15 @@ export class FiveSleevesEngine {
     // the host locked a region, disaster machine + ambience at ~1Hz.
     this.atmosphereElapsed += dt;
     if (!this.atmosphereRegionLocked) {
-      this.atmosphereRegion = this.stats.zoneId === 'ashlands' ? 'fire'
-        : this.stats.zoneId === 'hydro-basin' ? 'water'
-        : this.stats.zoneId === 'tower-sector' ? 'dark'
-        : this.stats.zoneId === 'corridor' ? 'wind' : 'centre';
+      const playerDist = Math.hypot(this.controller.position.x, this.controller.position.z);
+      if (playerDist > 42 && this.world?.blueprint) {
+        this.atmosphereRegion = this.world.blueprint.regionAt(this.controller.position.x, this.controller.position.z) ?? 'centre';
+      } else {
+        this.atmosphereRegion = this.stats.zoneId === 'ashlands' ? 'fire'
+          : this.stats.zoneId === 'hydro-basin' ? 'water'
+          : this.stats.zoneId === 'tower-sector' ? 'dark'
+          : this.stats.zoneId === 'corridor' ? 'wind' : 'centre';
+      }
     }
     this.announceDisasterEvents(advanceDisaster(this.disasterState, dt, {
       elapsedSeconds: this.atmosphereElapsed, region: this.atmosphereRegion }));
@@ -5677,6 +6065,33 @@ export class FiveSleevesEngine {
       const dt = this.paused ? 0 : rawDt;
       const elapsed = this.clock.getElapsedTime() - this.elapsedOffsetSec
         - (this.paused ? (performance.now() - this.pauseStartedMs) / 1000 : 0);
+
+      this.gamepadFrame = this.gamepadPoller.poll();
+      if (this.gamepadFrame.hadActivity) {
+        this.callbacks.onGamepadActivity?.(this.gamepadFrame.name);
+      }
+      if (this.gamepadFrame.storyActions.includes('pause') || this.gamepadFrame.fightActions.includes('pause')) {
+        this.callbacks.onGamepadUiAction?.('pause');
+      } else if (this.mode === 'story' && !this.paused && this.gamepadFrame.storyActions.includes('map')) {
+        this.callbacks.onGamepadUiAction?.('map');
+      }
+      if (!this.paused) {
+        if (this.mode === 'story') {
+          for (const act of this.gamepadFrame.storyActions) {
+            if (act === 'swapWeapon') {
+              this.selectWeapon();
+            } else if (act !== 'pause' && act !== 'map') {
+              this.triggerAction(act);
+            }
+          }
+        } else if (this.mode === 'fighting' && this.fightState.phase === 'fight') {
+          for (const act of this.gamepadFrame.fightActions) {
+            if (act !== 'pause') {
+              this.triggerAction(act);
+            }
+          }
+        }
+      }
 
       this.animateAmbientWorld(dt, elapsed);
       if (!this.storySceneShot) this.updateProjectilesAndSparks(dt);

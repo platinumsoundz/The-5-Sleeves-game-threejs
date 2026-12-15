@@ -101,7 +101,7 @@ export function buildWildlifeModel(kind: string, region?: string): BuiltWildlife
       }
       if (pivots.tail) pivots.tail.rotation.y = pose.tailSway;
       ears.forEach((ear, i) => { ear.rotation.x = i === 0 ? pose.earFlick : 0; });
-      root.position.y += pose.bodyBob - pose.crouch;
+      root.position.y += Math.max(-0.14, pose.bodyBob - pose.crouch);
       root.rotation.x = pose.bodyPitch;
     },
     dispose() {

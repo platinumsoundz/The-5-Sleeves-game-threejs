@@ -33,8 +33,8 @@ import { MainMenu } from './components/MainMenu';
 import { TitleScreen } from './components/TitleScreen';
 import { PauseMenu } from './components/PauseMenu';
 import { TouchControls, type TouchAction } from './components/TouchControls';
-import { UnityBackground } from './components/UnityBackground';
-import { RegionLoadingArtStrip } from './components/HandoverMedia';
+import { type ActiveInputKind } from './game/inputManager';
+import { LoadingScreen } from './components/LoadingScreen';
 import type { PanelTab } from './components/PresentationPanel';
 // saveTransfer is dynamically imported in the export/import handlers —
 // it is only needed on those clicks, not for first paint.
@@ -60,12 +60,8 @@ const MinigamesHub = lazy(() => import('./components/MinigamesHub').then((m) => 
 const BattlePassPanel = lazy(() => import('./components/BattlePass').then((m) => ({ default: m.BattlePassPanel })));
 const ReplayControls = lazy(() => import('./components/Leaderboards').then((m) => ({ default: m.ReplayControls })));
 
-// On-demand / story-only UI: Tutorial opens from the menu button, and
-// PartyBar/WorldEventBanner only render in story mode (alongside the
-// already-lazy StoryHUD), so none of them belong in the entry chunk.
 const Tutorial = lazy(() => import('./components/Tutorial').then((m) => ({ default: m.Tutorial })));
 const PartyBar = lazy(() => import('./components/PartyBar').then((m) => ({ default: m.PartyBar })));
-const WorldEventBanner = lazy(() => import('./components/WorldEvents').then((m) => ({ default: m.WorldEventBanner })));
 const NpcStoryPanel = lazy(() => import('./components/NpcStoryPanel').then((m) => ({ default: m.NpcStoryPanel })));
 const StoryScene = lazy(() => import('./components/StoryScene').then((m) => ({ default: m.StoryScene })));
 const SleeveScreen = lazy(() => import('./components/SleeveScreen').then((m) => ({ default: m.SleeveScreen })));
@@ -73,15 +69,14 @@ import { sceneForQuest, type StoryScene as StorySceneDef } from './game/storySce
 import { createCheatSession } from './game/ranksCheats';
 import type { BossRushResultsView } from './components/BossRush';
 import type { RaidResultsView, RaidStartChoice } from './components/Raid';
-import { StyleRankPlaque, PersonalBestsPanel, PhotoModeOverlay } from './components/StyleBestsPhoto';
+import { StyleRankPlaque, PhotoModeOverlay } from './components/StyleBestsPhoto';
 import {
-  loadTutorialState, saveTutorialState, shouldAutoOpenTutorial, type TutorialState,
+  loadTutorialState, saveTutorialState, type TutorialState,
 } from './game/tutorial';
-import { SeasonalEventCard } from './components/SeasonalEvent';
 import { createParty, type PartyState } from './game/party';
 import { DEFAULT_PHOTO, PHOTO_FILTER_CSS, loadBests, saveBests, updateBests, type PersonalBests, type PhotoState } from './game/style-bests-photo';
 import {
-  bgmCueForMode, effectiveReducedMotion, effectiveScreenShake, loadSettings, saveSettings,
+  bgmCueForMode, effectiveReducedMotion, effectiveScreenShake, effectiveTouchUi, loadSettings, saveSettings,
   modeTransitionKind, startupOverlayModel, startupVideoUri, STARTUP_SESSION_KEY,
   TRANSITION_FADE_MS, unlockedAchievements, type PresentationSettings,
 } from './game/presentation';
@@ -118,7 +113,7 @@ import {
   raidStageIndex, raidUnlocked, recordRaidRun, resetRaidRecords, saveRaidRecords,
   totalRaidClears, type RaidDef, type RaidRecords,
 } from './game/raid';
-import { EmoteWheel, WardrobePanel, WardrobePlaque } from './components/Wardrobe';
+import { WardrobePanel, WardrobePlaque } from './components/Wardrobe';
 import { loadSeasonal, seasonalProgress, seasonalWindow } from './game/seasonal';
 import {
   claimDailyLogin, dailyLoginSummary, loadDailyLogin, saveDailyLogin,
@@ -341,28 +336,60 @@ export function App() {
   const [pauseOpen, setPauseOpen] = useState(false);
   const pauseStartedRef = useRef<number | null>(null);
   const [canResumeStory, setCanResumeStory] = useState(false);
-  // Touch overlay only on coarse-pointer / touch-capable devices; a first
-  // real touch on a hybrid laptop also turns it on.
-  const [touchUi, setTouchUi] = useState(() =>
+  const [settings, setSettings] = useState<PresentationSettings>(() => loadSettings());
+  // Latest settings for the async engine bootstrap (difficulty etc. may
+  // change in the menu before the Three.js chunk finishes loading).
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  // Auto-detect active input device: touch, keyboard+mouse, or gamepad.
+  // Switching to a controller or keyboard+mouse automatically hides the
+  // touch overlay when touchControls === 'auto' so HUD controls reclaim space.
+  const [activeInput, setActiveInput] = useState<ActiveInputKind>(() =>
     typeof window !== 'undefined'
-    && (window.matchMedia?.('(pointer: coarse)').matches === true || navigator.maxTouchPoints > 0));
+    && (window.matchMedia?.('(pointer: coarse)').matches === true || navigator.maxTouchPoints > 0)
+      ? 'touch'
+      : 'keyboard');
+  const lastTouchMsRef = useRef(0);
   useEffect(() => {
-    if (touchUi) return;
-    const onTouch = () => setTouchUi(true);
-    window.addEventListener('touchstart', onTouch, { once: true, passive: true });
-    return () => window.removeEventListener('touchstart', onTouch);
-  }, [touchUi]);
+    const onTouch = () => {
+      lastTouchMsRef.current = performance.now();
+      setActiveInput('touch');
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') {
+        lastTouchMsRef.current = performance.now();
+        setActiveInput('touch');
+      } else if (e.pointerType === 'mouse' && performance.now() - lastTouchMsRef.current > 750) {
+        setActiveInput('keyboard');
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key && e.key !== 'Unidentified') setActiveInput('keyboard');
+    };
+    const onGamepadConnected = () => setActiveInput('gamepad');
+    window.addEventListener('touchstart', onTouch, { passive: true });
+    window.addEventListener('pointerdown', onPointerDown, { passive: true });
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('gamepadconnected', onGamepadConnected);
+    return () => {
+      window.removeEventListener('touchstart', onTouch);
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('gamepadconnected', onGamepadConnected);
+    };
+  }, []);
+  const touchUi = effectiveTouchUi(settings, activeInput === 'touch');
+  const gamepadUiHandlerRef = useRef<(action: 'pause' | 'map') => void>(() => {});
   useEffect(() => {
     if (!titleOpen) return;
     try { setCanResumeStory(localStorage.getItem(STORY_SAVE_STORAGE_KEY) !== null); }
     catch { setCanResumeStory(false); }
   }, [titleOpen, mode]);
   const [assetsReady, setAssetsReady] = useState(false);
-  const [settings, setSettings] = useState<PresentationSettings>(() => loadSettings());
-  // Latest settings for the async engine bootstrap (difficulty etc. may
-  // change in the menu before the Three.js chunk finishes loading).
-  const settingsRef = useRef(settings);
-  settingsRef.current = settings;
+  const [loadProgress, setLoadProgress] = useState(12);
+  const [loadStage, setLoadStage] = useState('Initializing 3D renderer...');
+  const [loadingVisible, setLoadingVisible] = useState(true);
+  const [loadingFadingOut, setLoadingFadingOut] = useState(false);
   const muted = settings.muted;
   const cameraSensitivity = settings.cameraSensitivity;
   // Platinum Studioz launch overlay: once per session, skipped for
@@ -422,7 +449,7 @@ export function App() {
   const [dailyLoginNotice, setDailyLoginNotice] = useState('');
   const [party, setParty] = useState<PartyState>(() => createParty([]));
   const [tutorial, setTutorial] = useState<TutorialState>(() => loadTutorialState());
-  const [tutorialOpen, setTutorialOpen] = useState(() => shouldAutoOpenTutorial(loadTutorialState()));
+  const [tutorialOpen, setTutorialOpen] = useState(false);
   const [ladder, setLadder] = useState<ArenaLadderState>(() => loadLadder());
   // Active ladder match: rung being fought, fighter choice, banked result.
   const [arenaRun, setArenaRun] = useState<{ rung: number; useCustom: boolean; result: ArenaResult | null } | null>(null);
@@ -829,7 +856,15 @@ export function App() {
         setCipherOpen(true);
         appendCipherLog('CIPHER', 'Not Valerie. Not a copy. Cipher. Diagnostic link is open.');
       },
-      onAssetReady: () => setAssetsReady(true),
+      onAssetReady: () => {
+        setLoadProgress(100);
+        setLoadStage('Sector 01 ready');
+        setAssetsReady(true);
+      },
+      onLoadProgress: (progress: number, stage: string) => {
+        setLoadProgress(progress);
+        setLoadStage(stage);
+      },
       onReplayRecorded: (replay) => {
         // Sealed before the match-over state emits, so the arena/boss-rush
         // banking effects below can link this replay to their entry.
@@ -842,6 +877,8 @@ export function App() {
           : prev));
       },
         onPartyChange: (next) => setParty(next),
+        onGamepadActivity: () => setActiveInput('gamepad'),
+        onGamepadUiAction: (action) => gamepadUiHandlerRef.current(action),
       });
       engineRef.current = engine;
       engine.setCameraSensitivity(settingsRef.current.cameraSensitivity);
@@ -859,6 +896,20 @@ export function App() {
       engineRef.current = null;
     };
   }, [appendCipherLog, pushDamageNumber]);
+
+  useEffect(() => {
+    if (!loadingVisible) return;
+    if (assetsReady) {
+      setLoadingFadingOut(true);
+      const t = window.setTimeout(() => setLoadingVisible(false), 380);
+      return () => window.clearTimeout(t);
+    }
+    const safety = window.setTimeout(() => {
+      setLoadingFadingOut(true);
+      window.setTimeout(() => setLoadingVisible(false), 380);
+    }, 12000);
+    return () => window.clearTimeout(safety);
+  }, [assetsReady, loadingVisible]);
 
   const openPause = useCallback(() => {
     if (pauseStartedRef.current === null) pauseStartedRef.current = Date.now();
@@ -879,6 +930,16 @@ export function App() {
     }
     setPauseOpen(false);
   }, []);
+  gamepadUiHandlerRef.current = (action) => {
+    if (action === 'pause') {
+      if (pauseOpen) closePause();
+      else if (mode === 'story' || mode === 'fighting' || mode === 'customizer') openPause();
+    } else if (action === 'map' && mode === 'story' && !pauseOpen) {
+      setMapOpen((v) => !v);
+      setShopOpen(false);
+      setSkillsOpen(false);
+    }
+  };
   useEffect(() => {
     engineRef.current?.setPaused(pauseOpen);
     if (pauseOpen) engineRef.current?.clearTouchInput();
@@ -1133,6 +1194,12 @@ export function App() {
       | 'throw'
       | 'super'
       | 'launcher'
+      | 'lp'
+      | 'mp'
+      | 'hp'
+      | 'lk'
+      | 'mk'
+      | 'hk'
       | 'dash'
       | 'kick'
       | 'slam'
@@ -1766,11 +1833,19 @@ export function App() {
           onDone={() => setStartupDone(true)}
         />
       )}
+      {(!startup.show || startupDone) && (
+        <LoadingScreen
+          progress={loadProgress}
+          stage={loadStage}
+          visible={loadingVisible}
+          fadingOut={loadingFadingOut}
+        />
+      )}
       <div ref={canvasMountRef} role="img" aria-label={t('app.canvasLabel')} className="fixed inset-0 z-0 h-full w-full" style={{ filter: photo.open ? PHOTO_FILTER_CSS[photo.filter] : undefined }} />
       <main id="game-main" aria-label={t('app.mainLabel')} tabIndex={-1}>
-      <Suspense fallback={<div className="fixed inset-0 z-30" role="status"><UnityBackground context="loading" /><div className="absolute left-1/2 top-6 z-10 flex -translate-x-1/2 flex-col items-center gap-2"><div className="sleeves-glass sleeves-circuit rounded-xl px-4 py-2 text-xs text-zinc-200">{t('app.loading')}</div><RegionLoadingArtStrip /></div></div>}>
+      <Suspense fallback={<LoadingScreen progress={45} stage={t('app.loading')} visible fadingOut={false} />}>
 
-      {mode === 'menu' && titleOpen && !tutorialOpen && !panelTab && (!startup.show || startupDone) && (
+      {mode === 'menu' && titleOpen && !tutorialOpen && !panelTab && (!startup.show || startupDone) && !loadingVisible && (
         <TitleScreen
           assetsReady={assetsReady}
           canResume={canResumeStory}
@@ -1844,12 +1919,17 @@ export function App() {
           battlePassSummary={battlePassSummaryText(battlePass, battlePassWindow, battlePassRecords)}
           onOpenBattlePass={() => setBattlePassOpen(true)}
           dailySummary={dailyLoginSummary(dailyLogin)}
+          heroSummary={`${activeHeroName} · Lv.${bests.highestLevel} · Best Combo ${bests.bestCombo}`}
+          seasonalSummary={battlePassWindow.active
+            ? `${battlePassWindow.event.title} · ${battlePassWindow.daysLeft}d left`
+            : `${battlePassWindow.event.title} upcoming`}
           onExportSave={handleExportSave}
           onImportSave={handleImportSave}
           saveNotice={saveNotice}
           locale={settings.locale}
           onLocaleChange={(locale: LocaleCode) => setSettings((prev) => ({ ...prev, locale }))}
           onBackToTitle={() => setTitleOpen(true)}
+          activeInput={activeInput}
         />
       )}
 
@@ -2099,7 +2179,7 @@ export function App() {
         />
       )}
 
-      {((mode === 'menu' && !titleOpen) || mode === 'customizer') && !wardrobeOpen && (
+      {mode === 'customizer' && !wardrobeOpen && (
         <WardrobePlaque heroName={activeHeroName} state={wardrobe} milestones={wardrobeMilestones} />
       )}
       {wardrobeNotice && (
@@ -2117,19 +2197,8 @@ export function App() {
           {mountNotice}
         </div>
       )}
-      {!titleOpen && !pauseOpen && !panelTab && !wardrobeOpen && !recordsOpen && !prestigeOpen && !guildOpen && !marketplaceOpen && !homeBaseOpen && !armouryOpen && !mountsOpen && !minigamesOpen && !battlePassOpen && !tutorialOpen
-        && !(photo.open && photo.hideUi) && !(mode === 'fighting' && playback) && (
-        <EmoteWheel
-          open={emoteOpen}
-          onToggle={() => setEmoteOpen((v) => !v)}
-          onEmote={handleEmote}
-          active={activeEmote(emoteState, emoteNowMs)}
-          cooldownRemainingMs={emoteCooldownRemainingMs(emoteState, emoteNowMs)}
-          reducedMotion={effectiveReducedMotion(settings)}
-        />
-      )}
 
-      {(mode === 'story' || mode === 'fighting' || mode === 'customizer') && !pauseOpen && !photo.open && !activeStoryScene && (
+      {mode === 'customizer' && !pauseOpen && !photo.open && !activeStoryScene && (
         <button
           type="button"
           className="sleeves-chip sleeves-pause-btn"
@@ -2148,6 +2217,7 @@ export function App() {
           scale={settings.touchScale}
           opacity={settings.touchOpacity}
           leftHanded={settings.touchLeftHanded}
+          allowMouseTest={settings.touchControls === 'on'}
           onMove={handleTouchMove}
           onHeld={handleTouchHeld}
           onAction={(action: TouchAction) => {
@@ -2175,6 +2245,9 @@ export function App() {
             setActiveStoryScene(sceneForQuest(missions.find((m) => m.status === 'active')?.id ?? null));
           } : undefined}
           onPhoto={(mode === 'story' || mode === 'fighting') ? () => { closePause(); setPhoto((v) => ({ ...v, open: true })); } : undefined}
+          touchControls={settings.touchControls}
+          onTouchControlsChange={(tc) => setSettings((prev) => ({ ...prev, touchControls: tc }))}
+          activeInput={activeInput}
         />
       )}
 
@@ -2199,31 +2272,8 @@ export function App() {
         />
       )}
 
-      {mode === 'menu' && !titleOpen && <PersonalBestsPanel bests={bests} />}
-      {mode === 'story' && prestige.tier > 0 && !(photo.open && photo.hideUi) && (
-        <div
-          className="sleeves-prestige-badge sleeves-glass sleeves-circuit"
-          role="status"
-          aria-label={`New Game plus ${prestige.tier}, ${prestigeTitle(prestige.tier)}. Story enemies are prestige-scaled.`}
-        >
-          NG+{prestige.tier} • {prestigeTitle(prestige.tier)}
-        </div>
-      )}
-      {mode === 'menu' && !titleOpen && <SeasonalEventCard stats={stats} onBadgesChange={setSeasonalBadges} />}
-      {(mode === 'story' || (mode === 'fighting' && !playback)) && !photo.open && (
-        <button className="sleeves-chip sleeves-photo-btn" onClick={() => setPhoto((v) => ({ ...v, open: true }))} aria-label={t('app.photoLabel')}>{t('app.photo')}</button>
-      )}
       <PhotoModeOverlay photo={photo} onChange={setPhoto} onCreateShareCard={handleCreateShareCard} />
       {mode === 'fighting' && !playback && !(photo.open && photo.hideUi) && <StyleRankPlaque fight={fightState} />}
-      {mode === 'story' && !(photo.open && photo.hideUi) && (
-        <PartyBar
-          party={party}
-          difficulty={settings.difficulty}
-          onCommand={(c, scope) => engineRef.current?.issuePartyCommand(c, scope)}
-          onCycle={() => engineRef.current?.cyclePartySelection()}
-          onSelectMember={(id) => engineRef.current?.selectPartyMember(id)}
-        />
-      )}
       {mode === 'fighting' && raidRun && !playback && !(photo.open && photo.hideUi) && (
         <PartyBar
           party={party}
@@ -2232,12 +2282,6 @@ export function App() {
           onCycle={() => engineRef.current?.cyclePartySelection()}
           onSelectMember={(id) => engineRef.current?.selectPartyMember(id)}
         />
-      )}
-      {mode === 'story' && !(photo.open && photo.hideUi) && (
-        <WorldEventBanner stats={stats} boss={bossStatus} />
-      )}
-      {mode === 'story' && !(photo.open && photo.hideUi) && (
-        <SeasonalEventCard stats={stats} compact onBadgesChange={setSeasonalBadges} />
       )}
       {mode === 'story' && !(photo.open && photo.hideUi) && (
         <StoryHUD
@@ -2304,6 +2348,26 @@ export function App() {
           onToggleMount={handleToggleMount}
           onOpenMounts={() => setMountsOpen(true)}
           onOpenNpcStory={() => { setNpcDialogueId(null); setNpcStoryOpen(true); }}
+          touchUi={touchUi}
+          activeInput={activeInput}
+          onOpenPause={openPause}
+          onOpenSleeve={() => setSleeveOpen(true)}
+          onOpenStoryScene={() => setActiveStoryScene(sceneForQuest(missions.find((m) => m.status === 'active')?.id ?? null))}
+          onOpenPhoto={() => setPhoto((v) => ({ ...v, open: true }))}
+          prestigeTier={prestige.tier}
+          prestigeLabel={prestigeTitle(prestige.tier)}
+          party={party}
+          difficulty={settings.difficulty}
+          onPartyCommand={(c, scope) => engineRef.current?.issuePartyCommand(c, scope)}
+          onCycleParty={() => engineRef.current?.cyclePartySelection()}
+          onSelectPartyMember={(id) => engineRef.current?.selectPartyMember(id)}
+          onSeasonalBadgesChange={setSeasonalBadges}
+          emoteOpen={emoteOpen}
+          onToggleEmote={() => setEmoteOpen((v) => !v)}
+          onEmote={handleEmote}
+          activeEmote={activeEmote(emoteState, emoteNowMs)}
+          emoteCooldownRemainingMs={emoteCooldownRemainingMs(emoteState, emoteNowMs)}
+          reducedMotion={effectiveReducedMotion(settings)}
         />
       )}
 
@@ -2328,13 +2392,6 @@ export function App() {
         />
       )}
 
-      {mode === 'story' && !sleeveOpen && !(photo.open && photo.hideUi) && (
-        <button type="button" className="sleeves-chip sleeves-photo-btn" style={{ top: 'auto', bottom: 148 }}
-          aria-label="Open Sleeve Screen tablet: navigation, map, inventory, skills, media, settings. Slash key."
-          onClick={() => setSleeveOpen(true)}>
-          Sleeve Screen [/]
-        </button>
-      )}
       {mode === 'story' && sleeveOpen && (
         <SleeveScreen
           stats={stats}
@@ -2346,13 +2403,6 @@ export function App() {
           onOpenSettings={() => setPanelTab('settings')}
           onMusicTrackChange={handleMusicTrackChange}
         />
-      )}
-      {mode === 'story' && !activeStoryScene && !npcStoryOpen && !(photo.open && photo.hideUi) && (
-        <button type="button" className="sleeves-chip sleeves-photo-btn" style={{ top: 'auto', bottom: 96 }}
-          aria-label="Watch the staged story scene for the current objective. Skippable."
-          onClick={() => setActiveStoryScene(sceneForQuest(missions.find((m) => m.status === 'active')?.id ?? null))}>
-          ▶ Story scene
-        </button>
       )}
       {mode === 'story' && activeStoryScene && (
         <StoryScene
@@ -2405,6 +2455,10 @@ export function App() {
             elapsedLabel: formatRunTime(raidRun.finalElapsedMs ?? raidClockMs),
             raidTitle: raidById(raidRun.raidId)?.title ?? 'Raid',
           } : null}
+          touchUi={touchUi}
+          activeInput={activeInput}
+          onOpenPause={openPause}
+          onOpenPhoto={() => setPhoto((v) => ({ ...v, open: true }))}
         />
       )}
 

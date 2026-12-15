@@ -78,8 +78,8 @@ export const SleeveScreen: React.FC<Props> = ({
       <div
         ref={panelRef} role="dialog" aria-modal="true" aria-labelledby="sleeve-screen-title" tabIndex={-1}
         data-transition-route={plan.route} data-transition-ms={plan.durationMs}
-        className="sleeves-glass sleeves-circuit relative z-10 max-h-[92dvh] w-full max-w-3xl overflow-y-auto rounded-2xl p-5 shadow-2xl"
-        style={{ aspectRatio: SLEEVE_SCREEN.aspect.replace(':', '/'), borderColor: theme, boxShadow: `0 0 32px ${theme}55` }}
+        className="sleeves-glass sleeves-circuit relative z-10 max-h-[92dvh] w-full max-w-3xl overflow-y-auto rounded-2xl p-4 shadow-2xl sm:aspect-[16/10] sm:p-5"
+        style={{ borderColor: theme, boxShadow: `0 0 32px ${theme}55` }}
       >
         <div className="flex items-start justify-between gap-3 border-b border-zinc-800 pb-3">
           <div>

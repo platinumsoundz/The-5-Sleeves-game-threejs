@@ -195,6 +195,7 @@ interface EmoteWheelProps {
   active: EmoteDef | null;
   cooldownRemainingMs: number;
   reducedMotion: boolean;
+  inline?: boolean;
 }
 
 /**
@@ -203,7 +204,7 @@ interface EmoteWheelProps {
  * not animated — see characterBuilder.applyEmotePoseToRig).
  */
 export const EmoteWheel: React.FC<EmoteWheelProps> = ({
-  open, onToggle, onEmote, active, cooldownRemainingMs, reducedMotion,
+  open, onToggle, onEmote, active, cooldownRemainingMs, reducedMotion, inline = false,
 }) => {
   const cooling = cooldownRemainingMs > 0;
   useEffect(() => {
@@ -228,7 +229,12 @@ export const EmoteWheel: React.FC<EmoteWheelProps> = ({
         </div>
       )}
       {open && (
-        <div id="sleeves-emote-wheel" className="sleeves-emote-wheel sleeves-glass sleeves-circuit" role="group" aria-label="Emotes">
+        <div
+          id="sleeves-emote-wheel"
+          className={`${inline ? 'sleeves-emote-wheel-inline' : 'sleeves-emote-wheel'} sleeves-glass sleeves-circuit`}
+          role="group"
+          aria-label="Emotes"
+        >
           <div className="sleeves-emote-head">
             <span>Emotes</span>
             <span aria-live="polite">
@@ -253,16 +259,18 @@ export const EmoteWheel: React.FC<EmoteWheelProps> = ({
           </div>
         </div>
       )}
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={open}
-        aria-controls="sleeves-emote-wheel"
-        aria-label={open ? 'Close emote wheel' : 'Open emote wheel (period key)'}
-        className="sleeves-chip sleeves-emote-toggle"
-      >
-        <Smile className="h-4 w-4" /> Emote (.)
-      </button>
+      {!inline && (
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          aria-controls="sleeves-emote-wheel"
+          aria-label={open ? 'Close emote wheel' : 'Open emote wheel (period key)'}
+          className="sleeves-chip sleeves-emote-toggle"
+        >
+          <Smile className="h-4 w-4" /> Emote (.)
+        </button>
+      )}
     </>
   );
 };

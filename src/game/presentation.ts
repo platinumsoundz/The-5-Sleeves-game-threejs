@@ -200,6 +200,8 @@ export function bgmCueForMode(mode: GameMode): BgmCue {
   return BGM_CUES.find((c) => c.context === mode) ?? BGM_CUES[0];
 }
 
+export type TouchControlMode = 'auto' | 'on' | 'off';
+
 export interface PresentationSettings {
   textSize: 'normal' | 'large' | 'extra-large';
   highContrast: boolean;
@@ -215,6 +217,7 @@ export interface PresentationSettings {
   /** UI language (i18n/locales.ts). Persisted with the rest of settings. */
   locale: LocaleCode;
   /** Touch controls layout (TouchControls.tsx), like the 3D game. */
+  touchControls: TouchControlMode;
   touchScale: number; // 0.8..1.3
   touchOpacity: number; // 0.4..1
   touchLeftHanded: boolean;
@@ -232,6 +235,7 @@ export const DEFAULT_SETTINGS: PresentationSettings = {
   screenShake: true,
   difficulty: DEFAULT_DIFFICULTY,
   locale: DEFAULT_LOCALE,
+  touchControls: 'auto',
   touchScale: 1,
   touchOpacity: 1,
   touchLeftHanded: false,
@@ -263,10 +267,17 @@ export function sanitizeSettings(raw: unknown): PresentationSettings {
     // Unknown/corrupt locale values land on the source locale; a missing
     // field (pre-i18n save) is handled by loadSettings' first-run detect.
     locale: isLocaleCode(r.locale) ? r.locale : DEFAULT_LOCALE,
+    touchControls: r.touchControls === 'on' || r.touchControls === 'off' ? r.touchControls : 'auto',
     touchScale: clampFinite(r.touchScale, DEFAULT_SETTINGS.touchScale, 0.8, 1.3),
     touchOpacity: clampFinite(r.touchOpacity, DEFAULT_SETTINGS.touchOpacity, 0.4, 1),
     touchLeftHanded: r.touchLeftHanded === true,
   };
+}
+
+export function effectiveTouchUi(s: PresentationSettings, deviceHasTouch: boolean): boolean {
+  if (s.touchControls === 'on') return true;
+  if (s.touchControls === 'off') return false;
+  return deviceHasTouch;
 }
 
 export function loadSettings(): PresentationSettings {

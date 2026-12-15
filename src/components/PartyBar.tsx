@@ -16,9 +16,10 @@ import { difficultyProfile, type DifficultyId } from '../game/difficulty';
  * first, then Shift-click) orders just that companion. Alt+1..5/0 do the
  * same from the keyboard, Alt+Tab cycles the selected companion.
  */
-export function PartyBar({ party, difficulty, onCommand, onCycle, onSelectMember }: {
+export function PartyBar({ party, difficulty, inline = false, onCommand, onCycle, onSelectMember }: {
   party: PartyState;
   difficulty: DifficultyId;
+  inline?: boolean;
   onCommand: (c: PartyCommand, scope: 'selected' | 'all') => void;
   onCycle: () => void;
   onSelectMember: (id: string) => void;
@@ -27,7 +28,7 @@ export function PartyBar({ party, difficulty, onCommand, onCycle, onSelectMember
   const profile = difficultyProfile(difficulty);
   const selected = party.members.find((m) => m.id === party.selectedId);
   return (
-    <div className="sleeves-party" role="region" aria-label="Party commands">
+    <div className={inline ? 'sleeves-party-inline' : 'sleeves-party'} role="region" aria-label="Party commands">
       <div className="sleeves-party-head">
         <span>PARTY</span>
         <span aria-live="polite">{summariseParty(party)}</span>

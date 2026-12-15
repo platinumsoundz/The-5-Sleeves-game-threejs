@@ -13,10 +13,11 @@ import {
 export const SeasonalEventCard: React.FC<{
   stats: PlayerStats;
   compact?: boolean;
+  inline?: boolean;
   /** Reports earned badges up (wardrobe unlock source). */
   onBadgesChange?: (badges: string[]) => void;
-}> = ({ stats, compact, onBadgesChange }) => {
-  const [open, setOpen] = useState(false);
+}> = ({ stats, compact, inline = false, onBadgesChange }) => {
+  const [open, setOpen] = useState(inline);
   const [state, setState] = useState<SeasonalState>(() => loadSeasonal());
   const [now, setNow] = useState(() => new Date());
   const win = useMemo(() => seasonalWindow(now), [now]);
@@ -55,7 +56,7 @@ export const SeasonalEventCard: React.FC<{
 
   return (
     <section
-      className={`sleeves-seasonal sleeves-glass sleeves-circuit${compact ? ' sleeves-seasonal-compact' : ''}`}
+      className={`${inline ? 'sleeves-seasonal-inline' : 'sleeves-seasonal'} sleeves-glass sleeves-circuit${compact && !inline ? ' sleeves-seasonal-compact' : ''}`}
       aria-label={`${win.event.title} seasonal event`}
     >
       <div className="sleeves-seasonal-head">

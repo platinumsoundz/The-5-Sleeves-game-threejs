@@ -5,8 +5,10 @@ import { DISEASE_INFO, WEATHER_OPTIONS, WORLD_ZONES } from '../game/canon';
 import {
   ATLAS_DISC,
   ATLAS_ROADS,
+  ATLAS_SETTLEMENTS,
   atlasMapMarkers,
   atlasPointPercent,
+  atlasToDiorama,
   fastTravelDestinations,
 } from '../game/atlasMirror';
 import { REGION_DRESSING, REGION_DRESSING_TOTALS } from '../game/regionDressing';
@@ -17,7 +19,8 @@ import { NAV_MAP_REGIONS, handoverMediaUri, navMapSlot, type NavMapRegion } from
 import {
   dioramaDiscPercent, headingDegFromYaw, tacticalDiameterPercent, tacticalPercent,
 } from '../game/mapProjection';
-import { atlasToDiorama, ATLAS_SETTLEMENTS } from '../game/atlasMirror';
+
+type MapTab = 'tactical' | 'atlas' | 'regions';
 
 interface WorldMapModalProps {
   stats: PlayerStats;
@@ -25,15 +28,6 @@ interface WorldMapModalProps {
   onClose: () => void;
 }
 
-// Tactical bounds come from mapProjection: a square +/-84, one
-// scale for x and z, covering the on-foot clamp (r82) and every
-// settlement (r75). The old 136x124 rectangle stretched distances
-// and headings, and clamped the player to the edge at settlements.
-
-// Locked Blueprint A disc for the display-only atlas below: exact atlas
-// coordinates from atlasMirror, not this sector's local world coordinates.
-// Fast-travel destinations resolve to those exact coordinates but stay
-// locked/candidate-only — no travel is enabled here.
 const ATLAS_SETTLEMENT_MARKERS = atlasMapMarkers(['settlement']);
 const ATLAS_TOWER_MARKERS = atlasMapMarkers(['tower']);
 const ATLAS_ROAD_LINES = ATLAS_ROADS.map((road) => ({
@@ -45,9 +39,6 @@ const FAST_TRAVEL_DESTINATIONS = fastTravelDestinations();
 const DISC_RING_SETTLEMENTS = (ATLAS_DISC.settlementRingRadius / ATLAS_DISC.radius) * 50;
 const DISC_RING_TOWERS = (ATLAS_DISC.towerRingRadius / ATLAS_DISC.radius) * 50;
 
-// Region dressing (Wind -> Water -> Earth -> Fire -> Dark): display-only scenery
-// placements, enemy markers and quest previews from game/regionDressing.
-// Nothing here spawns, unlocks or rewards; Dark is not a domain.
 const DRESSING_DOTS = REGION_DRESSING.flatMap((dressing) => [
   ...dressing.placements.map((placement) => ({
     id: placement.id,
@@ -71,11 +62,9 @@ function mapPercent(x: number, z: number): { left: string; top: string } {
   return { left, top };
 }
 
-// Settlement markers on the tactical map (diorama positions, r75).
 const TACTICAL_SETTLEMENTS = ATLAS_SETTLEMENTS.filter((entry) => !entry.isCentre).map(
   (entry) => ({ id: entry.id, label: entry.label, ...atlasToDiorama(entry.position) }),
 );
-// Spoke roads centre -> rim, as tactical-map line endpoints.
 const TACTICAL_ROADS = ATLAS_ROADS.map((road) => {
   const end = atlasToDiorama(road.points[road.points.length - 1]);
   const start = tacticalPercent(0, 0);
@@ -85,8 +74,7 @@ const TACTICAL_ROADS = ATLAS_ROADS.map((road) => {
 
 export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, onClose }) => {
   const panelRef = useRef<HTMLDivElement | null>(null);
-  // Exact Blueprint A navigation image over the drawn atlas; on error
-  // the drawn SVG remains (never blank). Dark is a region, not a domain.
+  const [tab, setTab] = useState<MapTab>('tactical');
   const [navRegion, setNavRegion] = useState<NavMapRegion>('whole');
   const [navFailed, setNavFailed] = useState(false);
   const navUri = handoverMediaUri(navMapSlot(navRegion));
@@ -107,18 +95,18 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
   const northDeckPt = mapPercent(0, -34.5);
 
   return (
-    <div className="sleeves-shell pointer-events-auto fixed inset-0 z-30 flex items-center justify-center p-4">
+    <div className="sleeves-shell pointer-events-auto fixed inset-0 z-30 flex items-center justify-center p-2 sm:p-4">
       <UnityBackground context="pause" />
-      <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby="world-map-title" tabIndex={-1} className="sleeves-glass sleeves-circuit relative z-10 max-h-[90dvh] w-full max-w-4xl overflow-y-auto rounded-2xl p-5 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
-          <div className="flex items-center gap-2.5">
-            <span className="rounded-lg bg-emerald-500/20 p-2 text-emerald-400">
+      <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby="world-map-title" tabIndex={-1} className="sleeves-glass sleeves-circuit relative z-10 flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl p-3.5 shadow-2xl sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-zinc-800 pb-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="shrink-0 rounded-lg bg-emerald-500/20 p-2 text-emerald-400">
               <Compass className="h-4 w-4" />
             </span>
-            <div>
+            <div className="min-w-0">
               <h3 id="world-map-title" className="sleeves-heading">Sector 01 Open-World Tactical Map</h3>
               <p className="text-xs text-zinc-400">
-                2036 Post-Collapse Open World · Sanctuary, Crater Outpost, Hydro Docks, Vehicles &amp; Tower 01 [M]
+                2036 Open World · Central ±84m &amp; Outer Frontier ±142m · Settlements, Glider Decks &amp; Tower 01 [M]
               </p>
             </div>
           </div>
@@ -132,682 +120,517 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
           </button>
         </div>
 
-        <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
-          {/* Interactive 2D World Map Canvas */}
-          <div className="relative aspect-square w-full overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900 lg:col-span-2" role="img" aria-label={`Tactical map of Sector 01. You are in ${activeZone.name}. Tower 01 is north, Sanctuary south-west, Hydro Docks east.`}>
-            {/* Grid Lines */}
-            <div
-              className="pointer-events-none absolute inset-0 opacity-20"
-              style={{
-                backgroundImage:
-                  'linear-gradient(to right, #52525b 1px, transparent 1px), linear-gradient(to bottom, #52525b 1px, transparent 1px)',
-                backgroundSize: '12.5% 12.5%',
-              }}
-            />
-
-            {/* Sector Transit Roadways at their true world extents:
-                NS x[-3,3] z[-54,58], EW x[-57,57] z[2.7,8.3] */}
-            <div
-              className="pointer-events-none absolute bg-zinc-800/75"
-              style={{
-                left: mapPercent(-3, 0).left, top: mapPercent(0, -54).top,
-                width: `${tacticalDiameterPercent(3)}%`,
-                height: `${((58 + 54) / 168) * 100}%`,
-              }}
-            />
-            <div
-              className="pointer-events-none absolute bg-zinc-800/75"
-              style={{
-                left: mapPercent(-57, 0).left, top: mapPercent(0, 2.7).top,
-                width: `${(114 / 168) * 100}%`,
-                height: `${(5.6 / 168) * 100}%`,
-              }}
-            />
-            {/* Blueprint A spoke roads + settlements (diorama scale) */}
-            <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
-              {TACTICAL_ROADS.map((road) => (
-                <line
-                  key={road.id}
-                  x1={road.start.xPercent} y1={road.start.yPercent}
-                  x2={road.finish.xPercent} y2={road.finish.yPercent}
-                  className="stroke-cyan-300/35" strokeWidth={0.7}
-                >
-                  <title>{road.label}</title>
-                </line>
-              ))}
-            </svg>
-            {TACTICAL_SETTLEMENTS.map((settlement) => (
-              <div
-                key={settlement.id}
-                className="absolute -translate-x-1/2 -translate-y-1/2 text-center"
-                style={mapPercent(settlement.x, settlement.z)}
-                title={settlement.label}
-              >
-                <div className="mx-auto h-3 w-3 rounded-full border-2 border-white bg-emerald-500 shadow" />
-                <span className="mt-0.5 block whitespace-nowrap text-[9px] font-bold text-emerald-200">
-                  {settlement.label.replace(' Settlement', '').replace(' (Darkness-spirit identity — not a domain)', '')}
-                </span>
-              </div>
-            ))}
-
-            {/* North Tower Sector 01 Zone */}
-            <div
-              className="pointer-events-none absolute border border-purple-500/40 bg-purple-950/35"
-              style={{ left: '16%', top: '3%', width: '68%', height: '34%' }}
+        {/* Navigation Tabs */}
+        <div className="mt-3 flex flex-wrap gap-1.5" role="tablist" aria-label="World map views">
+          {[
+            { id: 'tactical' as const, label: 'Sector Tactical Map' },
+            { id: 'atlas' as const, label: 'Blueprint A Disc Atlas' },
+            { id: 'regions' as const, label: 'Region Dressing' },
+          ].map((entry) => (
+            <button
+              key={entry.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === entry.id}
+              onClick={() => setTab(entry.id)}
+              className={`min-h-10 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                tab === entry.id
+                  ? 'border-emerald-400 bg-emerald-950/60 text-emerald-200'
+                  : 'border-zinc-800 bg-zinc-900/75 text-zinc-400 hover:text-zinc-200'
+              }`}
             >
-              <span className="p-2 text-[10px] font-bold text-purple-300">North Tower Sector 01 &amp; Citadel</span>
-            </div>
-
-            {/* West Blighted Ashlands */}
-            <div
-              className="pointer-events-none absolute border border-amber-500/35 bg-amber-950/25"
-              style={{ left: '2%', top: '38%', width: '34%', height: '56%' }}
-            >
-              <span className="p-2 text-[10px] font-bold text-amber-300">West Blighted Ashlands</span>
-            </div>
-
-            {/* East Storm & Forge Ridge */}
-            <div
-              className="pointer-events-none absolute border border-sky-500/35 bg-sky-950/25"
-              style={{ right: '2%', top: '38%', width: '34%', height: '56%' }}
-            >
-              <span className="block p-2 text-right text-[10px] font-bold text-sky-300">
-                East Storm &amp; Forge Ridge
-              </span>
-            </div>
-
-            {/* Settlement Sanctuary Safe Ring */}
-            <div
-              className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-dashed border-emerald-400/70 bg-emerald-500/10"
-              style={{
-                left: sanctuaryPt.left,
-                top: sanctuaryPt.top,
-                width: `${tacticalDiameterPercent(12.1)}%`,
-                height: `${tacticalDiameterPercent(12.1)}%`,
-              }}
-            >
-              <div className="mt-1.5 text-center text-[10px] font-bold text-emerald-300">
-                Sanctuary (Safe)
-              </div>
-            </div>
-
-            {/* Glider Launch Decks */}
-            {[
-              { pt: westDeckPt, label: 'Ashlands Glider Tower' },
-              { pt: eastDeckPt, label: 'Forge Skyline Deck' },
-              { pt: northDeckPt, label: 'Citadel Lookout' },
-            ].map((deck, idx) => (
-              <div
-                key={`deck-${idx}`}
-                className="absolute -translate-x-1/2 -translate-y-1/2"
-                style={deck.pt}
-                title={deck.label}
-              >
-                <div className="h-3 w-3 rounded-sm border border-sky-200 bg-sky-500/80" />
-              </div>
-            ))}
-
-            {/* Training Dojo Pad */}
-            <div
-              className="absolute -translate-x-1/2 -translate-y-1/2"
-              style={trainingPt}
-              title="Sanctuary Training Dojo Pad"
-            >
-              <div className="h-3 w-3 rounded-full border border-amber-200 bg-amber-500/80" />
-            </div>
-
-            {/* Rebind Tower 01 */}
-            <div
-              className="absolute -translate-x-1/2 -translate-y-1/2 text-center"
-              style={towerPt}
-              title="Rebind Tower 01"
-            >
-              <div className="mx-auto h-4 w-4 rotate-45 border-2 border-white bg-purple-500 shadow" />
-              <span className="mt-1 block whitespace-nowrap text-[10px] font-bold text-purple-200">
-                Tower 01
-              </span>
-            </div>
-
-            {/* Cipher Terminal */}
-            <div
-              className="absolute -translate-x-1/2 -translate-y-1/2"
-              style={cipherPt}
-              title="Cipher Terminal"
-            >
-              <div className="h-2.5 w-2.5 rounded-sm border border-sky-200 bg-sky-400" />
-            </div>
-
-            {/* Settlement Scout */}
-            <div
-              className="absolute -translate-x-1/2 -translate-y-1/2"
-              style={scoutPt}
-              title="Settlement Scout"
-            >
-              <div className="h-2.5 w-2.5 rounded-sm border border-amber-200 bg-amber-400" />
-            </div>
-
-            {/* Elemental Pylons */}
-            {minimap.pylons.map((p, idx) => (
-              <div
-                key={`map-pylon-${idx}`}
-                className="absolute -translate-x-1/2 -translate-y-1/2"
-                style={mapPercent(p.x, p.z)}
-                title={`Elemental Pylon (${p.activated ? 'Aligned' : 'Dormant'})`}
-              >
-                <div
-                  className="flex h-4 w-4 items-center justify-center rounded border border-white text-[9px] font-black text-zinc-950"
-                  style={{ backgroundColor: p.color, opacity: p.activated ? 1 : 0.65 }}
-                >
-                  {p.label ?? 'P'}
-                </div>
-              </div>
-            ))}
-
-            {/* Med-Pods */}
-            {minimap.medPods.map((pod, idx) => (
-              <div
-                key={`map-pod-${idx}`}
-                className="absolute -translate-x-1/2 -translate-y-1/2"
-                style={mapPercent(pod.x, pod.z)}
-                title="Rebind Med-Pod"
-              >
-                <div
-                  className={`h-2.5 w-2.5 rounded-full border border-white ${
-                    pod.ready ? 'bg-teal-400' : 'bg-zinc-600'
-                  }`}
-                />
-              </div>
-            ))}
-
-            {/* Deployable Cover */}
-            {(minimap.covers ?? []).map((cov, idx) => (
-              <div
-                key={`map-cover-${idx}`}
-                className="absolute -translate-x-1/2 -translate-y-1/2"
-                style={mapPercent(cov.x, cov.z)}
-                title="Hardlight Shield Cover"
-              >
-                <div className="h-2 w-3.5 rounded-sm border border-emerald-200 bg-emerald-500" />
-              </div>
-            ))}
-
-            {/* Shards */}
-            {minimap.coins.map((c, idx) => (
-              <div
-                key={`map-coin-${idx}`}
-                className="absolute h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-emerald-400"
-                style={mapPercent(c.x, c.z)}
-              />
-            ))}
-
-            {/* Unopened Supply Crates */}
-            {(minimap.crates ?? [])
-              .filter((cr) => !cr.opened)
-              .map((cr, idx) => (
-                <div
-                  key={`map-crate-${idx}`}
-                  className="absolute -translate-x-1/2 -translate-y-1/2"
-                  style={mapPercent(cr.x, cr.z)}
-                  title="Rebind Supply Crate [E]"
-                >
-                  <div className="h-2.5 w-2.5 rotate-45 border border-cyan-200 bg-cyan-400" />
-                </div>
-              ))}
-
-            {/* Friendly NPCs */}
-            {(minimap.npcs ?? []).map((npc, idx) => (
-              <div
-                key={`map-npc-${idx}`}
-                className="absolute -translate-x-1/2 -translate-y-1/2"
-                style={mapPercent(npc.x, npc.z)}
-                title={`Friendly NPC (${npc.role})`}
-              >
-                <div className="h-2.5 w-2.5 rounded-full border border-white bg-sky-400" />
-              </div>
-            ))}
-
-            {/* Vehicles */}
-            {(minimap.vehicles ?? []).map((veh, idx) => (
-              <div
-                key={`map-veh-${idx}`}
-                className="absolute -translate-x-1/2 -translate-y-1/2"
-                style={mapPercent(veh.x, veh.z)}
-                title={veh.occupied ? 'Active Vehicle' : 'Autonomous / Drivable Vehicle [E]'}
-              >
-                <div
-                  className={`h-2.5 w-3.5 rounded-sm border ${
-                    veh.occupied ? 'border-white bg-cyan-300' : 'border-amber-200 bg-amber-400'
-                  }`}
-                />
-              </div>
-            ))}
-
-            {/* Wildlife */}
-            {(minimap.wildlife ?? []).map((ani, idx) => (
-              <div
-                key={`map-wild-${idx}`}
-                className="absolute -translate-x-1/2 -translate-y-1/2"
-                style={mapPercent(ani.x, ani.z)}
-                title={`Wildlife: ${ani.kind}`}
-              >
-                <div
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    stats.equippedModules.includes('tactical-scanner')
-                      ? 'bg-lime-300 ring-1 ring-lime-200/70'
-                      : 'bg-lime-400/70'
-                  }`}
-                />
-              </div>
-            ))}
-
-            {/* Enemies & Boss */}
-            {minimap.enemies.map((e, idx) => (
-              <div
-                key={`map-enemy-${idx}`}
-                className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full ${
-                  e.isBoss
-                    ? 'h-3.5 w-3.5 border-2 border-amber-300 bg-rose-600'
-                    : 'h-2 w-2 bg-rose-400'
-                }`}
-                style={mapPercent(e.x, e.z)}
-                title={e.isBoss ? 'Corrupted Tower Warden' : 'Corrupted Hostile'}
-              />
-            ))}
-
-            {/* Player Arrow */}
-            <div
-              className="absolute -translate-x-1/2 -translate-y-1/2"
-              style={{
-                left: playerPt.left,
-                top: playerPt.top,
-                transform: `translate(-50%, -50%) rotate(${headingDeg}deg)`,
-              }}
-              title="Your Operative"
-            >
-              <div className="h-0 w-0 border-b-[14px] border-l-[7px] border-r-[7px] border-b-white border-l-transparent border-r-transparent drop-shadow" />
-            </div>
-          </div>
-
-          {/* Sector Intel & Legend */}
-          <div className="flex flex-col justify-between gap-3">
-            <div className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-900/70 p-3.5">
-              <div>
-                <div className="text-[11px] font-semibold text-zinc-400">Current Biome Zone</div>
-                <div className="mt-0.5 flex items-center gap-1.5 text-sm font-bold text-white">
-                  <MapPin className="h-4 w-4 shrink-0" style={{ color: activeZone.badgeColor }} />
-                  <span>{activeZone.name}</span>
-                </div>
-                <p className="mt-1 text-xs leading-relaxed text-zinc-400">{activeZone.subtitle}</p>
-              </div>
-
-              <div className="border-t border-zinc-800 pt-2.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-zinc-400">Weather Front</span>
-                  <span className="font-semibold text-sky-300">{weatherMeta.label}</span>
-                </div>
-                <div className="mt-0.5 text-[11px] text-zinc-400">{weatherMeta.effect}</div>
-              </div>
-
-              <div className="border-t border-zinc-800 pt-2.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-zinc-400">Bio-Status</span>
-                  <span className="font-semibold" style={{ color: diseaseMeta.color }}>
-                    {stats.immunityTimer > 0
-                      ? `Immune (${Math.ceil(stats.immunityTimer)}s)`
-                      : diseaseMeta.name}
-                  </span>
-                </div>
-                <div className="mt-1.5 flex items-center justify-between text-[11px] tabular-nums text-zinc-400">
-                  <span>Contamination</span>
-                  <span>{Math.round(stats.contamination)}%</span>
-                </div>
-                <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
-                  <div
-                    className="h-full bg-amber-400 transition-all"
-                    style={{ width: `${Math.min(100, stats.contamination)}%` }}
-                  />
-                </div>
-              </div>
-
-              <div className="border-t border-zinc-800 pt-2.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-zinc-400">Sector Threat Heat</span>
-                  <span className="flex items-center gap-1 font-bold text-amber-300">
-                    <Skull className="h-3.5 w-3.5 text-rose-400" />
-                    {stats.wantedLevel} / 5 Stars
-                  </span>
-                </div>
-                <p className="mt-0.5 text-[11px] text-zinc-400">
-                  Return inside the green Sanctuary border to cool Threat Heat and purge ailments.
-                </p>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3.5">
-              <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-zinc-200">
-                <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-                Map Key
-              </div>
-              <div className="grid grid-cols-2 gap-y-1.5 text-[11px] text-zinc-300">
-                <div className="flex items-center gap-2">
-                  <span className="h-2.5 w-2.5 rotate-45 bg-purple-500" />
-                  Tower 01
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="h-2.5 w-2.5 rounded-full bg-rose-400" />
-                  Hostiles
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="h-2.5 w-2.5 rounded-sm bg-amber-400" />
-                  Elemental Pylons
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="h-2.5 w-2.5 rounded-full bg-teal-400" />
-                  Med-Pods
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                  Rebind Shards
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="h-2.5 w-2.5 rounded-sm bg-sky-400" />
-                  Cipher Terminal
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="h-2.5 w-2.5 rounded-sm border border-sky-200 bg-sky-500/80" />
-                  Glider Decks
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="h-2 w-3 rounded-sm border border-amber-200 bg-amber-400" />
-                  Vehicles
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="h-2 w-2 rotate-45 border border-cyan-200 bg-cyan-400" />
-                  Supply Crates
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="h-2 w-2 rounded-full bg-lime-400" />
-                  Wildlife &amp; NPCs
-                </div>
-              </div>
-            </div>
-          </div>
+              {entry.label}
+            </button>
+          ))}
         </div>
 
-        {/* Locked Blueprint A disc atlas: exact coordinates, display only. */}
-        <section
-          aria-label={`Blueprint A disc atlas, radius ${ATLAS_DISC.radius}. Training Yard at centre (0, 0), five settlements on ring ${ATLAS_DISC.settlementRingRadius}, five towers on ring ${ATLAS_DISC.towerRingRadius}, five spoke roads. Dark is a Darkness-spirit identity, not a domain. Display only; fast travel destinations are locked candidates and travel is not available.`}
-          className="mt-4 rounded-xl border border-zinc-800 bg-zinc-900/70 p-3.5"
-        >
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h4 className="text-xs font-bold text-zinc-200">Blueprint A Disc Atlas (locked)</h4>
-            <span className="text-[11px] text-zinc-400">
-              Disc r{ATLAS_DISC.radius} · settlements r{ATLAS_DISC.settlementRingRadius} · towers r
-              {ATLAS_DISC.towerRingRadius} · display only — fast travel locked (candidate only)
-            </span>
-          </div>
-          <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Blueprint A navigation map region (Dark is a region, not a domain)">
-            {NAV_MAP_REGIONS.map((region) => (
-              <button
-                key={region}
-                type="button"
-                aria-pressed={navRegion === region}
-                onClick={() => { setNavRegion(region); setNavFailed(false); }}
-                className={navRegion === region
-                  ? 'min-h-9 rounded-md border border-cyan-300 bg-cyan-950/60 px-2.5 py-1 text-[11px] font-bold text-cyan-100'
-                  : 'min-h-9 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 hover:border-zinc-500'}
-              >
-                {region.toUpperCase()}
-              </button>
-            ))}
-            <span className="self-center text-[11px] text-zinc-400">Exact navigation map; drawn atlas fallback on error</span>
-          </div>
-          <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="relative mx-auto aspect-square w-full max-w-sm">
-              {navUri && !navFailed && (
-                <img
-                  src={`${import.meta.env.BASE_URL}${navUri}`}
-                  alt=""
-                  aria-hidden="true"
-                  loading="lazy"
-                  decoding="async"
-                  data-media-slot={navMapSlot(navRegion)}
-                  className="absolute inset-0 h-full w-full rounded-lg object-contain opacity-85"
-                  onError={() => setNavFailed(true)}
+        <div className="mt-3 min-h-0 flex-1 overflow-y-auto pr-1">
+          {tab === 'tactical' && (
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+              {/* Interactive 2D World Map Canvas */}
+              <div className="relative aspect-square w-full overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900 lg:col-span-2" role="img" aria-label={`Tactical map of Sector 01. You are in ${activeZone.name}. Tower 01 is north, Sanctuary south-west, Hydro Docks east.`}>
+                <div
+                  className="pointer-events-none absolute inset-0 opacity-20"
+                  style={{
+                    backgroundImage:
+                      'linear-gradient(to right, #52525b 1px, transparent 1px), linear-gradient(to bottom, #52525b 1px, transparent 1px)',
+                    backgroundSize: '12.5% 12.5%',
+                  }}
                 />
-              )}
-            <svg
-              viewBox="0 0 100 100"
-              className="relative aspect-square w-full rounded-lg border border-zinc-800 bg-zinc-950/40"
-              role="img"
-              aria-label={`Disc map. ${[...ATLAS_SETTLEMENT_MARKERS, ...ATLAS_TOWER_MARKERS].map((m) => `${m.label} (${m.position.x}, ${m.position.z})`).join('; ')}.`}
-            >
-              <circle cx={50} cy={50} r={50} className="fill-zinc-900/60 stroke-zinc-600" strokeWidth={0.5} />
-              <circle cx={50} cy={50} r={DISC_RING_TOWERS} className="fill-none stroke-zinc-800" strokeWidth={0.4} />
-              <circle cx={50} cy={50} r={DISC_RING_SETTLEMENTS} className="fill-none stroke-zinc-800" strokeWidth={0.4} />
-              {ATLAS_ROAD_LINES.map((road) => (
-                <line
-                  key={road.id}
-                  x1={50}
-                  y1={50}
-                  x2={road.end.xPercent}
-                  y2={road.end.yPercent}
-                  className="stroke-zinc-500"
-                  strokeWidth={0.7}
-                >
-                  <title>{road.label}</title>
-                </line>
-              ))}
-              {DRESSING_DOTS.map((dot) => (
-                <circle
-                  key={dot.id}
-                  cx={dot.xPercent}
-                  cy={dot.yPercent}
-                  r={dot.enemy ? 1.1 : 0.8}
-                  fill={dot.palette}
-                  fillOpacity={dot.enemy ? 0.95 : 0.55}
-                  stroke={dot.enemy ? '#fff' : 'none'}
-                  strokeWidth={0.3}
-                >
-                  <title>{dot.title}</title>
-                </circle>
-              ))}
-              {ATLAS_TOWER_MARKERS.map((marker) => (
-                <g key={marker.id}>
-                  <rect
-                    x={marker.xPercent - 1.6}
-                    y={marker.yPercent - 1.6}
-                    width={3.2}
-                    height={3.2}
-                    transform={`rotate(45 ${marker.xPercent} ${marker.yPercent})`}
-                    className="fill-purple-500 stroke-white/80"
-                    strokeWidth={0.4}
+                <div
+                  className="pointer-events-none absolute bg-zinc-800/75"
+                  style={{
+                    left: mapPercent(-3, 0).left, top: mapPercent(0, -54).top,
+                    width: `${tacticalDiameterPercent(3)}%`,
+                    height: `${((58 + 54) / 168) * 100}%`,
+                  }}
+                />
+                <div
+                  className="pointer-events-none absolute bg-zinc-800/75"
+                  style={{
+                    left: mapPercent(-57, 0).left, top: mapPercent(0, 2.7).top,
+                    width: `${(114 / 168) * 100}%`,
+                    height: `${(5.6 / 168) * 100}%`,
+                  }}
+                />
+                <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
+                  {TACTICAL_ROADS.map((road) => (
+                    <line
+                      key={road.id}
+                      x1={road.start.xPercent} y1={road.start.yPercent}
+                      x2={road.finish.xPercent} y2={road.finish.yPercent}
+                      className="stroke-cyan-300/35" strokeWidth={0.7}
+                    >
+                      <title>{road.label}</title>
+                    </line>
+                  ))}
+                </svg>
+                {TACTICAL_SETTLEMENTS.map((settlement) => (
+                  <div
+                    key={settlement.id}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 text-center"
+                    style={mapPercent(settlement.x, settlement.z)}
+                    title={settlement.label}
                   >
-                    <title>{`${marker.label} (${marker.position.x}, ${marker.position.z})`}</title>
-                  </rect>
-                  <text
-                    x={marker.xPercent}
-                    y={marker.yPercent - 2.6}
-                    textAnchor="middle"
-                    className="fill-purple-200 text-[3.2px] font-bold"
-                  >
-                    {marker.label.replace(' Tower', '').replace(' (Darkness-spirit identity — not a domain)', '')}
-                  </text>
-                </g>
-              ))}
-              {ATLAS_SETTLEMENT_MARKERS.map((marker) => (
-                <g key={marker.id}>
-                  <circle
-                    cx={marker.xPercent}
-                    cy={marker.yPercent}
-                    r={marker.id === 'training-yard' ? 2.2 : 1.8}
-                    className={marker.id === 'training-yard' ? 'fill-amber-400 stroke-white/80' : 'fill-emerald-400 stroke-white/80'}
-                    strokeWidth={0.4}
-                  >
-                    <title>{`${marker.label} (${marker.position.x}, ${marker.position.z})`}</title>
-                  </circle>
-                  <text
-                    x={marker.xPercent}
-                    y={marker.yPercent + 4.6}
-                    textAnchor="middle"
-                    className="fill-emerald-200 text-[3.2px] font-bold"
-                  >
-                    {marker.id === 'training-yard'
-                      ? 'Training Yard'
-                      : marker.label.replace(' Settlement', '').replace(' (Darkness-spirit identity — not a domain)', '')}
-                  </text>
-                </g>
-              ))}
-              <g transform={`translate(${playerDisc.xPercent} ${playerDisc.yPercent}) rotate(${headingDeg})`}>
-                <polygon points="0,-3.2 2.1,2.5 0,1.3 -2.1,2.5" className="fill-white stroke-zinc-900" strokeWidth={0.5}>
-                  <title>Your position on the disc</title>
-                </polygon>
-              </g>
-            </svg>
-            </div>
-            <div>
-              <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-zinc-300">
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-amber-400" /> Training Yard (0, 0)
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400" /> Settlement
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rotate-45 bg-purple-500" /> Tower
-                </span>
-                <span className="text-zinc-400">Dark ≠ domain</span>
-              </div>
-              <h5 className="mt-3 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                Fast-travel destinations (locked, candidate only)
-              </h5>
-              <ul className="mt-1.5 space-y-1 text-[11px] text-zinc-300">
-                {FAST_TRAVEL_DESTINATIONS.map((destination) => (
-                  <li key={destination.id} className="flex flex-wrap items-baseline justify-between gap-x-3">
-                    <span>{destination.label}</span>
-                    <span className="tabular-nums text-zinc-400">
-                      ({destination.position.x}, {destination.position.z}) ·{' '}
-                      {destination.locked ? 'locked' : 'unlocked'}
+                    <div className="mx-auto h-3 w-3 rounded-full border-2 border-white bg-emerald-500 shadow" />
+                    <span className="mt-0.5 block whitespace-nowrap text-[9px] font-bold text-emerald-200">
+                      {settlement.label.replace(' Settlement', '').replace(' (Darkness-spirit identity — not a domain)', '')}
                     </span>
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-2 text-[11px] leading-relaxed text-zinc-400">
-                Coordinates are the locked Blueprint A values. Routes run along the five spoke
-                roads through the Training Yard centre; travel itself is not enabled. Dark has a
-                settlement, road and tower as a Darkness-spirit identity — it is not a fifth
-                domain, and Cipher has no atlas entry.
-              </p>
-            </div>
-          </div>
-        </section>
-
-        {/* Region dressing Wind -> Water -> Earth -> Fire -> Dark: display only. */}
-        <section
-          aria-label={`Region dressing previews in roadmap order: Wind, Water, Earth, Fire, Dark. ${REGION_DRESSING_TOTALS.placements} scenery placements, ${REGION_DRESSING_TOTALS.enemyMarkers} enemy markers and ${REGION_DRESSING_TOTALS.questPreviews} locked quest previews. Display only: nothing spawns, unlocks or rewards. Dark is a Darkness-spirit identity, not a domain.`}
-          className="mt-4 rounded-xl border border-zinc-800 bg-zinc-900/70 p-3.5"
-        >
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h4 className="text-xs font-bold text-zinc-200">
-              Region Dressing — Wind → Water → Earth → Fire → Dark
-            </h4>
-            <span className="text-[11px] text-zinc-400">
-              {REGION_DRESSING_TOTALS.placements} placements ·{' '}
-              {REGION_DRESSING_TOTALS.enemyMarkers} enemy markers ·{' '}
-              {REGION_DRESSING_TOTALS.questPreviews} quest previews · display only
-            </span>
-          </div>
-          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
-            {REGION_DRESSING.map((dressing) => (
-              <article
-                key={dressing.region}
-                className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-3"
-                aria-label={`${dressing.label} region dressing, bearing ${dressing.bearingDeg} degrees${dressing.domain ? '' : ', not a domain'}`}
-              >
-                <div className="flex items-start gap-3">
-                  <img
-                    src={spriteSrc(dressing.towerSpriteUri)}
-                    alt=""
-                    width={48}
-                    height={48}
-                    loading="lazy"
-                    className="h-12 w-12 shrink-0 rounded-md object-contain"
-                  />
-                  <div className="min-w-0">
-                    <h5 className="text-xs font-bold" style={{ color: dressing.palette }}>
-                      {dressing.label} · {dressing.bearingDeg}°
-                      {dressing.domain ? '' : ' · not a domain'}
-                    </h5>
-                    <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
-                      {dressing.tagline}
-                    </p>
-                    <p className="mt-1 text-[11px] tabular-nums text-zinc-400">
-                      Settlement ({dressing.settlement.x}, {dressing.settlement.z}) · Tower (
-                      {dressing.tower.x}, {dressing.tower.z})
-                    </p>
-                    <RegionLoadingArt region={dressing.region} label={dressing.label} />
                   </div>
-                  <img
-                    src={spriteSrc(dressing.villagerSpriteUri)}
-                    alt=""
-                    width={36}
-                    height={36}
-                    loading="lazy"
-                    className="ml-auto h-9 w-9 shrink-0 rounded-md object-contain"
-                  />
+                ))}
+
+                <div
+                  className="pointer-events-none absolute border border-purple-500/40 bg-purple-950/35"
+                  style={{ left: '16%', top: '3%', width: '68%', height: '34%' }}
+                >
+                  <span className="p-2 text-[10px] font-bold text-purple-300">North Tower Sector 01 &amp; Citadel</span>
                 </div>
-                <p className="mt-2 text-[11px] leading-relaxed text-zinc-300">
-                  <span className="font-semibold text-zinc-200">Scenery:</span>{' '}
-                  {dressing.sharedPlacementCount} shared placements (
-                  {dressing.sharedLandmarks.join(', ')}) + {dressing.placements.length} dressing
-                  placements ({dressing.placements.map((p) => p.label).join(', ')}).
-                </p>
-                <ul className="mt-2 space-y-1.5">
-                  {dressing.enemies.map((enemy) => (
-                    <li key={enemy.id} className="flex items-start gap-2 text-[11px] text-zinc-300">
-                      <img
-                        src={spriteSrc(enemy.spriteUri)}
-                        alt=""
-                        width={24}
-                        height={24}
-                        loading="lazy"
-                        className="h-6 w-6 shrink-0 rounded object-contain"
-                      />
-                      <span>
-                        <span className="font-semibold text-zinc-200">{enemy.label}</span> ·{' '}
-                        {enemy.levelBand} · ({enemy.position.x}, {enemy.position.z}) —{' '}
-                        {enemy.telegraph}
+                <div
+                  className="pointer-events-none absolute border border-amber-500/35 bg-amber-950/25"
+                  style={{ left: '2%', top: '38%', width: '34%', height: '56%' }}
+                >
+                  <span className="p-2 text-[10px] font-bold text-amber-300">West Blighted Ashlands</span>
+                </div>
+                <div
+                  className="pointer-events-none absolute border border-sky-500/35 bg-sky-950/25"
+                  style={{ right: '2%', top: '38%', width: '34%', height: '56%' }}
+                >
+                  <span className="block p-2 text-right text-[10px] font-bold text-sky-300">
+                    East Storm &amp; Forge Ridge
+                  </span>
+                </div>
+
+                <div
+                  className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-dashed border-emerald-400/70 bg-emerald-500/10"
+                  style={{
+                    left: sanctuaryPt.left,
+                    top: sanctuaryPt.top,
+                    width: `${tacticalDiameterPercent(12.1)}%`,
+                    height: `${tacticalDiameterPercent(12.1)}%`,
+                  }}
+                >
+                  <div className="mt-1.5 text-center text-[10px] font-bold text-emerald-300">
+                    Sanctuary (Safe)
+                  </div>
+                </div>
+
+                {[
+                  { pt: westDeckPt, label: 'Ashlands Glider Tower' },
+                  { pt: eastDeckPt, label: 'Forge Skyline Deck' },
+                  { pt: northDeckPt, label: 'Citadel Lookout' },
+                ].map((deck, idx) => (
+                  <div
+                    key={`deck-${idx}`}
+                    className="absolute -translate-x-1/2 -translate-y-1/2"
+                    style={deck.pt}
+                    title={deck.label}
+                  >
+                    <div className="h-3 w-3 rounded-sm border border-sky-200 bg-sky-500/80" />
+                  </div>
+                ))}
+
+                <div
+                  className="absolute -translate-x-1/2 -translate-y-1/2"
+                  style={trainingPt}
+                  title="Sanctuary Training Dojo Pad"
+                >
+                  <div className="h-3 w-3 rounded-full border border-amber-200 bg-amber-500/80" />
+                </div>
+
+                <div
+                  className="absolute -translate-x-1/2 -translate-y-1/2 text-center"
+                  style={towerPt}
+                  title="Rebind Tower 01"
+                >
+                  <div className="mx-auto h-4 w-4 rotate-45 border-2 border-white bg-purple-500 shadow" />
+                  <span className="mt-1 block whitespace-nowrap text-[10px] font-bold text-purple-200">
+                    Tower 01
+                  </span>
+                </div>
+
+                <div className="absolute -translate-x-1/2 -translate-y-1/2" style={cipherPt} title="Cipher Terminal">
+                  <div className="h-2.5 w-2.5 rounded-sm border border-sky-200 bg-sky-400" />
+                </div>
+                <div className="absolute -translate-x-1/2 -translate-y-1/2" style={scoutPt} title="Settlement Scout">
+                  <div className="h-2.5 w-2.5 rounded-sm border border-amber-200 bg-amber-400" />
+                </div>
+
+                {minimap.pylons.map((p, idx) => (
+                  <div
+                    key={`map-pylon-${idx}`}
+                    className="absolute -translate-x-1/2 -translate-y-1/2"
+                    style={mapPercent(p.x, p.z)}
+                    title={`Elemental Pylon (${p.activated ? 'Aligned' : 'Dormant'})`}
+                  >
+                    <div
+                      className="flex h-4 w-4 items-center justify-center rounded border border-white text-[9px] font-black text-zinc-950"
+                      style={{ backgroundColor: p.color, opacity: p.activated ? 1 : 0.65 }}
+                    >
+                      {p.label ?? 'P'}
+                    </div>
+                  </div>
+                ))}
+
+                {minimap.medPods.map((pod, idx) => (
+                  <div
+                    key={`map-pod-${idx}`}
+                    className="absolute -translate-x-1/2 -translate-y-1/2"
+                    style={mapPercent(pod.x, pod.z)}
+                    title="Rebind Med-Pod"
+                  >
+                    <div className={`h-2.5 w-2.5 rounded-full border border-white ${pod.ready ? 'bg-teal-400' : 'bg-zinc-600'}`} />
+                  </div>
+                ))}
+
+                {(minimap.covers ?? []).map((cov, idx) => (
+                  <div key={`map-cover-${idx}`} className="absolute -translate-x-1/2 -translate-y-1/2" style={mapPercent(cov.x, cov.z)} title="Hardlight Shield Cover">
+                    <div className="h-2 w-3.5 rounded-sm border border-emerald-200 bg-emerald-500" />
+                  </div>
+                ))}
+
+                {minimap.coins.map((c, idx) => (
+                  <div key={`map-coin-${idx}`} className="absolute h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-emerald-400" style={mapPercent(c.x, c.z)} />
+                ))}
+
+                {(minimap.crates ?? []).filter((cr) => !cr.opened).map((cr, idx) => (
+                  <div key={`map-crate-${idx}`} className="absolute -translate-x-1/2 -translate-y-1/2" style={mapPercent(cr.x, cr.z)} title="Rebind Supply Crate [E]">
+                    <div className="h-2.5 w-2.5 rotate-45 border border-cyan-200 bg-cyan-400" />
+                  </div>
+                ))}
+
+                {(minimap.npcs ?? []).map((npc, idx) => (
+                  <div key={`map-npc-${idx}`} className="absolute -translate-x-1/2 -translate-y-1/2" style={mapPercent(npc.x, npc.z)} title={`Friendly NPC (${npc.role})`}>
+                    <div className="h-2.5 w-2.5 rounded-full border border-white bg-sky-400" />
+                  </div>
+                ))}
+
+                {(minimap.vehicles ?? []).map((veh, idx) => (
+                  <div key={`map-veh-${idx}`} className="absolute -translate-x-1/2 -translate-y-1/2" style={mapPercent(veh.x, veh.z)} title={veh.occupied ? 'Active Vehicle' : 'Drivable Vehicle [E]'}>
+                    <div className={`h-2.5 w-3.5 rounded-sm border ${veh.occupied ? 'border-white bg-cyan-300' : 'border-amber-200 bg-amber-400'}`} />
+                  </div>
+                ))}
+
+                {(minimap.wildlife ?? []).map((ani, idx) => (
+                  <div key={`map-wild-${idx}`} className="absolute -translate-x-1/2 -translate-y-1/2" style={mapPercent(ani.x, ani.z)} title={`Wildlife: ${ani.kind}`}>
+                    <div className={`h-1.5 w-1.5 rounded-full ${stats.equippedModules.includes('tactical-scanner') ? 'bg-lime-300 ring-1 ring-lime-200/70' : 'bg-lime-400/70'}`} />
+                  </div>
+                ))}
+
+                {minimap.enemies.map((e, idx) => (
+                  <div
+                    key={`map-enemy-${idx}`}
+                    className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full ${
+                      e.isBoss ? 'h-3.5 w-3.5 border-2 border-amber-300 bg-rose-600' : 'h-2 w-2 bg-rose-400'
+                    }`}
+                    style={mapPercent(e.x, e.z)}
+                    title={e.isBoss ? 'Corrupted Tower Warden' : 'Corrupted Hostile'}
+                  />
+                ))}
+
+                <div
+                  className="absolute -translate-x-1/2 -translate-y-1/2"
+                  style={{
+                    left: playerPt.left,
+                    top: playerPt.top,
+                    transform: `translate(-50%, -50%) rotate(${headingDeg}deg)`,
+                  }}
+                  title="Your Operative"
+                >
+                  <div className="h-0 w-0 border-b-[14px] border-l-[7px] border-r-[7px] border-b-white border-l-transparent border-r-transparent drop-shadow" />
+                </div>
+              </div>
+
+              {/* Sector Intel & Legend */}
+              <div className="flex flex-col justify-between gap-3">
+                <div className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-900/70 p-3.5">
+                  <div>
+                    <div className="text-[11px] font-semibold text-zinc-400">Current Biome Zone</div>
+                    <div className="mt-0.5 flex items-center gap-1.5 text-sm font-bold text-white">
+                      <MapPin className="h-4 w-4 shrink-0" style={{ color: activeZone.badgeColor }} />
+                      <span>{activeZone.name}</span>
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-zinc-400">{activeZone.subtitle}</p>
+                  </div>
+
+                  <div className="border-t border-zinc-800 pt-2.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-zinc-400">Weather Front</span>
+                      <span className="font-semibold text-sky-300">{weatherMeta.label}</span>
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-zinc-400">{weatherMeta.effect}</div>
+                  </div>
+
+                  <div className="border-t border-zinc-800 pt-2.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-zinc-400">Bio-Status</span>
+                      <span className="font-semibold" style={{ color: diseaseMeta.color }}>
+                        {stats.immunityTimer > 0
+                          ? `Immune (${Math.ceil(stats.immunityTimer)}s)`
+                          : diseaseMeta.name}
                       </span>
-                    </li>
-                  ))}
-                </ul>
-                <ol className="mt-2 space-y-1 border-t border-zinc-800 pt-2">
-                  {dressing.quests.map((quest) => (
-                    <li key={quest.id} className="flex items-start gap-2 text-[11px] text-zinc-300">
-                      <img
-                        src={spriteSrc(quest.spriteUri)}
-                        alt=""
-                        width={24}
-                        height={24}
-                        loading="lazy"
-                        className="h-6 w-6 shrink-0 rounded object-contain"
+                    </div>
+                    <div className="mt-1.5 flex items-center justify-between text-[11px] tabular-nums text-zinc-400">
+                      <span>Contamination</span>
+                      <span>{Math.round(stats.contamination)}%</span>
+                    </div>
+                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+                      <div
+                        className="h-full bg-amber-400 transition-all"
+                        style={{ width: `${Math.min(100, stats.contamination)}%` }}
                       />
-                      <span>
-                        <span className="font-semibold text-zinc-200">{quest.title}</span>{' '}
-                        <span className="text-zinc-500">(preview, locked)</span> —{' '}
-                        {quest.description}
+                    </div>
+                  </div>
+
+                  <div className="border-t border-zinc-800 pt-2.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-zinc-400">Sector Threat Heat</span>
+                      <span className="flex items-center gap-1 font-bold text-amber-300">
+                        <Skull className="h-3.5 w-3.5 text-rose-400" />
+                        {stats.wantedLevel} / 5 Stars
                       </span>
-                    </li>
-                  ))}
-                </ol>
-              </article>
-            ))}
-          </div>
-          <p className="mt-2 text-[11px] leading-relaxed text-zinc-400">
-            Enemy entries are map markers only and quest entries are locked previews outside the
-            Book One chain: nothing spawns, unlocks, saves or rewards from this panel.
-          </p>
-        </section>
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-zinc-400">
+                      Return inside the green Sanctuary border to cool Threat Heat and purge ailments.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3.5">
+                  <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-zinc-200">
+                    <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+                    Map Key
+                  </div>
+                  <div className="grid grid-cols-2 gap-y-1.5 text-[11px] text-zinc-300">
+                    <div className="flex items-center gap-2"><span className="h-2.5 w-2.5 rotate-45 bg-purple-500" />Tower 01</div>
+                    <div className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-rose-400" />Hostiles</div>
+                    <div className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-sm bg-amber-400" />Elemental Pylons</div>
+                    <div className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-teal-400" />Med-Pods</div>
+                    <div className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-emerald-400" />Rebind Shards</div>
+                    <div className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-sm bg-sky-400" />Cipher Terminal</div>
+                    <div className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-sm border border-sky-200 bg-sky-500/80" />Glider Decks</div>
+                    <div className="flex items-center gap-2"><span className="h-2 w-3 rounded-sm border border-amber-200 bg-amber-400" />Vehicles</div>
+                    <div className="flex items-center gap-2"><span className="h-2 w-2 rotate-45 border border-cyan-200 bg-cyan-400" />Supply Crates</div>
+                    <div className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-lime-400" />Wildlife &amp; NPCs</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'atlas' && (
+            <section
+              aria-label={`Blueprint A disc atlas, radius ${ATLAS_DISC.radius}. Training Yard at centre (0, 0), five settlements on ring ${ATLAS_DISC.settlementRingRadius}, five towers on ring ${ATLAS_DISC.towerRingRadius}, five spoke roads. Dark is a Darkness-spirit identity, not a domain. Display only; fast travel destinations are locked candidates and travel is not available.`}
+              className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3.5"
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h4 className="text-xs font-bold text-zinc-200">Blueprint A Disc Atlas (locked)</h4>
+                <span className="text-[11px] text-zinc-400">
+                  Disc r{ATLAS_DISC.radius} · settlements r{ATLAS_DISC.settlementRingRadius} · towers r
+                  {ATLAS_DISC.towerRingRadius} · display only — fast travel locked (candidate only)
+                </span>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Blueprint A navigation map region (Dark is a region, not a domain)">
+                {NAV_MAP_REGIONS.map((region) => (
+                  <button
+                    key={region}
+                    type="button"
+                    aria-pressed={navRegion === region}
+                    onClick={() => { setNavRegion(region); setNavFailed(false); }}
+                    className={navRegion === region
+                      ? 'min-h-9 rounded-md border border-cyan-300 bg-cyan-950/60 px-2.5 py-1 text-[11px] font-bold text-cyan-100'
+                      : 'min-h-9 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 hover:border-zinc-500'}
+                  >
+                    {region.toUpperCase()}
+                  </button>
+                ))}
+                <span className="self-center text-[11px] text-zinc-400">Exact navigation map; drawn atlas fallback on error</span>
+              </div>
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="relative mx-auto aspect-square w-full max-w-sm">
+                  {navUri && !navFailed && (
+                    <img
+                      src={`${import.meta.env.BASE_URL}${navUri}`}
+                      alt=""
+                      aria-hidden="true"
+                      loading="lazy"
+                      decoding="async"
+                      data-media-slot={navMapSlot(navRegion)}
+                      className="absolute inset-0 h-full w-full rounded-lg object-contain opacity-85"
+                      onError={() => setNavFailed(true)}
+                    />
+                  )}
+                  <svg
+                    viewBox="0 0 100 100"
+                    className="relative aspect-square w-full rounded-lg border border-zinc-800 bg-zinc-950/40"
+                    role="img"
+                    aria-label={`Disc map. ${[...ATLAS_SETTLEMENT_MARKERS, ...ATLAS_TOWER_MARKERS].map((m) => `${m.label} (${m.position.x}, ${m.position.z})`).join('; ')}.`}
+                  >
+                    <circle cx={50} cy={50} r={50} className="fill-zinc-900/60 stroke-zinc-600" strokeWidth={0.5} />
+                    <circle cx={50} cy={50} r={DISC_RING_TOWERS} className="fill-none stroke-zinc-800" strokeWidth={0.4} />
+                    <circle cx={50} cy={50} r={DISC_RING_SETTLEMENTS} className="fill-none stroke-zinc-800" strokeWidth={0.4} />
+                    {ATLAS_ROAD_LINES.map((road) => (
+                      <line key={road.id} x1={50} y1={50} x2={road.end.xPercent} y2={road.end.yPercent} className="stroke-zinc-500" strokeWidth={0.7}>
+                        <title>{road.label}</title>
+                      </line>
+                    ))}
+                    {DRESSING_DOTS.map((dot) => (
+                      <circle key={dot.id} cx={dot.xPercent} cy={dot.yPercent} r={dot.enemy ? 1.1 : 0.8} fill={dot.palette} fillOpacity={dot.enemy ? 0.95 : 0.55} stroke={dot.enemy ? '#fff' : 'none'} strokeWidth={0.3}>
+                        <title>{dot.title}</title>
+                      </circle>
+                    ))}
+                    {ATLAS_TOWER_MARKERS.map((marker) => (
+                      <g key={marker.id}>
+                        <rect x={marker.xPercent - 1.6} y={marker.yPercent - 1.6} width={3.2} height={3.2} transform={`rotate(45 ${marker.xPercent} ${marker.yPercent})`} className="fill-purple-500 stroke-white/80" strokeWidth={0.4}>
+                          <title>{`${marker.label} (${marker.position.x}, ${marker.position.z})`}</title>
+                        </rect>
+                        <text x={marker.xPercent} y={marker.yPercent - 2.6} textAnchor="middle" className="fill-purple-200 text-[3.2px] font-bold">
+                          {marker.label.replace(' Tower', '').replace(' (Darkness-spirit identity — not a domain)', '')}
+                        </text>
+                      </g>
+                    ))}
+                    {ATLAS_SETTLEMENT_MARKERS.map((marker) => (
+                      <g key={marker.id}>
+                        <circle cx={marker.xPercent} cy={marker.yPercent} r={marker.id === 'training-yard' ? 2.2 : 1.8} className={marker.id === 'training-yard' ? 'fill-amber-400 stroke-white/80' : 'fill-emerald-400 stroke-white/80'} strokeWidth={0.4}>
+                          <title>{`${marker.label} (${marker.position.x}, ${marker.position.z})`}</title>
+                        </circle>
+                        <text x={marker.xPercent} y={marker.yPercent + 4.6} textAnchor="middle" className="fill-emerald-200 text-[3.2px] font-bold">
+                          {marker.id === 'training-yard'
+                            ? 'Training Yard'
+                            : marker.label.replace(' Settlement', '').replace(' (Darkness-spirit identity — not a domain)', '')}
+                        </text>
+                      </g>
+                    ))}
+                    <g transform={`translate(${playerDisc.xPercent} ${playerDisc.yPercent}) rotate(${headingDeg})`}>
+                      <polygon points="0,-3.2 2.1,2.5 0,1.3 -2.1,2.5" className="fill-white stroke-zinc-900" strokeWidth={0.5}>
+                        <title>Your position on the disc</title>
+                      </polygon>
+                    </g>
+                  </svg>
+                </div>
+                <div>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-zinc-300">
+                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-amber-400" /> Training Yard (0, 0)</span>
+                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-emerald-400" /> Settlement</span>
+                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rotate-45 bg-purple-500" /> Tower</span>
+                    <span className="text-zinc-400">Dark ≠ domain</span>
+                  </div>
+                  <h5 className="mt-3 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                    Fast-travel destinations (locked, candidate only)
+                  </h5>
+                  <ul className="mt-1.5 space-y-1 text-[11px] text-zinc-300">
+                    {FAST_TRAVEL_DESTINATIONS.map((destination) => (
+                      <li key={destination.id} className="flex flex-wrap items-baseline justify-between gap-x-3">
+                        <span>{destination.label}</span>
+                        <span className="tabular-nums text-zinc-400">
+                          ({destination.position.x}, {destination.position.z}) ·{' '}
+                          {destination.locked ? 'locked' : 'unlocked'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-2 text-[11px] leading-relaxed text-zinc-400">
+                    Coordinates are the locked Blueprint A values. Routes run along the five spoke
+                    roads through the Training Yard centre; travel itself is not enabled. Dark has a
+                    settlement, road and tower as a Darkness-spirit identity — it is not a fifth
+                    domain, and Cipher has no atlas entry.
+                  </p>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {tab === 'regions' && (
+            <section
+              aria-label={`Region dressing previews in roadmap order: Wind, Water, Earth, Fire, Dark. ${REGION_DRESSING_TOTALS.placements} scenery placements, ${REGION_DRESSING_TOTALS.enemyMarkers} enemy markers and ${REGION_DRESSING_TOTALS.questPreviews} locked quest previews. Display only: nothing spawns, unlocks or rewards. Dark is a Darkness-spirit identity, not a domain.`}
+              className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3.5"
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h4 className="text-xs font-bold text-zinc-200">
+                  Region Dressing — Wind → Water → Earth → Fire → Dark
+                </h4>
+                <span className="text-[11px] text-zinc-400">
+                  {REGION_DRESSING_TOTALS.placements} placements ·{' '}
+                  {REGION_DRESSING_TOTALS.enemyMarkers} enemy markers ·{' '}
+                  {REGION_DRESSING_TOTALS.questPreviews} quest previews · display only
+                </span>
+              </div>
+              <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+                {REGION_DRESSING.map((dressing) => (
+                  <article
+                    key={dressing.region}
+                    className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-3"
+                    aria-label={`${dressing.label} region dressing, bearing ${dressing.bearingDeg} degrees${dressing.domain ? '' : ', not a domain'}`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <img src={spriteSrc(dressing.towerSpriteUri)} alt="" width={48} height={48} loading="lazy" className="h-12 w-12 shrink-0 rounded-md object-contain" />
+                      <div className="min-w-0">
+                        <h5 className="text-xs font-bold" style={{ color: dressing.palette }}>
+                          {dressing.label} · {dressing.bearingDeg}°
+                          {dressing.domain ? '' : ' · not a domain'}
+                        </h5>
+                        <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">{dressing.tagline}</p>
+                        <p className="mt-1 text-[11px] tabular-nums text-zinc-400">
+                          Settlement ({dressing.settlement.x}, {dressing.settlement.z}) · Tower ({dressing.tower.x}, {dressing.tower.z})
+                        </p>
+                        <RegionLoadingArt region={dressing.region} label={dressing.label} />
+                      </div>
+                      <img src={spriteSrc(dressing.villagerSpriteUri)} alt="" width={36} height={36} loading="lazy" className="ml-auto h-9 w-9 shrink-0 rounded-md object-contain" />
+                    </div>
+                    <p className="mt-2 text-[11px] leading-relaxed text-zinc-300">
+                      <span className="font-semibold text-zinc-200">Scenery:</span>{' '}
+                      {dressing.sharedPlacementCount} shared placements ({dressing.sharedLandmarks.join(', ')}) + {dressing.placements.length} dressing placements ({dressing.placements.map((p) => p.label).join(', ')}).
+                    </p>
+                    <ul className="mt-2 space-y-1.5">
+                      {dressing.enemies.map((enemy) => (
+                        <li key={enemy.id} className="flex items-start gap-2 text-[11px] text-zinc-300">
+                          <img src={spriteSrc(enemy.spriteUri)} alt="" width={24} height={24} loading="lazy" className="h-6 w-6 shrink-0 rounded object-contain" />
+                          <span>
+                            <span className="font-semibold text-zinc-200">{enemy.label}</span> · {enemy.levelBand} · ({enemy.position.x}, {enemy.position.z}) — {enemy.telegraph}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    <ol className="mt-2 space-y-1 border-t border-zinc-800 pt-2">
+                      {dressing.quests.map((quest) => (
+                        <li key={quest.id} className="flex items-start gap-2 text-[11px] text-zinc-300">
+                          <img src={spriteSrc(quest.spriteUri)} alt="" width={24} height={24} loading="lazy" className="h-6 w-6 shrink-0 rounded object-contain" />
+                          <span>
+                            <span className="font-semibold text-zinc-200">{quest.title}</span>{' '}
+                            <span className="text-zinc-500">(preview, locked)</span> — {quest.description}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  </article>
+                ))}
+              </div>
+              <p className="mt-2 text-[11px] leading-relaxed text-zinc-400">
+                Enemy entries are map markers only and quest entries are locked previews outside the
+                Book One chain: nothing spawns, unlocks, saves or rewards from this panel.
+              </p>
+            </section>
+          )}
+        </div>
       </div>
     </div>
   );

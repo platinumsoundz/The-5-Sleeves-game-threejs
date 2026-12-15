@@ -1,5 +1,5 @@
-import React, { useRef } from 'react';
-import { Hammer, Package, Shield, ShoppingBag, Sparkles, Store, Swords, Wind, X } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Award, Hammer, Package, Shield, ShoppingBag, Sparkles, Store, Swords, Wind, X } from 'lucide-react';
 import { PlayerStats } from '../types/game';
 import { SHOP_ITEMS } from '../game/canon';
 import { CRAFT_RECIPES, MATERIALS, canCraft, missingMaterials } from '../game/crafting';
@@ -17,6 +17,8 @@ import { UnityBackground } from './UnityBackground';
 import { ItemsConceptSheet } from './HandoverMedia';
 import { RarityTag, rarityFrameStyle } from './RarityTag';
 import { RARITY_LIST } from '../game/rarity';
+
+type ShopTab = 'catalog' | 'belt' | 'fishing' | 'gathering' | 'achievements';
 
 interface ShopInventoryModalProps {
   stats: PlayerStats;
@@ -41,21 +43,31 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
   onClose,
 }) => {
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const [tab, setTab] = useState<ShopTab>('catalog');
   useFocusTrap(panelRef, { onEscape: onClose });
   // Derived from existing save counters; display-only, no rewards.
   const fieldProgress = fieldAchievements({
     fieldTools: stats.fieldTools, gathering: stats.gathering,
   });
+
+  const tabs: { id: ShopTab; label: string }[] = [
+    { id: 'catalog', label: 'Supply Shop' },
+    { id: 'belt', label: 'Belt & Survival' },
+    { id: 'fishing', label: 'Fishing & Tools' },
+    { id: 'gathering', label: 'Gather & Craft' },
+    { id: 'achievements', label: `Commendations (${fieldProgress.unlocked}/${fieldProgress.total})` },
+  ];
+
   return (
-    <div className="sleeves-shell pointer-events-auto fixed inset-0 z-30 flex items-center justify-center p-4">
+    <div className="sleeves-shell pointer-events-auto fixed inset-0 z-30 flex items-center justify-center p-2 sm:p-4">
       <UnityBackground context="pause" />
-      <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby="shop-title" tabIndex={-1} className="sleeves-glass sleeves-circuit relative z-10 max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-2xl p-5 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
-          <div className="flex items-center gap-2.5">
-            <span className="rounded-lg bg-emerald-500/20 p-2 text-emerald-400">
+      <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby="shop-title" tabIndex={-1} className="sleeves-glass sleeves-circuit relative z-10 flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl p-3.5 shadow-2xl sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-zinc-800 pb-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="shrink-0 rounded-lg bg-emerald-500/20 p-2 text-emerald-400">
               <ShoppingBag className="h-4 w-4" />
             </span>
-            <div>
+            <div className="min-w-0">
               <h3 id="shop-title" className="sleeves-heading">
                 Rebind Supply Shop &amp; Inventory
               </h3>
@@ -64,15 +76,15 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
-            <div className="rounded-lg border border-emerald-500/40 bg-emerald-950/40 px-3 py-1 text-xs font-bold text-emerald-300">
-              Balance: {stats.coins.toLocaleString('en-GB')} Shards
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="rounded-lg border border-emerald-500/40 bg-emerald-950/40 px-2.5 py-1.5 text-xs font-bold text-emerald-300">
+              {stats.coins.toLocaleString('en-GB')} Shards
             </div>
             {onOpenMarketplace && (
               <button
                 type="button"
                 onClick={onOpenMarketplace}
-                className="flex min-h-11 items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-950/40 px-2.5 py-1 text-xs font-semibold text-amber-200 hover:border-amber-400"
+                className="flex min-h-10 items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-950/40 px-2.5 py-1 text-xs font-semibold text-amber-200 hover:border-amber-400"
                 title="Full inventory catalogue, watchlist and unpublished barter drafts (display-only, this device only)"
               >
                 <Store className="h-3.5 w-3.5" aria-hidden="true" /> Marketplace
@@ -89,552 +101,586 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
           </div>
         </div>
 
-        <p className="sleeves-currency-note">
-          Shards are in-game only, earned in play and spent only in this shop. Every item shows its
-          full Shard price. Shards never convert to credits, real money or any paid balance, and cannot be bought.
-        </p>
-        <ItemsConceptSheet />
-        {/* Rarity legend: tier word + colour, lowest to highest. */}
-        <div className="mt-3 flex flex-wrap items-center gap-1.5" aria-label="Rarity tiers, lowest to highest">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Rarity</span>
-          {RARITY_LIST.map((tier) => (
-            <RarityTag key={tier.id} rarity={tier.id} />
+        {/* Navigation Tabs */}
+        <div className="mt-3 flex flex-wrap gap-1.5" role="tablist" aria-label="Shop and inventory sections">
+          {tabs.map((entry) => (
+            <button
+              key={entry.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === entry.id}
+              onClick={() => setTab(entry.id)}
+              className={`min-h-10 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                tab === entry.id
+                  ? 'border-emerald-400 bg-emerald-950/60 text-emerald-200'
+                  : 'border-zinc-800 bg-zinc-900/75 text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              {entry.label}
+            </button>
           ))}
         </div>
-        {/* Operative Combat Stats */}
-        <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
-          <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-2.5">
-            <div className="flex items-center gap-1 text-[10px] uppercase text-zinc-400">
-              <Swords className="h-3 w-3 text-rose-400" />
-              Attack
-            </div>
-            <div className="mt-0.5 text-sm font-bold text-white">{stats.attack}</div>
-          </div>
-          <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-2.5">
-            <div className="flex items-center gap-1 text-[10px] uppercase text-zinc-400">
-              <Shield className="h-3 w-3 text-amber-400" />
-              Defence
-            </div>
-            <div className="mt-0.5 text-sm font-bold text-white">{stats.defense}</div>
-          </div>
-          <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-2.5">
-            <div className="flex items-center gap-1 text-[10px] uppercase text-zinc-400">
-              <Wind className="h-3 w-3 text-emerald-400" />
-              Speed
-            </div>
-            <div className="mt-0.5 text-sm font-bold text-white">
-              +{(stats.speedBonus * 10).toFixed(0)}%
-            </div>
-          </div>
-          <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-2.5">
-            <div className="text-[10px] uppercase text-zinc-400">Max HP / Eng</div>
-            <div className="mt-0.5 text-sm font-bold text-sky-300">
-              {stats.maxHp} / {stats.maxEnergy}
-            </div>
-          </div>
-          <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-2.5">
-            <div className="flex items-center gap-1 text-[10px] uppercase text-zinc-400">
-              <Sparkles className="h-3 w-3 text-purple-400" />
-              Pylons
-            </div>
-            <div className="mt-0.5 text-sm font-bold text-purple-300">
-              {stats.pylonsActivated.length} / 4
-            </div>
-          </div>
-        </div>
 
-        {/* Field Inventory Consumables */}
-        <div className="mt-4 rounded-xl border border-zinc-800 bg-zinc-900/50 p-3">
-          <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-            <Package className="h-3.5 w-3.5 text-sky-400" />
-            Field Belt Inventory
-          </div>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <div className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
-              <div>
-                <div className="text-xs font-bold text-white">Med-Pack [H]</div>
-                <div className="text-[10px] text-zinc-400">Owned: {stats.medPacks} • +55 HP</div>
+        <div className="mt-3 min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+          {tab === 'catalog' && (
+            <>
+              <p className="sleeves-currency-note">
+                Shards are in-game only, earned in play and spent only in this shop. Every item shows its
+                full Shard price. Shards never convert to credits, real money or any paid balance, and cannot be bought.
+              </p>
+              <ItemsConceptSheet />
+              {/* Rarity legend: tier word + colour, lowest to highest. */}
+              <div className="flex flex-wrap items-center gap-1.5" aria-label="Rarity tiers, lowest to highest">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Rarity</span>
+                {RARITY_LIST.map((tier) => (
+                  <RarityTag key={tier.id} rarity={tier.id} />
+                ))}
               </div>
-              <button
-                type="button"
-                disabled={stats.medPacks <= 0 || (stats.hp >= stats.maxHp && stats.contamination <= 0)}
-                onClick={() => onUseConsumable('med')}
-                className="rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-2.5 py-1 text-xs font-semibold text-emerald-300 hover:border-emerald-400 disabled:opacity-40"
-              >
-                Use
-              </button>
-            </div>
-            <div className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
-              <div>
-                <div className="text-xs font-bold text-white">Capacitor [G]</div>
-                <div className="text-[10px] text-zinc-400">Owned: {stats.energyCells} • +65 Eng</div>
-              </div>
-              <button
-                type="button"
-                disabled={stats.energyCells <= 0 || stats.energy >= stats.maxEnergy}
-                onClick={() => onUseConsumable('cell')}
-                className="rounded-lg border border-sky-500/40 bg-sky-950/50 px-2.5 py-1 text-xs font-semibold text-sky-300 hover:border-sky-400 disabled:opacity-40"
-              >
-                Use
-              </button>
-            </div>
-            <div className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
-              <div>
-                <div className="text-xs font-bold text-white">Antidote [N]</div>
-                <div className="text-[10px] text-zinc-400">Owned: {stats.antidotes} • 60s Immune</div>
-              </div>
-              <button
-                type="button"
-                disabled={
-                  stats.antidotes <= 0 ||
-                  (stats.disease === 'none' && stats.contamination <= 0 && stats.immunityTimer > 30)
-                }
-                onClick={() => onUseConsumable('antidote')}
-                className="rounded-lg border border-teal-500/40 bg-teal-950/50 px-2.5 py-1 text-xs font-semibold text-teal-300 hover:border-teal-400 disabled:opacity-40"
-              >
-                Use
-              </button>
-            </div>
-            <div className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
-              <div>
-                <div className="text-xs font-bold text-white">Trauma Kit [6]</div>
-                <div className="text-[10px] text-zinc-400">Owned: {stats.traumaKits} • 100% Heal</div>
-              </div>
-              <button
-                type="button"
-                disabled={
-                  stats.traumaKits <= 0 ||
-                  (stats.hp >= stats.maxHp && stats.disease === 'none' && stats.stamina >= stats.maxStamina)
-                }
-                onClick={() => onUseConsumable('trauma')}
-                className="rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-2.5 py-1 text-xs font-semibold text-emerald-300 hover:border-emerald-400 disabled:opacity-40"
-              >
-                Use
-              </button>
-            </div>
-            <div className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
-              <div>
-                <div className="text-xs font-bold text-white">Stamina Surge [O]</div>
-                <div className="text-[10px] text-zinc-400">Owned: {stats.staminaBoosts} • 18s Sprint</div>
-              </div>
-              <button
-                type="button"
-                disabled={stats.staminaBoosts <= 0}
-                onClick={() => onUseConsumable('stamina')}
-                className="rounded-lg border border-amber-500/40 bg-amber-950/50 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:border-amber-400 disabled:opacity-40"
-              >
-                Use
-              </button>
-            </div>
-            <div className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
-              <div>
-                <div className="text-xs font-bold text-white">Battery Pack [I]</div>
-                <div className="text-[10px] text-zinc-400">
-                  Charge: {Math.round(stats.batteryCharge)}% • Recharges
-                </div>
-              </div>
-              <button
-                type="button"
-                disabled={stats.batteryCharge < 15 || stats.energy >= stats.maxEnergy}
-                onClick={() => onUseConsumable('battery')}
-                className="rounded-lg border border-cyan-500/40 bg-cyan-950/50 px-2.5 py-1 text-xs font-semibold text-cyan-300 hover:border-cyan-400 disabled:opacity-40"
-              >
-                Drain
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Food, water and scent (survival.ts, shared with the 3D game) */}
-        <div className="mt-4 rounded-xl border border-orange-500/30 bg-orange-950/20 p-3">
-          <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-orange-300">
-            <Package className="h-3.5 w-3.5" />
-            Food, Water &amp; Scent — hunger {Math.round(stats.hunger)} · thirst {Math.round(stats.thirst)} · {stats.scentLabel}
-          </div>
-          <p className="mb-2 text-[10px] text-zinc-400">
-            Eat [7], drink [8], mask scent [9]. Forage, wells, ponds and springs in the
-            world are free; the catalogue below sells the same supplies for Shards.
-            Enemies smell you downwind — rain, snow and ash wash scent away.
-          </p>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            {SURVIVAL_ITEMS.map((item) => {
-              const carried = stats.survivalItems[item.id] || 0;
-              return (
-                <div key={item.id} className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
-                  <div>
-                    <div className="text-xs font-bold text-white">{item.glyph} {item.name}</div>
-                    <div className="text-[10px] text-zinc-400">
-                      Owned: {carried}
-                      {item.hunger ? ` • +${item.hunger} hunger` : ''}
-                      {item.thirst ? ` • +${item.thirst} thirst` : ''}
-                      {item.maskSeconds ? ' • scent masked 3m' : ''}
-                    </div>
+              {/* Operative Combat Stats */}
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-2.5">
+                  <div className="flex items-center gap-1 text-[10px] uppercase text-zinc-400">
+                    <Swords className="h-3 w-3 text-rose-400" />
+                    Attack
                   </div>
-                  <button
-                    type="button"
-                    disabled={carried <= 0}
-                    onClick={() => onUseConsumable(
-                      item.kind === 'food' ? 'food' : item.kind === 'drink' ? 'drink' : 'mask')}
-                    className="rounded-lg border border-orange-500/40 bg-orange-950/50 px-2.5 py-1 text-xs font-semibold text-orange-300 hover:border-orange-400 disabled:opacity-40"
-                  >
-                    Use
-                  </button>
+                  <div className="mt-0.5 text-sm font-bold text-white">{stats.attack}</div>
                 </div>
-              );
-            })}
-          </div>
-        </div>
+                <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-2.5">
+                  <div className="flex items-center gap-1 text-[10px] uppercase text-zinc-400">
+                    <Shield className="h-3 w-3 text-amber-400" />
+                    Defence
+                  </div>
+                  <div className="mt-0.5 text-sm font-bold text-white">{stats.defense}</div>
+                </div>
+                <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-2.5">
+                  <div className="flex items-center gap-1 text-[10px] uppercase text-zinc-400">
+                    <Wind className="h-3 w-3 text-emerald-400" />
+                    Speed
+                  </div>
+                  <div className="mt-0.5 text-sm font-bold text-white">
+                    +{(stats.speedBonus * 10).toFixed(0)}%
+                  </div>
+                </div>
+                <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-2.5">
+                  <div className="text-[10px] uppercase text-zinc-400">Max HP / Eng</div>
+                  <div className="mt-0.5 text-sm font-bold text-sky-300">
+                    {stats.maxHp} / {stats.maxEnergy}
+                  </div>
+                </div>
+                <div className="col-span-2 rounded-xl border border-zinc-800 bg-zinc-900/70 p-2.5 sm:col-span-1">
+                  <div className="flex items-center gap-1 text-[10px] uppercase text-zinc-400">
+                    <Sparkles className="h-3 w-3 text-purple-400" />
+                    Pylons
+                  </div>
+                  <div className="mt-0.5 text-sm font-bold text-purple-300">
+                    {stats.pylonsActivated.length} / 4
+                  </div>
+                </div>
+              </div>
 
-        {/* Field tools & fishing (fieldTools.ts, shared with the 3D game) */}
-        <div className="mt-4 rounded-xl border border-sky-500/30 bg-sky-950/20 p-3">
-          <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-300">
-            <Package className="h-3.5 w-3.5" />
-            Field Tools &amp; Fishing — rod: {bestRod(stats.fieldTools)?.name ?? 'none'} · caught {stats.fieldTools.totalCaught} · species {stats.fieldTools.caughtSpecies.length}/5
-          </div>
-          <p className="mb-2 text-[10px] text-zinc-400">
-            Cast with [0] at a pond or spring (wells are for drinking). Bait is optional
-            but helps; better rods land rarer fish and trade in your old rod. Eat fish
-            raw, cook them with the Field Cook Kit (+55 hunger), or sell them for Shards.
-          </p>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {FIELD_TOOLS.map((tool) => {
-              const owned = stats.fieldTools.ownedTools.includes(tool.id);
-              return (
-                <div key={tool.id} className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2" style={rarityFrameStyle(tool.rarity)}>
-                  <div className="min-w-0">
+              {/* Supply Catalog */}
+              <div className="space-y-2">
+                {SHOP_ITEMS.map((item) => {
+                  const owned = item.kind === 'upgrade' && stats.ownedUpgrades.includes(item.id);
+                  const canAfford = stats.coins >= item.cost;
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-zinc-800 bg-zinc-900/70 p-3 sm:flex-nowrap"
+                      style={rarityFrameStyle(item.rarity)}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-bold text-white">{item.name}</span>
+                          <RarityTag rarity={item.rarity} />
+                          <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400">
+                            {item.statEffect}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-zinc-400">{item.description}</div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={owned || !canAfford}
+                        onClick={() => onBuyItem(item.id)}
+                        className={`min-h-10 shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                          owned
+                            ? 'border border-emerald-500/40 bg-emerald-950/40 text-emerald-400'
+                            : canAfford
+                              ? 'bg-emerald-500 text-zinc-950 hover:bg-emerald-400'
+                              : 'border border-zinc-800 bg-zinc-950 text-zinc-500'
+                        }`}
+                      >
+                        {owned ? 'Equipped' : canAfford ? `Buy · ${item.cost} Shards` : `Need ${item.cost - stats.coins} · ${item.cost}`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {tab === 'belt' && (
+            <>
+              {/* Field Inventory Consumables */}
+              <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3">
+                <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                  <Package className="h-3.5 w-3.5 text-sky-400" />
+                  Field Belt Inventory
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
+                    <div>
+                      <div className="text-xs font-bold text-white">Med-Pack [H]</div>
+                      <div className="text-[10px] text-zinc-400">Owned: {stats.medPacks} • +55 HP</div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={stats.medPacks <= 0 || (stats.hp >= stats.maxHp && stats.contamination <= 0)}
+                      onClick={() => onUseConsumable('med')}
+                      className="min-h-9 rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-2.5 py-1 text-xs font-semibold text-emerald-300 hover:border-emerald-400 disabled:opacity-40"
+                    >
+                      Use
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
+                    <div>
+                      <div className="text-xs font-bold text-white">Capacitor [G]</div>
+                      <div className="text-[10px] text-zinc-400">Owned: {stats.energyCells} • +65 Eng</div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={stats.energyCells <= 0 || stats.energy >= stats.maxEnergy}
+                      onClick={() => onUseConsumable('cell')}
+                      className="min-h-9 rounded-lg border border-sky-500/40 bg-sky-950/50 px-2.5 py-1 text-xs font-semibold text-sky-300 hover:border-sky-400 disabled:opacity-40"
+                    >
+                      Use
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
+                    <div>
+                      <div className="text-xs font-bold text-white">Antidote [N]</div>
+                      <div className="text-[10px] text-zinc-400">Owned: {stats.antidotes} • 60s Immune</div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={
+                        stats.antidotes <= 0 ||
+                        (stats.disease === 'none' && stats.contamination <= 0 && stats.immunityTimer > 30)
+                      }
+                      onClick={() => onUseConsumable('antidote')}
+                      className="min-h-9 rounded-lg border border-teal-500/40 bg-teal-950/50 px-2.5 py-1 text-xs font-semibold text-teal-300 hover:border-teal-400 disabled:opacity-40"
+                    >
+                      Use
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
+                    <div>
+                      <div className="text-xs font-bold text-white">Trauma Kit [6]</div>
+                      <div className="text-[10px] text-zinc-400">Owned: {stats.traumaKits} • 100% Heal</div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={
+                        stats.traumaKits <= 0 ||
+                        (stats.hp >= stats.maxHp && stats.disease === 'none' && stats.stamina >= stats.maxStamina)
+                      }
+                      onClick={() => onUseConsumable('trauma')}
+                      className="min-h-9 rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-2.5 py-1 text-xs font-semibold text-emerald-300 hover:border-emerald-400 disabled:opacity-40"
+                    >
+                      Use
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
+                    <div>
+                      <div className="text-xs font-bold text-white">Stamina Surge [O]</div>
+                      <div className="text-[10px] text-zinc-400">Owned: {stats.staminaBoosts} • 18s Sprint</div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={stats.staminaBoosts <= 0}
+                      onClick={() => onUseConsumable('stamina')}
+                      className="min-h-9 rounded-lg border border-amber-500/40 bg-amber-950/50 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:border-amber-400 disabled:opacity-40"
+                    >
+                      Use
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
+                    <div>
+                      <div className="text-xs font-bold text-white">Battery Pack [I]</div>
+                      <div className="text-[10px] text-zinc-400">
+                        Charge: {Math.round(stats.batteryCharge)}% • Recharges
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={stats.batteryCharge < 15 || stats.energy >= stats.maxEnergy}
+                      onClick={() => onUseConsumable('battery')}
+                      className="min-h-9 rounded-lg border border-cyan-500/40 bg-cyan-950/50 px-2.5 py-1 text-xs font-semibold text-cyan-300 hover:border-cyan-400 disabled:opacity-40"
+                    >
+                      Drain
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Food, water and scent (survival.ts, shared with the 3D game) */}
+              <div className="rounded-xl border border-orange-500/30 bg-orange-950/20 p-3">
+                <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-orange-300">
+                  <Package className="h-3.5 w-3.5" />
+                  Food, Water &amp; Scent — hunger {Math.round(stats.hunger)} · thirst {Math.round(stats.thirst)} · {stats.scentLabel}
+                </div>
+                <p className="mb-2 text-[10px] text-zinc-400">
+                  Eat [7], drink [8], mask scent [9]. Forage, wells, ponds and springs in the
+                  world are free; the catalogue sells the same supplies for Shards.
+                  Enemies smell you downwind — rain, snow and ash wash scent away.
+                </p>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {SURVIVAL_ITEMS.map((item) => {
+                    const carried = stats.survivalItems[item.id] || 0;
+                    return (
+                      <div key={item.id} className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
+                        <div>
+                          <div className="text-xs font-bold text-white">{item.glyph} {item.name}</div>
+                          <div className="text-[10px] text-zinc-400">
+                            Owned: {carried}
+                            {item.hunger ? ` • +${item.hunger} hunger` : ''}
+                            {item.thirst ? ` • +${item.thirst} thirst` : ''}
+                            {item.maskSeconds ? ' • scent masked 3m' : ''}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={carried <= 0}
+                          onClick={() => onUseConsumable(
+                            item.kind === 'food' ? 'food' : item.kind === 'drink' ? 'drink' : 'mask')}
+                          className="min-h-9 rounded-lg border border-orange-500/40 bg-orange-950/50 px-2.5 py-1 text-xs font-semibold text-orange-300 hover:border-orange-400 disabled:opacity-40"
+                        >
+                          Use
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          )}
+
+          {tab === 'fishing' && (
+            <div className="rounded-xl border border-sky-500/30 bg-sky-950/20 p-3">
+              <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-300">
+                <Package className="h-3.5 w-3.5" />
+                Field Tools &amp; Fishing — rod: {bestRod(stats.fieldTools)?.name ?? 'none'} · caught {stats.fieldTools.totalCaught} · species {stats.fieldTools.caughtSpecies.length}/5
+              </div>
+              <p className="mb-2 text-[10px] text-zinc-400">
+                Cast with [0] or touch FISH at a pond or spring (wells are for drinking). Bait is optional
+                but helps; better rods land rarer fish and trade in your old rod. Eat fish
+                raw, cook them with the Field Cook Kit (+55 hunger), or sell them for Shards.
+              </p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {FIELD_TOOLS.map((tool) => {
+                  const owned = stats.fieldTools.ownedTools.includes(tool.id);
+                  return (
+                    <div key={tool.id} className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2" style={rarityFrameStyle(tool.rarity)}>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-white">
+                          {tool.glyph} {tool.name} <RarityTag rarity={tool.rarity} />
+                        </div>
+                        <div className="text-[10px] text-zinc-400">
+                          {tool.kind === 'rod'
+                            ? `Catch ${Math.round(tool.catchChance * 100)}% · up to ${tool.maxFishRarity?.toUpperCase()} fish`
+                            : 'Cook raw fish anywhere'}
+                        </div>
+                      </div>
+                      <button type="button" disabled={owned || stats.coins < tool.priceShards}
+                        onClick={() => onFieldToolAction('buy-tool', tool.id)}
+                        className="min-h-9 shrink-0 rounded-lg border border-sky-500/40 bg-sky-950/50 px-2.5 py-1 text-xs font-semibold text-sky-300 hover:border-sky-400 disabled:opacity-40">
+                        {owned ? 'Owned' : `Buy · ${tool.priceShards} Shards`}
+                      </button>
+                    </div>
+                  );
+                })}
+                {BAIT_ITEMS.map((bait) => (
+                  <div key={bait.id} className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2" style={rarityFrameStyle(bait.rarity)}>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-white">
+                        {bait.glyph} {bait.name} <RarityTag rarity={bait.rarity} />
+                      </div>
+                      <div className="text-[10px] text-zinc-400">
+                        Pack of {bait.packCount} · carried {stats.fieldTools.bait[bait.id] || 0} · +{Math.round(bait.catchBonus * 100)}% catch
+                      </div>
+                    </div>
+                    <button type="button" disabled={stats.coins < bait.priceShards}
+                      onClick={() => onFieldToolAction('buy-bait', bait.id)}
+                      className="min-h-9 shrink-0 rounded-lg border border-sky-500/40 bg-sky-950/50 px-2.5 py-1 text-xs font-semibold text-sky-300 hover:border-sky-400 disabled:opacity-40">
+                      Buy pack · {bait.priceShards} Shards
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {fishCodexView(stats.fieldTools).map((fish) => (
+                  <div key={fish.id} className="rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2" style={rarityFrameStyle(fish.rarity)}>
                     <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-white">
-                      {tool.glyph} {tool.name} <RarityTag rarity={tool.rarity} />
+                      {fish.glyph} {fish.caught ? fish.name : `??? (${fish.rarity.toUpperCase()} fish)`} <RarityTag rarity={fish.rarity} />
                     </div>
                     <div className="text-[10px] text-zinc-400">
-                      {tool.kind === 'rod'
-                        ? `Catch ${Math.round(tool.catchChance * 100)}% · up to ${tool.maxFishRarity?.toUpperCase()} fish`
-                        : 'Cook raw fish anywhere'}
+                      Carried {fish.carried} · raw +{fish.hunger} hunger · sell {fish.sellShards} Shards
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      <button type="button" disabled={fish.carried <= 0} onClick={() => onFieldToolAction('eat', fish.id)}
+                        className="min-h-8 rounded-lg border border-orange-500/40 bg-orange-950/50 px-2 py-0.5 text-[11px] font-semibold text-orange-300 disabled:opacity-40">Eat raw</button>
+                      <button type="button" disabled={fish.carried <= 0 || !hasCookKit(stats.fieldTools)} onClick={() => onFieldToolAction('cook', fish.id)}
+                        className="min-h-8 rounded-lg border border-amber-500/40 bg-amber-950/50 px-2 py-0.5 text-[11px] font-semibold text-amber-300 disabled:opacity-40">
+                        {hasCookKit(stats.fieldTools) ? 'Cook' : 'Cook (needs kit)'}
+                      </button>
+                      <button type="button" disabled={fish.carried <= 0} onClick={() => onFieldToolAction('sell', fish.id)}
+                        className="min-h-8 rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 disabled:opacity-40">Sell · {fish.sellShards}</button>
                     </div>
                   </div>
-                  <button type="button" disabled={owned || stats.coins < tool.priceShards}
-                    onClick={() => onFieldToolAction('buy-tool', tool.id)}
-                    className="shrink-0 rounded-lg border border-sky-500/40 bg-sky-950/50 px-2.5 py-1 text-xs font-semibold text-sky-300 hover:border-sky-400 disabled:opacity-40">
-                    {owned ? 'Owned' : `Buy · ${tool.priceShards} Shards`}
-                  </button>
-                </div>
-              );
-            })}
-            {BAIT_ITEMS.map((bait) => (
-              <div key={bait.id} className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2" style={rarityFrameStyle(bait.rarity)}>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-white">
-                    {bait.glyph} {bait.name} <RarityTag rarity={bait.rarity} />
-                  </div>
+                ))}
+                <div className="rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
+                  <div className="text-xs font-bold text-white">{COOKED_FISH.glyph} {COOKED_FISH.name}</div>
                   <div className="text-[10px] text-zinc-400">
-                    Pack of {bait.packCount} · carried {stats.fieldTools.bait[bait.id] || 0} · +{Math.round(bait.catchBonus * 100)}% catch
+                    Carried {stats.fieldTools.cookedFish} · +{COOKED_FISH.hunger} hunger · sell {COOKED_FISH.sellShards} Shards
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    <button type="button" disabled={stats.fieldTools.cookedFish <= 0} onClick={() => onFieldToolAction('eat', COOKED_FISH.id)}
+                      className="min-h-8 rounded-lg border border-orange-500/40 bg-orange-950/50 px-2 py-0.5 text-[11px] font-semibold text-orange-300 disabled:opacity-40">Eat</button>
+                    <button type="button" disabled={stats.fieldTools.cookedFish <= 0} onClick={() => onFieldToolAction('sell', COOKED_FISH.id)}
+                      className="min-h-8 rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 disabled:opacity-40">Sell · {COOKED_FISH.sellShards}</button>
                   </div>
                 </div>
-                <button type="button" disabled={stats.coins < bait.priceShards}
-                  onClick={() => onFieldToolAction('buy-bait', bait.id)}
-                  className="shrink-0 rounded-lg border border-sky-500/40 bg-sky-950/50 px-2.5 py-1 text-xs font-semibold text-sky-300 hover:border-sky-400 disabled:opacity-40">
-                  Buy pack · {bait.priceShards} Shards
-                </button>
-              </div>
-            ))}
-          </div>
-          <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {fishCodexView(stats.fieldTools).map((fish) => (
-              <div key={fish.id} className="rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2" style={rarityFrameStyle(fish.rarity)}>
-                <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-white">
-                  {fish.glyph} {fish.caught ? fish.name : `??? (${fish.rarity.toUpperCase()} fish)`} <RarityTag rarity={fish.rarity} />
-                </div>
-                <div className="text-[10px] text-zinc-400">
-                  Carried {fish.carried} · raw +{fish.hunger} hunger · sell {fish.sellShards} Shards
-                </div>
-                <div className="mt-1 flex gap-1.5">
-                  <button type="button" disabled={fish.carried <= 0} onClick={() => onFieldToolAction('eat', fish.id)}
-                    className="rounded-lg border border-orange-500/40 bg-orange-950/50 px-2 py-0.5 text-[11px] font-semibold text-orange-300 disabled:opacity-40">Eat raw</button>
-                  <button type="button" disabled={fish.carried <= 0 || !hasCookKit(stats.fieldTools)} onClick={() => onFieldToolAction('cook', fish.id)}
-                    className="rounded-lg border border-amber-500/40 bg-amber-950/50 px-2 py-0.5 text-[11px] font-semibold text-amber-300 disabled:opacity-40">
-                    {hasCookKit(stats.fieldTools) ? 'Cook' : 'Cook (needs kit)'}
-                  </button>
-                  <button type="button" disabled={fish.carried <= 0} onClick={() => onFieldToolAction('sell', fish.id)}
-                    className="rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 disabled:opacity-40">Sell · {fish.sellShards}</button>
-                </div>
-              </div>
-            ))}
-            <div className="rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
-              <div className="text-xs font-bold text-white">{COOKED_FISH.glyph} {COOKED_FISH.name}</div>
-              <div className="text-[10px] text-zinc-400">
-                Carried {stats.fieldTools.cookedFish} · +{COOKED_FISH.hunger} hunger · sell {COOKED_FISH.sellShards} Shards
-              </div>
-              <div className="mt-1 flex gap-1.5">
-                <button type="button" disabled={stats.fieldTools.cookedFish <= 0} onClick={() => onFieldToolAction('eat', COOKED_FISH.id)}
-                  className="rounded-lg border border-orange-500/40 bg-orange-950/50 px-2 py-0.5 text-[11px] font-semibold text-orange-300 disabled:opacity-40">Eat</button>
-                <button type="button" disabled={stats.fieldTools.cookedFish <= 0} onClick={() => onFieldToolAction('sell', COOKED_FISH.id)}
-                  className="rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 disabled:opacity-40">Sell · {COOKED_FISH.sellShards}</button>
               </div>
             </div>
-          </div>
-        </div>
+          )}
 
-        {/* Digging, gardening & harvest tools (gathering.ts, shared with 3D) */}
-        <div className="mt-4 rounded-xl border border-lime-500/30 bg-lime-950/20 p-3">
-          <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-lime-300">
-            <Hammer className="h-3.5 w-3.5" />
-            Digging, Gardening &amp; Harvest Tools — plots growing {gatheringView(stats.gathering).plotsGrowing}
-            {' '}· ready {gatheringView(stats.gathering).plotsReady}
-            {' '}· holes refilling {gatheringView(stats.gathering).holesRefilling}
-          </div>
-          <p className="mb-2 text-[10px] text-zinc-400">
-            Dig, plant and gather only at marked spots in the world [E] — roads, settlements and
-            the map are never dug, and holes refill themselves. Tools wear with use; buying a
-            damaged tool repairs it. Garden food feeds hunger; skin and cotton craft into
-            leather, cloth and armour; ore forges weapons.
-          </p>
-          <div className="mb-2 flex flex-wrap gap-1.5">
-            {GATHER_MATERIALS.map((material) => (
-              <span key={material.id} title={material.description}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] font-semibold text-zinc-200"
-                style={rarityFrameStyle(material.rarity)}>
-                {material.glyph} {material.name}: {stats.gathering.materials[material.id] || 0}
-                <RarityTag rarity={material.rarity} />
-                {(stats.gathering.materials[material.id] || 0) > 0 && (
-                  <button type="button" onClick={() => onGatheringAction('sell', material.id)}
-                    className="rounded border border-emerald-500/40 bg-emerald-950/50 px-1 text-[10px] font-semibold text-emerald-300">
-                    Sell · {material.sellShards}
-                  </button>
-                )}
-              </span>
-            ))}
-          </div>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {GATHER_TOOLS.map((tool) => {
-              const durability = stats.gathering.tools[tool.id];
-              const owned = durability !== undefined;
-              const repairCost = owned
-                ? Math.max(1, Math.ceil(tool.priceShards * (1 - durability / tool.maxDurability)))
-                : tool.priceShards;
-              return (
-                <div key={tool.id} className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2"
-                  style={rarityFrameStyle(tool.rarity)}>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-white">
-                      {tool.glyph} {tool.name} <RarityTag rarity={tool.rarity} />
-                    </div>
-                    <div className="text-[10px] text-zinc-400">
-                      {owned ? `Durability ${durability}/${tool.maxDurability}` : `Durability ${tool.maxDurability}`}
-                      {' '}· +{tool.yieldBonus} yield · {tool.description}
-                    </div>
-                  </div>
-                  <button type="button"
-                    disabled={(owned && durability >= tool.maxDurability) || stats.coins < repairCost}
-                    onClick={() => onGatheringAction('buy-tool', tool.id)}
-                    className="shrink-0 rounded-lg border border-lime-500/40 bg-lime-950/50 px-2.5 py-1 text-xs font-semibold text-lime-300 disabled:opacity-40">
-                    {owned && durability >= tool.maxDurability ? 'Owned'
-                      : owned ? `Repair · ${repairCost}` : `Buy · ${tool.priceShards} Shards`}
-                  </button>
+          {tab === 'gathering' && (
+            <>
+              {/* Digging, gardening & harvest tools */}
+              <div className="rounded-xl border border-lime-500/30 bg-lime-950/20 p-3">
+                <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-lime-300">
+                  <Hammer className="h-3.5 w-3.5" />
+                  Digging, Gardening &amp; Harvest Tools — plots growing {gatheringView(stats.gathering).plotsGrowing}
+                  {' '}· ready {gatheringView(stats.gathering).plotsReady}
+                  {' '}· holes refilling {gatheringView(stats.gathering).holesRefilling}
                 </div>
-              );
-            })}
-            {CROPS.map((crop) => (
-              <div key={crop.id} className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2"
-                style={rarityFrameStyle(crop.rarity)}>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-white">
-                    {crop.glyph} {crop.name} Seed <RarityTag rarity={crop.rarity} />
-                  </div>
-                  <div className="text-[10px] text-zinc-400">
-                    Pack of {crop.seedPack} · carried {stats.gathering.materials[crop.seedId] || 0}
-                    {' '}· grows in {(crop.growSeconds / 720).toFixed(2)} in-game day(s) · {crop.description}
-                  </div>
-                </div>
-                <button type="button" disabled={stats.coins < crop.seedPriceShards}
-                  onClick={() => onGatheringAction('buy-seed', crop.id)}
-                  className="shrink-0 rounded-lg border border-lime-500/40 bg-lime-950/50 px-2.5 py-1 text-xs font-semibold text-lime-300 disabled:opacity-40">
-                  Buy · {crop.seedPriceShards} Shards
-                </button>
-              </div>
-            ))}
-            {GATHER_FOODS.map((food) => {
-              const carried = stats.gathering.foods[food.id] || 0;
-              return (
-                <div key={food.id} className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2"
-                  style={rarityFrameStyle(food.rarity)}>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-white">
-                      {food.glyph} {food.name} <RarityTag rarity={food.rarity} />
-                    </div>
-                    <div className="text-[10px] text-zinc-400">
-                      Carried {carried} · +{food.hunger} hunger · garden-grown
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 gap-1.5">
-                    <button type="button" disabled={carried <= 0}
-                      onClick={() => onGatheringAction('eat', food.id)}
-                      className="rounded-lg border border-orange-500/40 bg-orange-950/50 px-2 py-0.5 text-[11px] font-semibold text-orange-300 disabled:opacity-40">Eat</button>
-                    <button type="button" disabled={carried <= 0}
-                      onClick={() => onGatheringAction('sell', food.id)}
-                      className="rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 disabled:opacity-40">Sell · {food.sellShards}</button>
-                  </div>
-                </div>
-              );
-            })}
-            {GATHER_RECIPES.map((recipe) => {
-              const owned = (recipe.output.kind === 'armour' || recipe.output.kind === 'weapon')
-                && stats.ownedUpgrades.includes(recipe.output.id);
-              const missing = Object.entries(recipe.cost)
-                .filter(([id, amount]) => (stats.gathering.materials[id] || 0) < amount);
-              const costLabel = Object.entries(recipe.cost)
-                .map(([id, amount]) => `${amount} ${gatherMaterialById(id)?.name ?? id} (${stats.gathering.materials[id] || 0})`)
-                .join(' + ');
-              return (
-                <div key={recipe.id} className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2"
-                  style={rarityFrameStyle(recipe.rarity)}>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-white">
-                      {recipe.name} <RarityTag rarity={recipe.rarity} />
-                    </div>
-                    <div className="text-[10px] text-zinc-400">
-                      {costLabel} · {recipe.description}
-                    </div>
-                  </div>
-                  <button type="button" disabled={owned || missing.length > 0}
-                    onClick={() => onGatheringAction('craft', recipe.id)}
-                    className="shrink-0 rounded-lg border border-amber-500/40 bg-amber-950/50 px-2.5 py-1 text-xs font-semibold text-amber-300 disabled:opacity-40">
-                    {owned ? 'Owned' : missing.length ? 'Missing materials' : 'Craft'}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Field-chain achievements (fieldAchievements.ts): derived from
-            the fishing/gathering counters above, display-only. */}
-        <div className="mt-4 rounded-xl border border-cyan-500/30 bg-cyan-950/20 p-3">
-          <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-300">
-            <Sparkles className="h-3.5 w-3.5" />
-            Field Achievements — {fieldProgress.unlocked}/{fieldProgress.total} unlocked
-            {fieldProgress.next ? ` · next: ${fieldProgress.next.title}` : ' · all complete'}
-          </div>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {fieldProgress.achievements.map((row) => (
-              <div
-                key={row.id}
-                className={`rounded-lg border px-3 py-2 ${row.unlocked
-                  ? 'border-cyan-400/50 bg-cyan-950/40'
-                  : 'border-zinc-800 bg-zinc-950'}`}
-              >
-                <div className="text-xs font-bold text-white">
-                  {row.glyph} {row.title}
-                  <span className="ml-2 text-[10px] font-semibold text-cyan-300">
-                    {row.unlocked ? 'UNLOCKED' : `${row.current}/${row.target}`}
-                  </span>
-                </div>
-                <div className="text-[10px] text-zinc-400">{row.description}</div>
-              </div>
-            ))}
-          </div>
-          <p className="mt-2 text-[10px] text-zinc-400">
-            Commendations only — no Shards, items or power. Bait also drops from
-            supply crates, and touch players cast with the FISH button at a pond or spring.
-          </p>
-        </div>
-
-        {/* Materials & Crafting */}
-        <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-950/20 p-3">
-          <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
-            <Hammer className="h-3.5 w-3.5" />
-            Materials &amp; Crafting
-          </div>
-          <div className="mb-2 flex flex-wrap gap-1.5">
-            {MATERIALS.map((material) => (
-              <span
-                key={material.id}
-                title={material.description}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] font-semibold text-zinc-200"
-                style={rarityFrameStyle(material.rarity)}
-              >
-                {material.glyph} {material.name}: {stats.materials[material.id]}
-                <RarityTag rarity={material.rarity} />
-              </span>
-            ))}
-          </div>
-          <p className="mb-2 text-[10px] text-zinc-400">
-            Defeated hostiles drop salvage materials. Crafting stabilises supplies — it does not fix the towers.
-          </p>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {CRAFT_RECIPES.map((recipe) => {
-              const ready = canCraft(stats.materials, recipe);
-              const missing = missingMaterials(stats.materials, recipe);
-              const costLabel = Object.entries(recipe.cost)
-                .map(([id, amount]) => `${amount} ${MATERIALS.find((m) => m.id === id)?.name ?? id}`)
-                .join(' + ');
-              return (
-                <div
-                  key={recipe.id}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2"
-                  style={rarityFrameStyle(recipe.rarity)}
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-white">
-                      {recipe.name} <RarityTag rarity={recipe.rarity} />
-                    </div>
-                    <div className="text-[10px] text-zinc-400">
-                      {costLabel} → {recipe.outputLabel}
-                      {!ready && missing.length > 0
-                        ? ` · missing ${missing.map((m) => `${m.name} ${m.have}/${m.need}`).join(', ')}`
-                        : ''}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={!ready}
-                    onClick={() => onCraftItem(recipe.id)}
-                    className="shrink-0 rounded-lg border border-amber-500/40 bg-amber-950/50 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:border-amber-400 disabled:opacity-40"
-                  >
-                    Craft
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Supply Catalog */}
-        <div className="mt-4 max-h-60 space-y-2 overflow-y-auto pr-1">
-          {SHOP_ITEMS.map((item) => {
-            const owned = item.kind === 'upgrade' && stats.ownedUpgrades.includes(item.id);
-            const canAfford = stats.coins >= item.cost;
-            return (
-              <div
-                key={item.id}
-                className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-900/70 p-3"
-                style={rarityFrameStyle(item.rarity)}
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-bold text-white">{item.name}</span>
-                    <RarityTag rarity={item.rarity} />
-                    <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400">
-                      {item.statEffect}
+                <p className="mb-2 text-[10px] text-zinc-400">
+                  Dig, plant and gather only at marked spots in the world [E] — roads, settlements and
+                  the map are never dug, and holes refill themselves. Tools wear with use; buying a
+                  damaged tool repairs it.
+                </p>
+                <div className="mb-2 flex flex-wrap gap-1.5">
+                  {GATHER_MATERIALS.map((material) => (
+                    <span key={material.id} title={material.description}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] font-semibold text-zinc-200"
+                      style={rarityFrameStyle(material.rarity)}>
+                      {material.glyph} {material.name}: {stats.gathering.materials[material.id] || 0}
+                      <RarityTag rarity={material.rarity} />
+                      {(stats.gathering.materials[material.id] || 0) > 0 && (
+                        <button type="button" onClick={() => onGatheringAction('sell', material.id)}
+                          className="rounded border border-emerald-500/40 bg-emerald-950/50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                          Sell · {material.sellShards}
+                        </button>
+                      )}
                     </span>
-                  </div>
-                  <div className="mt-0.5 text-[11px] text-zinc-400">{item.description}</div>
+                  ))}
                 </div>
-                <button
-                  type="button"
-                  disabled={owned || !canAfford}
-                  onClick={() => onBuyItem(item.id)}
-                  className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                    owned
-                      ? 'border border-emerald-500/40 bg-emerald-950/40 text-emerald-400'
-                      : canAfford
-                        ? 'bg-emerald-500 text-zinc-950 hover:bg-emerald-400'
-                        : 'border border-zinc-800 bg-zinc-950 text-zinc-500'
-                  }`}
-                >
-                  {owned ? 'Equipped' : canAfford ? `Buy · ${item.cost} Shards` : `Need ${item.cost - stats.coins} more · ${item.cost} Shards`}
-                </button>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {GATHER_TOOLS.map((tool) => {
+                    const durability = stats.gathering.tools[tool.id];
+                    const owned = durability !== undefined;
+                    const repairCost = owned
+                      ? Math.max(1, Math.ceil(tool.priceShards * (1 - durability / tool.maxDurability)))
+                      : tool.priceShards;
+                    return (
+                      <div key={tool.id} className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2"
+                        style={rarityFrameStyle(tool.rarity)}>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-white">
+                            {tool.glyph} {tool.name} <RarityTag rarity={tool.rarity} />
+                          </div>
+                          <div className="text-[10px] text-zinc-400">
+                            {owned ? `Durability ${durability}/${tool.maxDurability}` : `Durability ${tool.maxDurability}`}
+                            {' '}· +{tool.yieldBonus} yield · {tool.description}
+                          </div>
+                        </div>
+                        <button type="button"
+                          disabled={(owned && durability >= tool.maxDurability) || stats.coins < repairCost}
+                          onClick={() => onGatheringAction('buy-tool', tool.id)}
+                          className="min-h-9 shrink-0 rounded-lg border border-lime-500/40 bg-lime-950/50 px-2.5 py-1 text-xs font-semibold text-lime-300 disabled:opacity-40">
+                          {owned && durability >= tool.maxDurability ? 'Owned'
+                            : owned ? `Repair · ${repairCost}` : `Buy · ${tool.priceShards} Shards`}
+                        </button>
+                      </div>
+                    );
+                  })}
+                  {CROPS.map((crop) => (
+                    <div key={crop.id} className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2"
+                      style={rarityFrameStyle(crop.rarity)}>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-white">
+                          {crop.glyph} {crop.name} Seed <RarityTag rarity={crop.rarity} />
+                        </div>
+                        <div className="text-[10px] text-zinc-400">
+                          Pack of {crop.seedPack} · carried {stats.gathering.materials[crop.seedId] || 0}
+                          {' '}· grows in {(crop.growSeconds / 720).toFixed(2)} day(s)
+                        </div>
+                      </div>
+                      <button type="button" disabled={stats.coins < crop.seedPriceShards}
+                        onClick={() => onGatheringAction('buy-seed', crop.id)}
+                        className="min-h-9 shrink-0 rounded-lg border border-lime-500/40 bg-lime-950/50 px-2.5 py-1 text-xs font-semibold text-lime-300 disabled:opacity-40">
+                        Buy · {crop.seedPriceShards} Shards
+                      </button>
+                    </div>
+                  ))}
+                  {GATHER_FOODS.map((food) => {
+                    const carried = stats.gathering.foods[food.id] || 0;
+                    return (
+                      <div key={food.id} className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2"
+                        style={rarityFrameStyle(food.rarity)}>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-white">
+                            {food.glyph} {food.name} <RarityTag rarity={food.rarity} />
+                          </div>
+                          <div className="text-[10px] text-zinc-400">
+                            Carried {carried} · +{food.hunger} hunger · garden-grown
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 gap-1.5">
+                          <button type="button" disabled={carried <= 0}
+                            onClick={() => onGatheringAction('eat', food.id)}
+                            className="min-h-8 rounded-lg border border-orange-500/40 bg-orange-950/50 px-2 py-0.5 text-[11px] font-semibold text-orange-300 disabled:opacity-40">Eat</button>
+                          <button type="button" disabled={carried <= 0}
+                            onClick={() => onGatheringAction('sell', food.id)}
+                            className="min-h-8 rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 disabled:opacity-40">Sell · {food.sellShards}</button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {GATHER_RECIPES.map((recipe) => {
+                    const owned = (recipe.output.kind === 'armour' || recipe.output.kind === 'weapon')
+                      && stats.ownedUpgrades.includes(recipe.output.id);
+                    const missing = Object.entries(recipe.cost)
+                      .filter(([id, amount]) => (stats.gathering.materials[id] || 0) < amount);
+                    const costLabel = Object.entries(recipe.cost)
+                      .map(([id, amount]) => `${amount} ${gatherMaterialById(id)?.name ?? id} (${stats.gathering.materials[id] || 0})`)
+                      .join(' + ');
+                    return (
+                      <div key={recipe.id} className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2"
+                        style={rarityFrameStyle(recipe.rarity)}>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-white">
+                            {recipe.name} <RarityTag rarity={recipe.rarity} />
+                          </div>
+                          <div className="text-[10px] text-zinc-400">
+                            {costLabel} · {recipe.description}
+                          </div>
+                        </div>
+                        <button type="button" disabled={owned || missing.length > 0}
+                          onClick={() => onGatheringAction('craft', recipe.id)}
+                          className="min-h-9 shrink-0 rounded-lg border border-amber-500/40 bg-amber-950/50 px-2.5 py-1 text-xs font-semibold text-amber-300 disabled:opacity-40">
+                          {owned ? 'Owned' : missing.length ? 'Missing' : 'Craft'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            );
-          })}
+
+              {/* Materials & Crafting */}
+              <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-3">
+                <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                  <Hammer className="h-3.5 w-3.5" />
+                  Materials &amp; Crafting
+                </div>
+                <div className="mb-2 flex flex-wrap gap-1.5">
+                  {MATERIALS.map((material) => (
+                    <span
+                      key={material.id}
+                      title={material.description}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] font-semibold text-zinc-200"
+                      style={rarityFrameStyle(material.rarity)}
+                    >
+                      {material.glyph} {material.name}: {stats.materials[material.id]}
+                      <RarityTag rarity={material.rarity} />
+                    </span>
+                  ))}
+                </div>
+                <p className="mb-2 text-[10px] text-zinc-400">
+                  Defeated hostiles drop salvage materials. Crafting stabilises supplies — it does not fix the towers.
+                </p>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {CRAFT_RECIPES.map((recipe) => {
+                    const ready = canCraft(stats.materials, recipe);
+                    const missing = missingMaterials(stats.materials, recipe);
+                    const costLabel = Object.entries(recipe.cost)
+                      .map(([id, amount]) => `${amount} ${MATERIALS.find((m) => m.id === id)?.name ?? id}`)
+                      .join(' + ');
+                    return (
+                      <div
+                        key={recipe.id}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2"
+                        style={rarityFrameStyle(recipe.rarity)}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-white">
+                            {recipe.name} <RarityTag rarity={recipe.rarity} />
+                          </div>
+                          <div className="text-[10px] text-zinc-400">
+                            {costLabel} → {recipe.outputLabel}
+                            {!ready && missing.length > 0
+                              ? ` · missing ${missing.map((m) => `${m.name} ${m.have}/${m.need}`).join(', ')}`
+                              : ''}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!ready}
+                          onClick={() => onCraftItem(recipe.id)}
+                          className="min-h-9 shrink-0 rounded-lg border border-amber-500/40 bg-amber-950/50 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:border-amber-400 disabled:opacity-40"
+                        >
+                          Craft
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          )}
+
+          {tab === 'achievements' && (
+            <div className="rounded-xl border border-cyan-500/30 bg-cyan-950/20 p-3">
+              <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-300">
+                <Award className="h-3.5 w-3.5" />
+                Field Achievements — {fieldProgress.unlocked}/{fieldProgress.total} unlocked
+                {fieldProgress.next ? ` · next: ${fieldProgress.next.title}` : ' · all complete'}
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {fieldProgress.achievements.map((row) => (
+                  <div
+                    key={row.id}
+                    className={`rounded-lg border px-3 py-2 ${row.unlocked
+                      ? 'border-cyan-400/50 bg-cyan-950/40'
+                      : 'border-zinc-800 bg-zinc-950'}`}
+                  >
+                    <div className="text-xs font-bold text-white">
+                      {row.glyph} {row.title}
+                      <span className="ml-2 text-[10px] font-semibold text-cyan-300">
+                        {row.unlocked ? 'UNLOCKED' : `${row.current}/${row.target}`}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-zinc-400">{row.description}</div>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-2 text-[10px] text-zinc-400">
+                Commendations only — no Shards, items or power. Bait also drops from
+                supply crates, and touch players cast with the FISH button at a pond or spring.
+              </p>
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -518,6 +518,8 @@ export async function buildCharacterFromConfig(config: CharacterConfig): Promise
         gliderMesh: null,
         isProcedural: false,
         hitMaterials,
+        outfitMaterials,
+        baseOutfitColor: config.outfitColor,
       },
       config.weaponModel,
     );
@@ -713,24 +715,50 @@ export function animateCharacterRig(rig: ArticulatedCharacter, anim: RigAnimInpu
 
   if (!rig.isProcedural) {
     const moving = anim.speed > 0.25;
+    const strideFreq = anim.speed > 6.2 ? 12.5 : 9.2;
     const bob = anim.isClimbing
       ? Math.sin(anim.elapsed * 11) * 0.08
       : moving && anim.isGrounded && !anim.isSliding
-        ? Math.abs(Math.sin(anim.elapsed * 10)) * 0.06
+        ? Math.abs(Math.sin(anim.elapsed * strideFreq)) * 0.075
         : !anim.isGrounded && !anim.isGliding
-          ? 0.05
-          : Math.sin(anim.elapsed * 2.4) * 0.015;
-    const crouchDrop = anim.isCrouching || anim.isBlocking ? -0.26 : 0;
+          ? 0.06
+          : Math.sin(anim.elapsed * 2.4) * 0.018;
+    const crouchDrop = anim.isCrouching || anim.isBlocking ? -0.22 : 0;
     const slideDrop = anim.isSliding ? -0.42 : crouchDrop;
     rig.bodyGroup.position.y = THREE.MathUtils.damp(rig.bodyGroup.position.y, bob + slideDrop, 14, dt);
-    const isHeavySpin = anim.attackTimer > 0 && (anim.fightMove === 'hk' || anim.fightMove === 'super');
+
+    const style = anim.comboStyle ?? 'unarmed';
+    const step = anim.comboStep ?? 1;
+    const swing = Math.sin(anim.attackTimer * 22);
+    const isAttacking = anim.attackTimer > 0;
+    const isGunShot = isAttacking && style === 'gun';
+    const isKickMove = anim.fightMove === 'lk' || anim.fightMove === 'mk' || anim.fightMove === 'hk' || (style === 'unarmed' && step >= 3);
+    const isHeavySpin = isAttacking && (anim.fightMove === 'hk' || anim.fightMove === 'super' || (style === 'unarmed' && step === 4));
+
     if (isHeavySpin) {
       rig.bodyGroup.rotation.y += dt * (anim.fightMove === 'super' ? 14 : 18);
-    } else if (anim.attackTimer > 0 && (anim.fightMove === 'mp' || anim.fightMove === 'hp' || anim.fightMove === 'mk')) {
-      rig.bodyGroup.rotation.y = THREE.MathUtils.damp(rig.bodyGroup.rotation.y, 0.36, 16, dt);
+    } else if (isAttacking && !isGunShot) {
+      const slashDir = anim.fightMove === 'mp' || step % 2 === 0 ? -0.48 : 0.44;
+      rig.bodyGroup.rotation.y = THREE.MathUtils.damp(rig.bodyGroup.rotation.y, slashDir * (0.6 + 0.4 * Math.abs(swing)), 18, dt);
+    } else if (anim.castTimer > 0) {
+      rig.bodyGroup.rotation.y = THREE.MathUtils.damp(rig.bodyGroup.rotation.y, -0.32, 14, dt);
+    } else if (anim.isBlocking) {
+      rig.bodyGroup.rotation.y = THREE.MathUtils.damp(rig.bodyGroup.rotation.y, -0.36, 12, dt);
+    } else if (moving && anim.isGrounded) {
+      rig.bodyGroup.rotation.y = THREE.MathUtils.damp(rig.bodyGroup.rotation.y, Math.sin(anim.elapsed * strideFreq) * 0.07, 10, dt);
     } else {
       rig.bodyGroup.rotation.y = THREE.MathUtils.damp(rig.bodyGroup.rotation.y, 0, 12, dt);
     }
+
+    const targetLungeZ = isAttacking && !isGunShot
+      ? 0.22
+      : isGunShot
+        ? -0.09 * Math.abs(swing)
+        : anim.castTimer > 0
+          ? 0.14
+          : 0;
+    rig.bodyGroup.position.z = THREE.MathUtils.damp(rig.bodyGroup.position.z, targetLungeZ, 18, dt);
+
     const targetTiltX = anim.isSliding
       ? -0.68
       : anim.isGliding
@@ -739,16 +767,41 @@ export function animateCharacterRig(rig: ArticulatedCharacter, anim: RigAnimInpu
           ? 0.65
           : !anim.isGrounded
             ? 0.16
-            : anim.attackTimer > 0
-              ? anim.fightMove === 'hp' || anim.fightMove === 'throw'
-                ? 0.34
-                : 0.22
-              : moving
-                ? 0.08
-                : anim.isCrouching
-                  ? 0.14
-                  : 0;
-    rig.bodyGroup.rotation.x = THREE.MathUtils.damp(rig.bodyGroup.rotation.x, targetTiltX, 12, dt);
+            : isGunShot
+              ? -0.14
+              : isAttacking
+                ? isKickMove
+                  ? -0.24
+                  : anim.fightMove === 'hp' || anim.fightMove === 'throw'
+                    ? 0.36
+                    : 0.25
+                : anim.castTimer > 0
+                  ? 0.2
+                  : moving
+                    ? 0.09
+                    : anim.isCrouching
+                      ? 0.14
+                      : 0;
+    rig.bodyGroup.rotation.x = THREE.MathUtils.damp(rig.bodyGroup.rotation.x, targetTiltX, 14, dt);
+
+    // Animate attached weapon prop for GLTF studio fighters
+    if (isGunShot) {
+      rig.weaponAnchor.rotation.x = THREE.MathUtils.damp(rig.weaponAnchor.rotation.x, -0.38 - Math.abs(swing) * 0.2, 24, dt);
+      rig.weaponAnchor.position.z = THREE.MathUtils.damp(rig.weaponAnchor.position.z, 0.12, 24, dt);
+    } else if (isAttacking) {
+      rig.weaponAnchor.rotation.x = THREE.MathUtils.damp(rig.weaponAnchor.rotation.x, 1.05 * swing, 20, dt);
+      rig.weaponAnchor.rotation.z = THREE.MathUtils.damp(rig.weaponAnchor.rotation.z, step % 2 === 0 ? 0.65 : -0.65, 20, dt);
+      rig.weaponAnchor.position.z = THREE.MathUtils.damp(rig.weaponAnchor.position.z, 0.38, 20, dt);
+    } else {
+      rig.weaponAnchor.rotation.x = THREE.MathUtils.damp(rig.weaponAnchor.rotation.x, 0, 12, dt);
+      rig.weaponAnchor.rotation.z = THREE.MathUtils.damp(rig.weaponAnchor.rotation.z, 0, 12, dt);
+      rig.weaponAnchor.position.z = THREE.MathUtils.damp(rig.weaponAnchor.position.z, 0.24, 12, dt);
+    }
+
+    if (rig.sleeveMesh) {
+      const pulse = anim.castTimer > 0 ? 1.24 + Math.sin(anim.elapsed * 24) * 0.12 : 1.0;
+      rig.sleeveMesh.scale.setScalar(THREE.MathUtils.damp(rig.sleeveMesh.scale.x, pulse, 16, dt));
+    }
     return;
   }
 
@@ -844,13 +897,21 @@ export function animateCharacterRig(rig: ArticulatedCharacter, anim: RigAnimInpu
     // Extend LEFT FOREARM (the Sleeve arm!) forward when channeling elemental power
     rig.leftArm.rotation.x = -1.52;
     rig.leftArm.rotation.z = 0.18;
+    if (rig.sleeveMesh) {
+      rig.sleeveMesh.scale.setScalar(1.18 + Math.sin(anim.elapsed * 24) * 0.08);
+    }
+  } else if (rig.sleeveMesh) {
+    rig.sleeveMesh.scale.setScalar(THREE.MathUtils.damp(rig.sleeveMesh.scale.x, 1.0, 14, dt));
   }
+
+  let targetLungeZ = anim.castTimer > 0 ? 0.14 : 0;
 
   if (anim.attackTimer > 0) {
     const step = anim.comboStep ?? 1;
     const style = anim.comboStyle ?? 'unarmed';
     const fm = anim.fightMove ?? null;
     const swing = Math.sin(anim.attackTimer * 22);
+    if (style !== 'gun') targetLungeZ = 0.2;
 
     if (fm === 'lp') {
       // Crisp Left Jab
@@ -936,10 +997,13 @@ export function animateCharacterRig(rig: ArticulatedCharacter, anim: RigAnimInpu
         rig.bodyGroup.rotation.y += dt * 16.5;
       }
     } else if (style === 'gun') {
-      // Aim firearm firmly forward
-      rig.rightArm.rotation.x = -1.52;
-      rig.leftArm.rotation.x = -1.1;
+      // Aim firearm firmly forward with crisp recoil kick
+      const recoil = Math.abs(Math.sin(anim.attackTimer * 26));
+      rig.rightArm.rotation.x = -1.54 - recoil * 0.28;
+      rig.leftArm.rotation.x = -1.16 - recoil * 0.14;
+      rig.bodyGroup.rotation.x = -0.09 * recoil;
       rig.bodyGroup.rotation.y = -0.14;
+      targetLungeZ = -0.06 * recoil;
     } else if (style === 'bo-staff') {
       // Two-handed wide staff sweep
       rig.rightArm.rotation.x = -1.35 + swing * 0.65;
@@ -958,12 +1022,13 @@ export function animateCharacterRig(rig: ArticulatedCharacter, anim: RigAnimInpu
       }
     }
   } else if (anim.comboStyle === 'gun' && rig.weaponAnchor.children.length > 0) {
-    // Ready pistol/rifle posture only when an admin gun mesh is actually attached
-    rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, -1.35, 10, dt);
+    // Ready pistol/rifle posture when a gun mesh is attached
+    rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, -1.28, 10, dt);
     rig.bodyGroup.rotation.y = THREE.MathUtils.damp(rig.bodyGroup.rotation.y, 0, 12, dt);
   } else {
     rig.bodyGroup.rotation.y = THREE.MathUtils.damp(rig.bodyGroup.rotation.y, 0, 12, dt);
   }
+  rig.bodyGroup.position.z = THREE.MathUtils.damp(rig.bodyGroup.position.z, targetLungeZ, 18, dt);
 }
 
 // --- Wardrobe cosmetics on the rig (display-only) ---

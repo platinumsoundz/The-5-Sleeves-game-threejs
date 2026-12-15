@@ -17,6 +17,7 @@ import {
 } from './terrainWaterLava';
 import { BuiltInterior, buildInteriors } from './interiors';
 import { BlueprintWorldHandle, buildBlueprintWorld, type BlueprintUpdateEnv } from './blueprintWorld';
+import { buildCharacterFromConfig } from './characterBuilder';
 import { PARTICLE_KINDS, seedParticleField, type ParticleKind } from './worldAtmosphere';
 import { createWildlifeAgent, type WildlifeRegionId } from './wildlife';
 
@@ -264,7 +265,10 @@ function createParticleFields(): WorldHandles['particleFields'] {
   return fields;
 }
 
-export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldHandles> {
+export async function buildWorlds(
+  renderer: THREE.WebGLRenderer,
+  onProgress?: (progress: number, stage: string) => void,
+): Promise<WorldHandles> {
   const storyGroup = new THREE.Group();
   const fightingGroup = new THREE.Group();
   const colliders: PlatformBox[] = [];
@@ -284,6 +288,7 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
   const groundTex = createGroundTexture(maxAniso);
   const shadowTex = createContactShadowTexture();
+  onProgress?.(20, 'Carving Sector 01 terrain & basins...');
 
   // 1. Large Open-World Terrain Mesh (420x420 Basin). 210 segments
   // (2-unit cells) keeps the drawn surface within ~0.12 of the
@@ -364,6 +369,8 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
   });
   storyGroup.add(blueprint.group);
   colliders.push(...blueprint.colliders);
+  onProgress?.(38, 'Raising towers, plazas & sanctuaries...');
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
 
   // Sector 01 Extended Transit Highways (North Citadel Spine, South Vehicle Highway, East-West Basin Link)
   const roadMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85, metalness: 0.1 });
@@ -670,6 +677,12 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     { x: 52, y: 7.8, z: -16, w: 5.0, d: 5.0, isLaunch: true },
     // South Highway Checkpoint Roof
     { x: 0, y: 4.4, z: 46, w: 6.0, d: 4.0, isLaunch: true },
+    // Outer Open-World Glider Launch Outposts near the 5 Regional Rings (r ~ 88-105m)
+    { x: -12, y: 5.8, z: -96, w: 4.4, d: 4.4, isLaunch: true },
+    { x: 92, y: 5.8, z: -32, w: 4.4, d: 4.4, isLaunch: true },
+    { x: 56, y: 5.8, z: 78, w: 4.4, d: 4.4, isLaunch: true },
+    { x: -56, y: 5.8, z: 78, w: 4.4, d: 4.4, isLaunch: true },
+    { x: -92, y: 5.8, z: -32, w: 4.4, d: 4.4, isLaunch: true },
   ];
 
   const platMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.65, metalness: 0.28 });
@@ -699,6 +712,7 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
   }
 
   // 5. Load Real Curated GLB Props & Environment Models across all Districts
+  onProgress?.(52, 'Streaming settlements & 3D environments...');
   const placeGlb = async (
     url: string,
     x: number,
@@ -762,7 +776,7 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     placeGlb(MODEL_CATALOG.env.junction, 34, 10, 2.0, 0, 0, storyGroup, undefined, 0.8),
     placeGlb(MODEL_CATALOG.env.doorway, -20.5, -16, 2.0, 0.3),
     placeGlb(MODEL_CATALOG.env.doorway, 20.5, -16, 2.0, -0.3),
-    // Outer Open-World Districts (South Highway, West Crater Camp, East Hydro Docks, North Perimeter)
+    // Outer Open-World Districts & Regional Frontier Outposts
     placeGlb(MODEL_CATALOG.env.doorway, 0, 46, 2.4, 0),
     placeGlb(MODEL_CATALOG.env.tent, -48, 12, 2.4, 0.7, 0, storyGroup, undefined, 0.8),
     placeGlb(MODEL_CATALOG.env.tent, -51, 20, 2.1, -0.5, 0, storyGroup, undefined, 0.8),
@@ -773,9 +787,20 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     placeGlb(MODEL_CATALOG.env.column, -24, -46, 2.5, 0, 0, storyGroup, undefined, 0.8),
     placeGlb(MODEL_CATALOG.env.column, 24, -46, 2.5, 0, 0, storyGroup, undefined, 0.8),
     placeGlb(MODEL_CATALOG.env.corridor, 0, -49, 2.4, 0),
+    // Outer Ring Frontier Buildings (Wind N, Water ENE, Earth ESE, Fire SSW, Dark WNW)
+    placeGlb(MODEL_CATALOG.env.tent, -14, -84, 2.3, 0.4, 0, storyGroup, undefined, 0.8),
+    placeGlb(MODEL_CATALOG.env.crate, 14, -84, 1.8, -0.3, 0, storyGroup, undefined, 0.8),
+    placeGlb(MODEL_CATALOG.env.tent, 82, -16, 2.3, -0.8, 0, storyGroup, undefined, 0.8),
+    placeGlb(MODEL_CATALOG.env.corridor, 78, -36, 2.1, 1.1),
+    placeGlb(MODEL_CATALOG.env.tent, 54, 68, 2.3, 0.9, 0, storyGroup, undefined, 0.8),
+    placeGlb(MODEL_CATALOG.env.column, 38, 72, 2.5, 0, 0, storyGroup, undefined, 0.8),
+    placeGlb(MODEL_CATALOG.env.tent, -54, 68, 2.3, -0.9, 0, storyGroup, undefined, 0.8),
+    placeGlb(MODEL_CATALOG.env.junction, -38, 72, 2.1, 0.4, 0, storyGroup, undefined, 0.8),
+    placeGlb(MODEL_CATALOG.env.tent, -82, -16, 2.3, 0.8, 0, storyGroup, undefined, 0.8),
+    placeGlb(MODEL_CATALOG.env.column, -80, -38, 2.5, 0, 0, storyGroup, undefined, 0.8),
   ]);
 
-  // Outer Perimeter Forest & Crater Ridges (Expanded 60..92m Ring).
+  // Outer Perimeter Forest & Crater Ridges (Expanded 56..126m Open-World Ring).
   // Placement is nudged around the circle until clear of the five
   // spoke roads and the settlement/tower anchors, so the ring
   // never plants a tree in the carriageway or a plaza.
@@ -785,9 +810,11 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
       const rad = (bearing * Math.PI) / 180;
       const along = x * Math.sin(rad) - z * Math.cos(rad);
       const across = Math.abs(x * Math.cos(rad) + z * Math.sin(rad));
-      if (along > 40 && across < 5) return false;
+      if (along > 35 && across < 6) return false;
       const settlement = { x: Math.sin(rad) * 75, z: -Math.cos(rad) * 75 };
-      if (Math.hypot(x - settlement.x, z - settlement.z) < 19) return false;
+      if (Math.hypot(x - settlement.x, z - settlement.z) < 20) return false;
+      const tower = { x: Math.sin(rad) * 121, z: -Math.cos(rad) * 121 };
+      if (Math.hypot(x - tower.x, z - tower.z) < 12) return false;
     }
     return true;
   };
@@ -802,17 +829,17 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     return { x: Math.cos(a) * radius, z: Math.sin(a) * radius, angle: a };
   };
   const naturePromises: Promise<THREE.Group | null>[] = [];
-  for (let i = 0; i < 64; i++) {
-    const radius = 62 + (i % 6) * 6;
-    const spot = natureSpot((i / 64) * Math.PI * 2, radius);
+  for (let i = 0; i < 84; i++) {
+    const radius = 58 + (i % 7) * 10;
+    const spot = natureSpot((i / 84) * Math.PI * 2, radius);
     const treeUrl = i % 2 === 0 ? MODEL_CATALOG.env.treeHigh : MODEL_CATALOG.env.tree;
     naturePromises.push(placeGlb(
       treeUrl, spot.x, spot.z, 2.6 + (i % 3) * 0.5, spot.angle, 0, storyGroup, undefined, 0.32,
     ));
   }
-  for (let i = 0; i < 36; i++) {
-    const radius = 56 + (i % 4) * 7;
-    const spot = natureSpot((i / 36) * Math.PI * 2 + 0.15, radius);
+  for (let i = 0; i < 46; i++) {
+    const radius = 56 + (i % 6) * 11;
+    const spot = natureSpot((i / 46) * Math.PI * 2 + 0.15, radius);
     const rockUrl = i % 2 === 0 ? MODEL_CATALOG.env.rocksHigh : MODEL_CATALOG.env.rocksLow;
     naturePromises.push(placeGlb(
       rockUrl, spot.x, spot.z, 2.2 + (i % 3) * 0.4, spot.angle * 1.3, 0, storyGroup, undefined, 0.55,
@@ -872,39 +899,62 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
 
   const scoutPosition = new THREE.Vector3(5.5, 0, 14.5);
 
-  // Friendly Story-Reactive NPCs (Scout, Bio-Medic Dr. Sera, Armorer Kael, & 2 Perimeter Sentries)
-  const npcConfigs: { id: string; name: string; role: NpcRole; model: string; x: number; z: number; tint: number; speed: number }[] = [
-    { id: 'npc-scout', name: 'Settlement Scout', role: 'scout', model: MODEL_CATALOG.bodies[3].path, x: 5.5, z: 14.5, tint: 0x334155, speed: 1.9 },
-    { id: 'npc-medic', name: 'Dr. Sera (Bio-Medic)', role: 'medic', model: MODEL_CATALOG.bodies[7].path, x: -7.5, z: 17.5, tint: 0x10b981, speed: 1.6 },
-    { id: 'npc-armorer', name: 'Armorer Kael', role: 'quartermaster', model: MODEL_CATALOG.bodies[6].path, x: 7.5, z: 10.5, tint: 0xf59e0b, speed: 1.5 },
-    { id: 'npc-sentry-w', name: 'Sanctuary West Sentry', role: 'sentry', model: MODEL_CATALOG.bodies[4].path, x: -10.5, z: 8.5, tint: 0x22c55e, speed: 2.2 },
-    { id: 'npc-sentry-e', name: 'Sanctuary East Sentry', role: 'sentry', model: MODEL_CATALOG.bodies[4].path, x: 10.5, z: 8.5, tint: 0x22c55e, speed: 2.2 },
+  // Friendly Story-Reactive NPCs (Sanctuary Core + Sensei at Training Yard + 5 Regional Settlement Guards/Scouts)
+  const npcConfigs: {
+    id: string;
+    name: string;
+    role: NpcRole;
+    domain: ElementDomain;
+    x: number;
+    z: number;
+    outfit: string;
+    skin: string;
+    weapon: string;
+    speed: number;
+  }[] = [
+    { id: 'npc-scout', name: 'Settlement Scout', role: 'scout', domain: 'wind', x: 5.5, z: 14.5, outfit: '#334155', skin: '#8d5524', weapon: 'procedural:bo-staff', speed: 1.9 },
+    { id: 'npc-medic', name: 'Dr. Sera (Bio-Medic)', role: 'medic', domain: 'water', x: -7.5, z: 17.5, outfit: '#10b981', skin: '#c68642', weapon: 'none', speed: 1.6 },
+    { id: 'npc-armorer', name: 'Armorer Kael', role: 'quartermaster', domain: 'earth', x: 7.5, z: 10.5, outfit: '#f59e0b', skin: '#5c3818', weapon: MODEL_CATALOG.weapons[2].path, speed: 1.5 },
+    { id: 'npc-sentry-w', name: 'Sanctuary West Sentry', role: 'sentry', domain: 'wind', x: -10.5, z: 8.5, outfit: '#15803d', skin: '#8d5524', weapon: MODEL_CATALOG.weapons[4].path, speed: 2.2 },
+    { id: 'npc-sentry-e', name: 'Sanctuary East Sentry', role: 'sentry', domain: 'wind', x: 10.5, z: 8.5, outfit: '#15803d', skin: '#8d5524', weapon: MODEL_CATALOG.weapons[4].path, speed: 2.2 },
+    { id: 'npc-sensei', name: 'Sensei', role: 'scout', domain: 'fire', x: 7.4, z: 17.5, outfit: '#7c2d12', skin: '#d2a679', weapon: 'procedural:katana', speed: 1.4 },
+    // Regional Settlement NPCs across the 5 Spoke Settlements (r ~ 75m)
+    { id: 'npc-wind-watch', name: 'Windstep Watchman', role: 'sentry', domain: 'wind', x: 5.5, z: -72, outfit: '#166534', skin: '#8d5524', weapon: MODEL_CATALOG.weapons[3].path, speed: 2.0 },
+    { id: 'npc-water-envoy', name: 'Rilldock Envoy', role: 'medic', domain: 'water', x: 67, z: -26, outfit: '#0284c7', skin: '#c68642', weapon: 'none', speed: 1.6 },
+    { id: 'npc-earth-warden', name: 'Quarry Ledger Warden', role: 'quartermaster', domain: 'earth', x: 40, z: 57, outfit: '#a16207', skin: '#5c3818', weapon: 'procedural:blunt-maul', speed: 1.5 },
+    { id: 'npc-fire-outrider', name: 'Ashwatch Outrider', role: 'scout', domain: 'fire', x: -40, z: 57, outfit: '#b91c1c', skin: '#8d5524', weapon: MODEL_CATALOG.weapons[1].path, speed: 2.1 },
+    { id: 'npc-dark-ranger', name: 'Shadecairn Ranger', role: 'sentry', domain: 'wind', x: -67, z: -26, outfit: '#312e81', skin: '#c68642', weapon: MODEL_CATALOG.weapons[4].path, speed: 2.0 },
   ];
 
   for (const nc of npcConfigs) {
-    const npcModel = await modelManager.load(nc.model, { scale: 1.25, tintHex: nc.tint });
-    const wrapper = new THREE.Group();
-    if (npcModel) {
-      const box = new THREE.Box3().setFromObject(npcModel);
-      npcModel.position.y -= box.min.y;
-      wrapper.add(npcModel);
-    }
+    const rig = await buildCharacterFromConfig({
+      id: nc.id,
+      name: nc.name,
+      isAjaye: false,
+      bodyModel: 'procedural-ajaye',
+      hairModel: 'none',
+      weaponModel: nc.weapon,
+      sleeveDomain: nc.domain,
+      outfitColor: nc.outfit,
+      skinTone: nc.skin,
+    });
     const npcShadow = new THREE.Mesh(
       new THREE.PlaneGeometry(1.25, 1.25),
       new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false }),
     );
     npcShadow.rotation.x = -Math.PI / 2;
     npcShadow.position.y = 0.03;
-    wrapper.add(npcShadow);
+    rig.root.add(npcShadow);
     const gy = groundHeightAt(nc.x, nc.z);
-    wrapper.position.set(nc.x, gy, nc.z);
-    storyGroup.add(wrapper);
+    rig.root.position.set(nc.x, gy, nc.z);
+    storyGroup.add(rig.root);
 
     npcs.push({
       id: nc.id,
       name: nc.name,
       role: nc.role,
-      mesh: wrapper,
+      mesh: rig.root,
+      rig,
       position: new THREE.Vector3(nc.x, gy, nc.z),
       homePosition: new THREE.Vector3(nc.x, gy, nc.z),
       patrolTarget: new THREE.Vector3(nc.x, gy, nc.z),
@@ -913,14 +963,18 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
       state: 'patrol',
       stateTimer: 2 + Math.random() * 2,
       fireCooldown: 0,
+      muzzleTimer: 0,
+      castAnimTimer: 0,
       talkCount: 0,
     });
   }
 
-  // Autonomous & Drivable Open-World Vehicles (Hover-Rover, Ash Buggy, Patrol Drone)
+  // Autonomous & Drivable Open-World Vehicles (Sanctuary + Outer Spoke Hubs)
   const vehicleConfigs: { id: string; kind: VehicleKind; name: string; x: number; z: number; maxSpeed: number; autonomous: boolean }[] = [
-    { id: 'veh-rover', kind: 'hover-rover', name: 'Rebind Hover-Rover', x: -6.5, z: 24.5, maxSpeed: 16.5, autonomous: false },
-    { id: 'veh-buggy', kind: 'ash-buggy', name: 'Ashlands Outrider Buggy', x: -24.5, z: 12.5, maxSpeed: 18.0, autonomous: false },
+    { id: 'veh-rover', kind: 'hover-rover', name: 'Rebind Hover-Rover', x: -6.5, z: 24.5, maxSpeed: 17.5, autonomous: false },
+    { id: 'veh-buggy', kind: 'ash-buggy', name: 'Ashlands Outrider Buggy', x: -24.5, z: 12.5, maxSpeed: 19.0, autonomous: false },
+    { id: 'veh-rover-wind', kind: 'hover-rover', name: 'Windstep Patrol Rover', x: 6.5, z: -66.0, maxSpeed: 17.5, autonomous: false },
+    { id: 'veh-buggy-earth', kind: 'ash-buggy', name: 'Earthstone Quarry Buggy', x: 38.0, z: 54.0, maxSpeed: 19.0, autonomous: false },
     { id: 'veh-drone', kind: 'patrol-drone', name: 'Sanctuary Recon Drone', x: 0, z: 22.0, maxSpeed: 6.8, autonomous: true },
   ];
 
@@ -946,32 +1000,34 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     });
   }
 
-  // Autonomous roaming wildlife — shared design (wildlife.ts, mirrored with
-  // the 3D game): region variants (centre/wind/water/earth/fire/dark; Dark is
-  // a region, not a domain), wander/graze/flee + predator stalk/chase,
-  // day/night activity and weather sheltering via aiHandler.updateWildlife.
+  // Autonomous roaming wildlife spread across Centre + all 5 Outer Regions (Wind/Water/Earth/Fire/Dark)
   const wildlifeConfigs: {
     kind: WildlifeKind; region: WildlifeRegionId; name: string;
     x: number; z: number; speed: number; alt: number;
   }[] = [
     { kind: 'deer', region: 'centre', name: 'Basin Stag', x: -18, z: 34, speed: 3.1, alt: 0 },
     { kind: 'deer', region: 'centre', name: 'Settlement Doe', x: -14, z: 38, speed: 2.9, alt: 0 },
-    { kind: 'deer', region: 'water', name: 'Hydro Meadow Stag', x: 38, z: 22, speed: 3.2, alt: 0 },
-    { kind: 'deer', region: 'water', name: 'Hydro Meadow Doe', x: 42, z: 26, speed: 2.9, alt: 0 },
-    { kind: 'deer', region: 'earth', name: 'Basalt Hart', x: -30, z: 44, speed: 2.8, alt: 0 },
-    { kind: 'deer', region: 'dark', name: 'Shade Hart', x: -52, z: -34, speed: 2.9, alt: 0 },
-    { kind: 'wolf', region: 'fire', name: 'Ashlands Timber Wolf', x: -38, z: -12, speed: 3.8, alt: 0 },
-    { kind: 'wolf', region: 'earth', name: 'Crater Stalker Wolf', x: -45, z: 16, speed: 3.9, alt: 0 },
-    { kind: 'wolf', region: 'wind', name: 'Ridge Runner Wolf', x: 42, z: -16, speed: 3.7, alt: 0 },
-    { kind: 'wolf', region: 'dark', name: 'Shade Wolf', x: -48, z: -28, speed: 3.8, alt: 0 },
+    { kind: 'deer', region: 'wind', name: 'Breeze-Ridge Stag', x: -24, z: -64, speed: 3.2, alt: 0 },
+    { kind: 'deer', region: 'wind', name: 'Windstep Doe', x: 22, z: -68, speed: 3.0, alt: 0 },
+    { kind: 'deer', region: 'water', name: 'Hydro Meadow Stag', x: 58, z: 18, speed: 3.2, alt: 0 },
+    { kind: 'deer', region: 'water', name: 'Rilldock Doe', x: 64, z: -4, speed: 2.9, alt: 0 },
+    { kind: 'deer', region: 'earth', name: 'Basalt Hart', x: 26, z: 68, speed: 2.8, alt: 0 },
+    { kind: 'deer', region: 'fire', name: 'Cindergrass Buck', x: -24, z: 72, speed: 3.0, alt: 0 },
+    { kind: 'deer', region: 'dark', name: 'Shade Hart', x: -78, z: -38, speed: 2.9, alt: 0 },
+    { kind: 'wolf', region: 'fire', name: 'Ashlands Timber Wolf', x: -56, z: 42, speed: 3.8, alt: 0 },
+    { kind: 'wolf', region: 'earth', name: 'Crater Stalker Wolf', x: 58, z: 44, speed: 3.9, alt: 0 },
+    { kind: 'wolf', region: 'wind', name: 'Ridge Runner Wolf', x: 28, z: -86, speed: 3.7, alt: 0 },
+    { kind: 'wolf', region: 'dark', name: 'Shade Wolf', x: -84, z: -12, speed: 3.8, alt: 0 },
     { kind: 'falcon', region: 'centre', name: 'Sanctuary Sky Falcon', x: 0, z: 12, speed: 4.5, alt: 10.5 },
-    { kind: 'falcon', region: 'fire', name: 'Ashlands Horizon Falcon', x: -34, z: -6, speed: 4.5, alt: 12.0 },
-    { kind: 'falcon', region: 'wind', name: 'Citadel Spire Falcon', x: 24, z: -22, speed: 4.5, alt: 13.0 },
-    { kind: 'falcon', region: 'dark', name: 'Night Falcon', x: -44, z: -38, speed: 4.5, alt: 11.0 },
-    { kind: 'ash-rat', region: 'fire', name: 'Cinder Rat', x: -40, z: -18, speed: 2.2, alt: 0 },
-    { kind: 'ash-rat', region: 'water', name: 'Bank Rat', x: 46, z: 18, speed: 2.1, alt: 0 },
+    { kind: 'falcon', region: 'fire', name: 'Ashlands Horizon Falcon', x: -46, z: 64, speed: 4.5, alt: 12.0 },
+    { kind: 'falcon', region: 'wind', name: 'Citadel Spire Falcon', x: 14, z: -92, speed: 4.5, alt: 13.0 },
+    { kind: 'falcon', region: 'water', name: 'Coastline Sea Falcon', x: 86, z: -18, speed: 4.5, alt: 12.5 },
+    { kind: 'falcon', region: 'dark', name: 'Night Falcon', x: -86, z: -42, speed: 4.5, alt: 11.0 },
+    { kind: 'ash-rat', region: 'fire', name: 'Cinder Rat', x: -52, z: 76, speed: 2.2, alt: 0 },
+    { kind: 'ash-rat', region: 'water', name: 'Bank Rat', x: 76, z: 10, speed: 2.1, alt: 0 },
     { kind: 'ash-rat', region: 'centre', name: 'Meadow Rat', x: 10, z: 30, speed: 2.2, alt: 0 },
-    { kind: 'ash-rat', region: 'dark', name: 'Shade Rat', x: -50, z: -40, speed: 2.2, alt: 0 },
+    { kind: 'ash-rat', region: 'earth', name: 'Quarry Rat', x: 56, z: 74, speed: 2.2, alt: 0 },
+    { kind: 'ash-rat', region: 'dark', name: 'Shade Rat', x: -72, z: -48, speed: 2.2, alt: 0 },
   ];
 
   for (let i = 0; i < wildlifeConfigs.length; i++) {
@@ -1007,7 +1063,7 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     });
   }
 
-  // Interactive Supply Crates (Trauma Kits, Stamina Boosts, Battery Cells, Module Shards)
+  // Interactive Supply Crates spread across Sanctuary, Inner Districts & All 5 Outer Regions
   const crateConfigs: { label: string; x: number; z: number; lootKind: SupplyCrateEntity['lootKind'] }[] = [
     { label: 'South Gate Field Crate', x: 7.5, z: 27.5, lootKind: 'stamina' },
     { label: 'West Ashlands Trauma Cache', x: -35, z: 18, lootKind: 'trauma' },
@@ -1015,6 +1071,11 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     { label: 'East Forge Battery Crate', x: 36, z: 12, lootKind: 'battery' },
     { label: 'East Hydro Supply Drop', x: 50, z: -8, lootKind: 'trauma' },
     { label: 'North Citadel Reserve Crate', x: -8, z: -38, lootKind: 'module-shards' },
+    { label: 'Wind Tower Approach Cache', x: 10, z: -98, lootKind: 'battery' },
+    { label: 'Rilldock Coast Supply Crate', x: 86, z: -28, lootKind: 'stamina' },
+    { label: 'Earthstone Quarry Locker', x: 52, z: 74, lootKind: 'trauma' },
+    { label: 'Caldera Rim Field Crate', x: -52, z: 74, lootKind: 'battery' },
+    { label: 'Shadecairn Outpost Cache', x: -88, z: -28, lootKind: 'stamina' },
   ];
 
   for (let i = 0; i < crateConfigs.length; i++) {
@@ -1055,7 +1116,7 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     });
   }
 
-  // Rebind Med-Pods (Sanctuary + Citadel + Ashlands + Forge + Outer East/West)
+  // Rebind Med-Pods (Sanctuary + Citadel + Districts + 5 Outer Settlements)
   for (const [idx, mx, mz] of [
     [0, -10.5, 16.0],
     [1, 10.5, -10.5],
@@ -1063,6 +1124,11 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     [3, 29.0, 18.0],
     [4, -48.0, 10.0],
     [5, 48.0, 10.0],
+    [6, -6.5, -75.0],
+    [7, 71.0, -18.0],
+    [8, 45.0, 64.0],
+    [9, -45.0, 64.0],
+    [10, -71.0, -18.0],
   ] as [number, number, number][]) {
     const podGroup = new THREE.Group();
     const gy = groundHeightAt(mx, mz);
@@ -1095,7 +1161,7 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     });
   }
 
-  // 7. Collectible Rebind Shards (26 across all parkour decks, bridges & outer districts)
+  // 7. Collectible Rebind Shards across parkour decks, spoke roads, outer settlements & towers
   const coinSpots = [
     new THREE.Vector3(0, 1.8, 3.5),
     new THREE.Vector3(0, 2.8, -2.0),
@@ -1123,6 +1189,17 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     new THREE.Vector3(0, 1.0, 52),
     new THREE.Vector3(0, 1.0, -50),
     new THREE.Vector3(-24, 1.0, -44),
+    // Outer open-world shards along spoke outposts and r~115 tower rings
+    new THREE.Vector3(-12, 6.6, -96),
+    new THREE.Vector3(92, 6.6, -32),
+    new THREE.Vector3(56, 6.6, 78),
+    new THREE.Vector3(-56, 6.6, 78),
+    new THREE.Vector3(-92, 6.6, -32),
+    new THREE.Vector3(0, 1.4, -112),
+    new THREE.Vector3(106, 1.4, -36),
+    new THREE.Vector3(64, 1.4, 92),
+    new THREE.Vector3(-64, 1.4, 92),
+    new THREE.Vector3(-106, 1.4, -36),
   ];
 
   for (let i = 0; i < coinSpots.length; i++) {
@@ -1151,7 +1228,9 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     });
   }
 
-  // 8. Corrupted Enemies across all Biomes + Corrupted Tower Warden Boss
+  // 8. Corrupted Enemies across all Biomes, Outer Wilds & Corrupted Tower Warden Boss
+  onProgress?.(66, 'Populating wildlife, patrol rigs & foes...');
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
   const enemyConfigs = [
     { name: 'Rift Slime', url: MODEL_CATALOG.enemies.slime, x: -13, z: -2, hp: 60, speed: 2.8, atk: 8, xp: 35, tint: 0xa855f7, scale: 1.35, isBoss: false },
     { name: 'Ash Stalker Rat', url: MODEL_CATALOG.enemies.rat, x: 13, z: -2, hp: 65, speed: 3.6, atk: 9, xp: 40, tint: 0xf97316, scale: 1.35, isBoss: false },
@@ -1163,6 +1242,11 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     { name: 'Outer Crater Raider', url: MODEL_CATALOG.enemies.orc, x: -48, z: -12, hp: 135, speed: 3.0, atk: 15, xp: 85, tint: 0xf59e0b, scale: 1.5, isBoss: false },
     { name: 'Hydro Dock Drone', url: MODEL_CATALOG.enemies.alien, x: 48, z: -12, hp: 115, speed: 3.4, atk: 13, xp: 75, tint: 0x0ea5e9, scale: 1.4, isBoss: false },
     { name: 'South Highway Skirmisher', url: MODEL_CATALOG.enemies.skeleton, x: 14, z: 42, hp: 95, speed: 3.3, atk: 12, xp: 60, tint: 0xe2e8f0, scale: 1.35, isBoss: false },
+    { name: 'Windstep Tower Drone', url: MODEL_CATALOG.enemies.alien, x: 18, z: -102, hp: 130, speed: 3.4, atk: 14, xp: 85, tint: 0x22c55e, scale: 1.45, isBoss: false },
+    { name: 'Rilldock Reef Lurker', url: MODEL_CATALOG.enemies.slime, x: 96, z: -42, hp: 120, speed: 3.0, atk: 13, xp: 80, tint: 0x38bdf8, scale: 1.5, isBoss: false },
+    { name: 'Earthstone Crusher Orc', url: MODEL_CATALOG.enemies.orc, x: 64, z: 86, hp: 150, speed: 2.8, atk: 16, xp: 95, tint: 0xd97706, scale: 1.6, isBoss: false },
+    { name: 'Caldera Rim Stalker', url: MODEL_CATALOG.enemies.skeleton, x: -64, z: 86, hp: 130, speed: 3.5, atk: 15, xp: 90, tint: 0xf97316, scale: 1.45, isBoss: false },
+    { name: 'Shadecairn Prowler', url: MODEL_CATALOG.enemies.rat, x: -98, z: -42, hp: 125, speed: 4.0, atk: 14, xp: 85, tint: 0xa855f7, scale: 1.55, isBoss: false },
     { name: 'Rebind Anomaly', url: MODEL_CATALOG.enemies.alien, x: 0, z: -31, hp: 145, speed: 3.1, atk: 13, xp: 100, tint: 0x38bdf8, scale: 1.4, isBoss: false },
     { name: 'Corrupted Tower Warden', url: MODEL_CATALOG.enemies.orc, x: 0, z: -26, hp: 360, speed: 2.9, atk: 19, xp: 240, tint: 0x7e22ce, scale: 2.15, isBoss: true },
   ];
@@ -1242,6 +1326,7 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
   }
 
   // 9. Build 3D Fighting Arena
+  onProgress?.(74, 'Constructing rooftop fighting arena...');
   const arenaFloor = new THREE.Mesh(
     new THREE.BoxGeometry(26, 1.2, 12),
     new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.55 }),
