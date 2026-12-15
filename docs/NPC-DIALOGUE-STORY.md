@@ -9,8 +9,9 @@ deployed or published.
   Dr. Sera, Armorer Kael, West/East Sentries) keep their ids, roles and
   meshes. Sensei joins as a dialogue/schedule profile at the Training
   Yard (no new world mesh yet).
-- `questChain.ts` still owns the playable Book One chain (Chapters
-  I–VI) and one-line quest guidance; `aiHandler.getStoryDialogue`
+- `questChain.ts` still owns the playable sector chain (Chapters
+  I–X: Wind, Water VII, Earth VIII, Fire IX, Dark region X) and
+  one-line quest guidance; `aiHandler.getStoryDialogue`
   still produces the ambient comms line on interact.
 - `atlasMirror.ts` (Blueprint A) still owns disc geometry; chapters
   only reference its ids.
@@ -31,10 +32,12 @@ New in `src/game/npcStory.ts` (pure, deterministic):
    party orders, hazard-weather shelter and sentry alerts override.
    Live activity/clock ride the minimap snapshot (optional fields).
 3. **Story chapter per region** — Training Yard centre (Sensei
-   prologue) plus Wind/Water/Earth/Fire/Dark sectors. Only Wind is
-   playable (the existing quest chain, status derived from completed
-   quest ids); Water/Earth/Fire/Dark are labelled previews because
-   sector travel is still gated (see `BLUEPRINT-A-ATLAS.md`).
+   prologue) plus Wind/Water/Earth/Fire/Dark sectors, all playable:
+   status derives from completed quest ids (roads beyond Wind read
+   locked until Tower 01). Oscar debuts in-world at the Earth
+   Settlement (VIII), Reegan at the Fire Settlement (IX); Lex stays
+   panel/voice only; Dark is a region/identity, `domain: null`,
+   never selectable.
 
 UI: `src/components/NpcStoryPanel.tsx` ("People of the Disc"),
 opened by talking to any NPC in-world or from the quest panel button.

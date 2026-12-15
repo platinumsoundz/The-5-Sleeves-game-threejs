@@ -3,6 +3,10 @@ import { ChevronLeft, ChevronRight, GraduationCap, X } from 'lucide-react';
 import { TUTORIAL_STEPS } from '../game/tutorial';
 import { UnityBackground } from './UnityBackground';
 import { useFocusTrap } from './accessibility';
+import {
+  ONBOARDING_CARDS, loadOnboardingCardsState, onboardingCardView,
+  saveOnboardingCardsState, type OnboardingDevice,
+} from '../game/onboardingCards';
 
 interface TutorialProps {
   /** Step to start on (resume point for returning players). */
@@ -26,6 +30,22 @@ export const Tutorial: React.FC<TutorialProps> = ({ initialStep, onClose, onComp
   const furthestRef = React.useRef(step);
   const dialogRef = React.useRef<HTMLDivElement | null>(null);
 
+  // Ported onboarding cards: device-specific wording (PC / controller /
+  // touch) beside the story steps, with persisted seen/completed state.
+  const [deck, setDeck] = React.useState<'steps' | 'cards'>('steps');
+  const [device, setDevice] = React.useState<OnboardingDevice>(() =>
+    loadOnboardingCardsState().device
+    ?? (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0 ? 'touch' : 'pc'));
+  const [cardIndex, setCardIndex] = React.useState(0);
+  const card = onboardingCardView(cardIndex, device);
+  const persistCards = React.useCallback((patch: { seen?: boolean; completed?: boolean }) => {
+    const prev = loadOnboardingCardsState();
+    saveOnboardingCardsState({
+      ...prev, ...patch, device,
+      furthestIndex: Math.max(prev.furthestIndex, cardIndex),
+    });
+  }, [device, cardIndex]);
+
   const current = TUTORIAL_STEPS[step];
   const isLast = step === TUTORIAL_STEPS.length - 1;
 
@@ -36,11 +56,16 @@ export const Tutorial: React.FC<TutorialProps> = ({ initialStep, onClose, onComp
   }, []);
 
   const finish = React.useCallback(() => {
+    if (deck === 'cards') {
+      if (card.last) { persistCards({ seen: true, completed: true }); onComplete(); }
+      else { setCardIndex(cardIndex + 1); persistCards({ seen: true }); }
+      return;
+    }
     if (isLast) onComplete();
     else onClose(furthestRef.current);
-  }, [isLast, onClose, onComplete]);
+  }, [deck, card.last, cardIndex, persistCards, isLast, onClose, onComplete]);
 
-  const skip = React.useCallback(() => onClose(furthestRef.current), [onClose]);
+  const skip = React.useCallback(() => { persistCards({ seen: true }); onClose(furthestRef.current); }, [onClose, persistCards]);
 
   useFocusTrap(dialogRef);
 
@@ -79,7 +104,7 @@ export const Tutorial: React.FC<TutorialProps> = ({ initialStep, onClose, onComp
           <div>
             <div className="sleeves-kicker inline-flex items-center gap-2">
               <GraduationCap className="h-4 w-4" aria-hidden="true" />
-              {current.kicker}
+              {deck === 'cards' ? card.kicker : current.kicker}
             </div>
             <h2 id="sleeves-tutorial-title" className="sleeves-heading mt-1">
               {current.title}
@@ -90,11 +115,33 @@ export const Tutorial: React.FC<TutorialProps> = ({ initialStep, onClose, onComp
           </button>
         </div>
 
+        <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="How to play format">
+          <button type="button" aria-pressed={deck === 'steps'} className={`sleeves-chip ${deck === 'steps' ? 'sleeves-chip-active' : ''}`} onClick={() => setDeck('steps')}>
+            Story steps
+          </button>
+          <button type="button" aria-pressed={deck === 'cards'} className={`sleeves-chip ${deck === 'cards' ? 'sleeves-chip-active' : ''}`} onClick={() => setDeck('cards')}>
+            Device cards ({ONBOARDING_CARDS.length})
+          </button>
+          {deck === 'cards' && ([
+            { id: 'pc', label: 'Keyboard & mouse' },
+            { id: 'pad', label: 'Controller' },
+            { id: 'touch', label: 'Touch' },
+          ] as const).map((d) => (
+            <button
+              key={d.id} type="button" aria-pressed={device === d.id}
+              className={`sleeves-chip ${device === d.id ? 'sleeves-chip-active' : ''}`}
+              onClick={() => setDevice(d.id)}
+            >
+              {d.label}
+            </button>
+          ))}
+        </div>
+
         <div aria-live="polite">
           <p id="sleeves-tutorial-body" className="mt-3 text-sm leading-relaxed text-zinc-200">
-            {current.body}
+            {deck === 'cards' ? `${card.glyph} ${card.body}` : current.body}
           </p>
-          {current.controls && (
+          {deck === 'steps' && current.controls && (
             <ul className="sleeves-tutorial-controls" aria-label="Controls for this step">
               {current.controls.map((control) => (
                 <li key={control}>{control}</li>
@@ -104,15 +151,25 @@ export const Tutorial: React.FC<TutorialProps> = ({ initialStep, onClose, onComp
         </div>
 
         <div className="sleeves-tutorial-progress" aria-hidden="true">
-          <span style={{ width: `${((step + 1) / TUTORIAL_STEPS.length) * 100}%` }} />
+          <span style={{ width: `${deck === 'cards' ? card.progress.percent : ((step + 1) / TUTORIAL_STEPS.length) * 100}%` }} />
         </div>
         <p className="sr-only" role="status">
-          Step {step + 1} of {TUTORIAL_STEPS.length}: {current.title}
+          {deck === 'cards' ? `${card.progressLabel}: ${card.title}` : `Step ${step + 1} of ${TUTORIAL_STEPS.length}: ${current.title}`}
         </p>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
           <div className="flex gap-1.5" role="tablist" aria-label="Tutorial steps">
-            {TUTORIAL_STEPS.map((s, i) => (
+            {deck === 'cards' ? card.progress.pips.map((pip, i) => (
+              <button
+                key={pip.id}
+                type="button"
+                role="tab"
+                aria-selected={i === cardIndex}
+                aria-label={`Card ${i + 1}: ${ONBOARDING_CARDS[i].title} (${pip.state})`}
+                onClick={() => setCardIndex(i)}
+                className={`sleeves-tutorial-dot${i === cardIndex ? ' sleeves-tutorial-dot-active' : ''}`}
+              />
+            )) : TUTORIAL_STEPS.map((s, i) => (
               <button
                 key={s.id}
                 type="button"
@@ -127,15 +184,15 @@ export const Tutorial: React.FC<TutorialProps> = ({ initialStep, onClose, onComp
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => goTo(step - 1)}
-              disabled={step === 0}
+              onClick={() => (deck === 'cards' ? setCardIndex(Math.max(0, cardIndex - 1)) : goTo(step - 1))}
+              disabled={deck === 'cards' ? card.first : step === 0}
               className="sleeves-chip inline-flex items-center gap-1 disabled:opacity-40"
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" /> Back
             </button>
             <button type="button" onClick={finish} className="sleeves-chip sleeves-chip-active inline-flex items-center gap-1">
-              {isLast ? 'Start playing' : 'Next'}
-              {!isLast && <ChevronRight className="h-4 w-4" aria-hidden="true" />}
+              {(deck === 'cards' ? card.last : isLast) ? 'Start playing' : 'Next'}
+              {!(deck === 'cards' ? card.last : isLast) && <ChevronRight className="h-4 w-4" aria-hidden="true" />}
             </button>
           </div>
         </div>

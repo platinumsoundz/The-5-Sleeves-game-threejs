@@ -20,6 +20,8 @@ import { BlueprintWorldHandle, buildBlueprintWorld, type BlueprintUpdateEnv } fr
 import { buildCharacterFromConfig } from './characterBuilder';
 import { PARTICLE_KINDS, seedParticleField, type ParticleKind } from './worldAtmosphere';
 import { createWildlifeAgent, type WildlifeRegionId } from './wildlife';
+import { createEnemyCombat, type EnemyCombatState } from './combatDepth';
+import { studioArtUri } from './studioArtInterchange';
 
 export interface CollectibleCoin {
   id: string;
@@ -66,6 +68,10 @@ export interface EnemyEntity {
   baseAttackPower: number;
   attackCooldown: number;
   hitFlash: number;
+  /** Telegraph/stagger/slow/burn state (combatDepth.ts). */
+  combat: EnemyCombatState;
+  /** Ground ring shown only while telegraphing (shape, not colour alone). */
+  telegraphRing: THREE.Mesh;
   xpReward: number;
   alive: boolean;
   respawnTimer: number;
@@ -359,11 +365,15 @@ export async function buildWorlds(
   const blueprint = buildBlueprintWorld({
     groundHeightAt,
     loadSprite: (spriteUri) => {
-      const cached = spriteCache.get(spriteUri);
+      // Studio art-interchange consumer: approved, hash-pinned slots
+      // resolve via the Studio plan; everything else keeps its
+      // existing in-repo path (fallback). Local paths only.
+      const resolvedUri = studioArtUri(spriteUri);
+      const cached = spriteCache.get(resolvedUri);
       if (cached) return cached;
-      const texture = spriteLoader.load(`${import.meta.env.BASE_URL}${spriteUri}`);
+      const texture = spriteLoader.load(`${import.meta.env.BASE_URL}${resolvedUri}`);
       texture.colorSpace = THREE.SRGBColorSpace;
-      spriteCache.set(spriteUri, texture);
+      spriteCache.set(resolvedUri, texture);
       return texture;
     },
   });
@@ -1296,6 +1306,18 @@ export async function buildWorlds(
     hpBarGroup.add(barBg, hpBarFill);
     wrapper.add(hpBarGroup);
 
+    // Telegraph ring: flat torus at the feet, hidden until the enemy
+    // winds up; the AI shrinks it as the strike approaches so the timing
+    // reads by shape/motion, never colour alone.
+    const telegraphRing = new THREE.Mesh(
+      new THREE.TorusGeometry(ec.isBoss ? 1.7 : 1.05, 0.07, 6, 28),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.9 }),
+    );
+    telegraphRing.rotation.x = Math.PI / 2;
+    telegraphRing.position.y = 0.06;
+    telegraphRing.visible = false;
+    wrapper.add(telegraphRing);
+
     const gy = groundHeightAt(ec.x, ec.z);
     wrapper.position.set(ec.x, gy, ec.z);
     storyGroup.add(wrapper);
@@ -1319,6 +1341,8 @@ export async function buildWorlds(
       baseAttackPower: ec.atk,
       attackCooldown: 0,
       hitFlash: 0,
+      combat: createEnemyCombat(ec.isBoss),
+      telegraphRing,
       xpReward: ec.xp,
       alive: true,
       respawnTimer: 0,

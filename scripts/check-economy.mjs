@@ -40,7 +40,7 @@ check(engine.includes('skillPoints += ECONOMY.skillPointsPerLevel'), 'level-up g
 check(engine.includes('maxStamina += ECONOMY.stamina.maxPerLevel'), 'level-up grants +4 max stamina');
 
 // Stamina costs wired from the shared constants
-for (const token of ['ECONOMY.stamina.lightActionCost', 'ECONOMY.stamina.dodgeCost',
+for (const token of ['sig.staminaCost', 'ECONOMY.stamina.dodgeCost',
   'ECONOMY.stamina.ultimateCost', 'ECONOMY.stamina.sprintPerSecond',
   'ECONOMY.stamina.glidePerSecond', 'ECONOMY.stamina.regenPerSecond']) {
   check(engine.includes(token), `engine uses ${token}`);

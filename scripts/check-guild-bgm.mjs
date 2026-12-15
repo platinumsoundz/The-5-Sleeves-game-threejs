@@ -342,6 +342,13 @@ check(audioSrc.includes('setGuildBgmState') && audioSrc.includes('guildBgmFactor
   'audio exposes setGuildBgmState factor');
 check(src('src/main.tsx').includes('installGuildBridge(soundFX)'),
   'main.tsx installs bridge on the soundFX singleton');
+check(bridgeSrc.includes('export function isGuildBridgeActive')
+  && src('src/components/ReturnToGuildButton.tsx').includes('isGuildBridgeActive()')
+  && src('src/App.tsx').includes('requestGuildExit()')
+  && src('src/components/PauseMenu.tsx').includes('ReturnToGuildButton')
+  && src('src/components/TitleScreen.tsx').includes('ReturnToGuildButton')
+  && src('src/components/ReturnToGuildButton.tsx').includes('Return to Guild (preview)'),
+  'Return to Guild always visible on title+pause; live only on exact-origin bridge, preview-labelled otherwise');
 check(JSON.parse(src('package.json')).scripts['check:guild-bgm'] === 'node scripts/check-guild-bgm.mjs',
   'package.json check:guild-bgm script');
 

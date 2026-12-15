@@ -477,6 +477,8 @@ export function evaluateCheatUse(
 export interface CheatSession {
   toggle: (cheatId: string, on?: boolean, ctx?: CheatContext) =>
     { ok: boolean; reason?: string; active: string[]; cheatAssisted: boolean };
+  /** Latch cheat-assisted from outside the toggle path (dev codes). */
+  markCheatAssisted: () => void;
   isActive: (cheatId: string) => boolean;
   activeIds: () => string[];
   effects: () => CheatEffects;
@@ -507,6 +509,7 @@ export function createCheatSession(context: CheatContext = {}): CheatSession {
       cheatAssisted = true; // sticky
       return { ok: true, active: [...active], cheatAssisted };
     },
+    markCheatAssisted() { cheatAssisted = true; },
     isActive: (cheatId) => active.has(cheatId),
     activeIds: () => [...active],
     effects: () => cheatEffects([...active]),

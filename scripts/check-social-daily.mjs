@@ -57,7 +57,12 @@ for (let day = 0; day < 365; day += 1) {
   yearOk = yearOk && new Set(m.dailyQuestsFor(key).map((q) => q.id)).size === 3;
 }
 check(yearOk, 'all 365 dates in 2026 yield 3 distinct quests promptly');
-const js = readFileSync(join(process.cwd(), '..', '3d', 'src', 'social-daily.js'), 'utf8');
+// Donor checkout may be sibling '3d' (big-build) or 'The-5-Sleeves-3D' (pulled).
+import { existsSync } from 'node:fs';
+const donorPath = ['3d', 'The-5-Sleeves-3D']
+  .map((d) => join(process.cwd(), '..', d, 'src', 'social-daily.js'))
+  .find((candidate) => existsSync(candidate));
+const js = donorPath ? readFileSync(donorPath, 'utf8') : '';
 for (const id of ['road-held', 'two-places', 'sensei-nods', 'dawn-claim', 'step-up',
   'tide-lantern', 'notice-canon']) {
   check(js.includes(`'${id}'`), `3D catalogue has ${id}`);

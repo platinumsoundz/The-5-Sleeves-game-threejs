@@ -1,3 +1,8 @@
+import {
+  defaultBindings, gamepadActionForButton, sanitizeBindings,
+  translateGamepadButton, type Bindings,
+} from './bindings';
+
 export type ActiveInputKind = 'touch' | 'keyboard' | 'gamepad';
 
 export type GamepadStoryAction =
@@ -15,7 +20,11 @@ export type GamepadStoryAction =
   | 'glide'
   | 'pause'
   | 'map'
-  | 'swapWeapon';
+  | 'swapWeapon'
+  | 'weaponPrev'
+  | 'heal'
+  | 'mount'
+  | 'fish';
 
 export type GamepadFightAction =
   | 'jump'
@@ -66,6 +75,15 @@ function buttonDown(gp: Gamepad, idx: number, threshold = 0.45): boolean {
 export class GamepadPoller {
   private prevButtons: boolean[] = [];
   private prevStickUp = false;
+  private prevPhysical: boolean[] = [];
+  private bindings: Bindings = defaultBindings();
+
+  /** Player remaps (bindings.ts); physical buttons translate to the
+   * canonical button of their bound action before the fixed map below. */
+  public setBindings(bindings: unknown): void {
+    this.bindings = sanitizeBindings(bindings);
+    this.prevButtons = [];
+  }
 
   public poll(): GamepadFrame {
     const empty: GamepadFrame = {
@@ -96,6 +114,7 @@ export class GamepadPoller {
     }
     if (!gp) {
       this.prevButtons = [];
+      this.prevPhysical = [];
       this.prevStickUp = false;
       return empty;
     }
@@ -114,7 +133,21 @@ export class GamepadPoller {
     // Story forward (+Z input) corresponds to Stick Up (axes[1] < 0).
     const moveZ = Math.max(-1, Math.min(1, lsY !== 0 ? -lsY : (dUp ? 1 : 0) - (dDown ? 1 : 0)));
 
-    const curButtons = gp.buttons.map((_, i) => buttonDown(gp, i));
+    // Canonical-space buttons: a remapped physical button reads as the
+    // default button of its action; a default button rebound away reads
+    // as nothing. Actions with no canonical button (weapon/heal/mount/
+    // fish bound by the player) are emitted directly below.
+    const curButtons: boolean[] = new Array(Math.max(18, gp.buttons.length)).fill(false);
+    const boundActions: string[] = [];
+    gp.buttons.forEach((_, i) => {
+      if (!buttonDown(gp, i)) return;
+      const canonical = translateGamepadButton(this.bindings, i);
+      if (canonical !== null) curButtons[canonical] = true;
+      else {
+        const action = gamepadActionForButton(this.bindings, i);
+        if (action && !this.prevPhysical[i]) boundActions.push(action);
+      }
+    });
     const justPressed = (idx: number): boolean => Boolean(curButtons[idx] && !this.prevButtons[idx]);
     const stickUpNow = lsY < -0.62;
     const stickUpEdge = stickUpNow && !this.prevStickUp;
@@ -134,6 +167,13 @@ export class GamepadPoller {
     if (justPressed(11)) storyActions.push('glide');    // R3
     if (justPressed(9)) storyActions.push('pause');     // Start
     if (justPressed(8)) storyActions.push('map');       // Select / Back
+    // Player-bound actions with no canonical button ship unbound; when
+    // bound they fire here directly (heal/mount/fish/weapon cycle).
+    for (const action of boundActions) {
+      if (action === 'weaponNext') storyActions.push('swapWeapon');
+      else if (action === 'weaponPrev' || action === 'heal'
+        || action === 'mount' || action === 'fish') storyActions.push(action);
+    }
 
     const fightActions: GamepadFightAction[] = [];
     if (stickUpEdge || justPressed(12)) fightActions.push('jump');     // Stick Up / D-Up
@@ -150,10 +190,11 @@ export class GamepadPoller {
     if (justPressed(6)) fightActions.push('dash');                     // LT / L2
     if (justPressed(9)) fightActions.push('pause');                    // Start
 
-    const hadButtonPress = curButtons.some(Boolean);
+    const hadButtonPress = gp.buttons.some((_, i) => buttonDown(gp, i));
     const hadStickMove = Math.abs(lsX) > 0.1 || Math.abs(lsY) > 0.1 || Math.abs(rsX) > 0.1 || Math.abs(rsY) > 0.1;
 
     this.prevButtons = curButtons;
+    this.prevPhysical = gp.buttons.map((_, i) => buttonDown(gp, i));
     this.prevStickUp = stickUpNow;
 
     return {
@@ -164,8 +205,9 @@ export class GamepadPoller {
       moveZ,
       camX: rsX,
       camY: rsY,
-      sprint: buttonDown(gp, 10) || buttonDown(gp, 6, 0.35), // L3 or LT
-      block: buttonDown(gp, 4),                               // LB / L1
+      // Held states read canonical space so sprint/guard rebinds hold.
+      sprint: Boolean(curButtons[10]) || buttonDown(gp, 6, 0.35), // L3 or LT
+      block: Boolean(curButtons[4]),                               // LB / L1
       crouch: lsY > 0.55 || dDown,
       storyActions,
       fightActions,

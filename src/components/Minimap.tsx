@@ -79,22 +79,22 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null })
   const towerPt = radarOffset(0 - snapshot.playerX, -20 - snapshot.playerZ, RADAR_RADIUS, WORLD_RANGE);
 
   return (
-    <div className="pointer-events-auto flex flex-col items-center rounded-xl border border-zinc-800 bg-zinc-950/90 p-2 shadow-lg">
-      <div className="mb-1 flex w-full items-center justify-between px-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+    <div className="sleeves-glass pointer-events-auto flex flex-col items-center rounded-xl border border-cyan-300/40 p-2 shadow-lg">
+      <div className="mb-1 flex w-full items-center justify-between px-1 text-[10px] font-bold uppercase tracking-wider text-cyan-100/70">
         <span>Radar</span>
         <span className="text-emerald-400">N ↑</span>
       </div>
       <div
-        className="relative overflow-hidden rounded-full border border-zinc-700 bg-zinc-900"
+        className="relative overflow-hidden rounded-full border border-cyan-300/30 bg-indigo-950"
         style={{ width: RADAR_RADIUS * 2, height: RADAR_RADIUS * 2 }}
         role="img"
         aria-label={`Radar. ${snapshot.enemies.length} hostiles nearby${snapshot.enemies.some((e) => e.isBoss) ? ', including a boss' : ''}. ${snapshot.pylons.filter((py) => py.activated).length} of ${snapshot.pylons.length} elemental pylons activated. Tower 01 marked with a diamond.`}
       >
         <div aria-hidden="true" className="absolute inset-0">
         {/* Crosshair rings */}
-        <div className="pointer-events-none absolute inset-4 rounded-full border border-zinc-800/80" />
-        <div className="pointer-events-none absolute left-1/2 top-0 h-full w-px -translate-x-1/2 bg-zinc-800/70" />
-        <div className="pointer-events-none absolute left-0 top-1/2 h-px w-full -translate-y-1/2 bg-zinc-800/70" />
+        <div className="pointer-events-none absolute inset-4 rounded-full border border-cyan-300/15" />
+        <div className="pointer-events-none absolute left-1/2 top-0 h-full w-px -translate-x-1/2 bg-cyan-300/15" />
+        <div className="pointer-events-none absolute left-0 top-1/2 h-px w-full -translate-y-1/2 bg-cyan-300/15" />
 
         {/* Rebind Tower 01 beacon */}
         <div
@@ -252,7 +252,7 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null })
 
       {/* Locked Blueprint A disc inset: exact atlas coordinates, display only. */}
       <div className="mt-1.5 flex w-full flex-col items-center">
-        <div className="mb-0.5 flex w-full items-center justify-between px-1 text-[9px] font-bold uppercase tracking-wider text-zinc-400">
+        <div className="mb-0.5 flex w-full items-center justify-between px-1 text-[9px] font-bold uppercase tracking-wider text-cyan-100/70">
           <span>Blueprint A disc</span>
           <span>r{ATLAS_DISC.radius}</span>
         </div>
@@ -271,14 +271,14 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null })
           )}
         <svg
           viewBox="0 0 100 100"
-          className="relative rounded-full border border-zinc-700 bg-zinc-900/40"
+          className="relative rounded-full border border-cyan-300/30 bg-indigo-950/40"
           style={{ width: RADAR_RADIUS * 2, height: RADAR_RADIUS * 2 }}
           role="img"
-          aria-label={`Blueprint A disc, radius ${ATLAS_DISC.radius}. Training Yard at centre (0, 0). Five settlements on ring ${ATLAS_DISC.settlementRingRadius} and five towers on ring ${ATLAS_DISC.towerRingRadius}: ${[...DISC_SETTLEMENTS, ...DISC_TOWERS].map((m) => `${m.label} (${m.position.x}, ${m.position.z})`).join('; ')}. Five spoke roads from the centre. Dark is a Darkness-spirit identity, not a domain. Display only; no fast travel.`}
+          aria-label={`Blueprint A disc, radius ${ATLAS_DISC.radius}. Training Yard at centre (0, 0). Five settlements on ring ${ATLAS_DISC.settlementRingRadius} and five towers on ring ${ATLAS_DISC.towerRingRadius}: ${[...DISC_SETTLEMENTS, ...DISC_TOWERS].map((m) => `${m.label} (${m.position.x}, ${m.position.z})`).join('; ')}. Five spoke roads from the centre. Dark is a Darkness-spirit identity, not a domain. Fast travel from the World Map once Tower 01 is stabilised and the settlement is discovered.`}
         >
-          <circle cx={50} cy={50} r={50} className="fill-none stroke-zinc-700" strokeWidth={0.8} />
-          <circle cx={50} cy={50} r={DISC_RING_TOWERS} className="fill-none stroke-zinc-800" strokeWidth={0.6} />
-          <circle cx={50} cy={50} r={DISC_RING_SETTLEMENTS} className="fill-none stroke-zinc-800" strokeWidth={0.6} />
+          <circle cx={50} cy={50} r={50} className="fill-none stroke-cyan-300/30" strokeWidth={0.8} />
+          <circle cx={50} cy={50} r={DISC_RING_TOWERS} className="fill-none stroke-cyan-300/15" strokeWidth={0.6} />
+          <circle cx={50} cy={50} r={DISC_RING_SETTLEMENTS} className="fill-none stroke-cyan-300/15" strokeWidth={0.6} />
           {DISC_ROAD_ENDS.map((road) => (
             <line
               key={road.id}
@@ -286,7 +286,7 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null })
               y1={50}
               x2={road.end.xPercent}
               y2={road.end.yPercent}
-              className="stroke-zinc-600"
+              className="stroke-cyan-200/40"
               strokeWidth={0.9}
             >
               <title>{road.label}</title>
@@ -356,7 +356,7 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null })
           </g>
         </svg>
         </div>
-        <span className="mt-0.5 px-1 text-center text-[9px] leading-tight text-zinc-500">
+        <span className="mt-0.5 px-1 text-center text-[9px] leading-tight text-cyan-100/60">
           Training Yard centre · £ shop/safe · ▲ camp · ⬢ cave · ⌂ home · white arrow = you · Dark ≠ domain
         </span>
       </div>

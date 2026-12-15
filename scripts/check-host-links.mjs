@@ -15,7 +15,8 @@ writeFileSync(join(dir, 'entry.ts'), [
   `export * from '${root}/src/game/hostLinks.ts';`,
   `export * from '${root}/src/game/armourAccessories.ts';`,
   `export * from '${root}/src/game/saveTransfer.ts';`,
-  `export { DEFAULT_SETTINGS } from '${root}/src/game/presentation.ts';`,
+  `export { DEFAULT_SETTINGS, persistableSettings } from '${root}/src/game/presentation.ts';`,
+  `export { createOfflineMod } from '${root}/src/game/offlineMods.ts';`,
 ].join('\n'));
 const outfile = join(dir, 'bundle.mjs');
 await build({
@@ -132,6 +133,94 @@ const memStorage = () => {
   check(m.applyModToSettings({
     modText, ownerAccountId: 'platinum', mode: 'fighting', settings,
   }).ok === false, 'mod refused outside offline/story modes');
+  // Studio mod camera/difficulty/weather tweaks consume real settings.
+  const studioMod = m.createOfflineMod({
+    id: 'studio-test', game: 'the-5-sleeves-threejs', ownerAccountId: 'platinum',
+    tweaks: [
+      { kind: 'camera', key: 'distance', value: 8.5 },
+      { kind: 'camera', key: 'fov', value: 72 },
+      { kind: 'difficulty', key: 'enemyDamageScale', value: 1.4 },
+      { kind: 'weather', key: 'disastersEnabled', value: false },
+      { kind: 'palette', key: 'accent', value: '#ff0000' },
+    ],
+  });
+  const studioApplied = m.applyModToSettings({
+    modText: JSON.stringify(studioMod), ownerAccountId: 'platinum', mode: 'story', settings,
+  });
+  check(studioApplied.ok && studioApplied.settings.cameraDistance === 8.5
+    && studioApplied.settings.cameraFov === 72
+    && studioApplied.settings.difficulty === 'hard'
+    && studioApplied.settings.weatherEffects === 'off'
+    && studioApplied.unapplied.includes('palette.accent'),
+    'Studio camera/difficulty/weather tweaks apply; palette honestly unapplied');
+  // Studio-exported game id ('threejs') applies; other games refused.
+  const studioIdMod = m.createOfflineMod({
+    id: 'studio-id', game: 'threejs', ownerAccountId: 'platinum',
+    tweaks: [{ kind: 'hud', key: 'scale', value: 1.1 }],
+  });
+  check(m.applyModToSettings({
+    modText: JSON.stringify(studioIdMod), ownerAccountId: 'platinum', mode: 'story', settings,
+  }).ok === true, "Studio game:'threejs' mod applies in this host");
+  const wrongGame = m.createOfflineMod({
+    id: 'wrong', game: '2d', ownerAccountId: 'platinum',
+    tweaks: [{ kind: 'hud', key: 'scale', value: 1.1 }],
+  });
+  check(m.applyModToSettings({
+    modText: JSON.stringify(wrongGame), ownerAccountId: 'platinum', mode: 'story', settings,
+  }).ok === false, 'mod for another game refused');
+  check(JSON.parse(modText).game === 'threejs',
+    'settings export uses Studio game id for round-trip');
+  // Gate: online/ranked/multiplayer/guest/other-account all refuse.
+  for (const [label, extra] of [['online', { online: true }], ['ranked', { ranked: true }],
+    ['multiplayer', { multiplayer: true }]]) {
+    check(m.applyModToSettings({
+      modText, ownerAccountId: 'platinum', mode: 'story', settings, ...extra,
+    }).ok === false, `mod refused when ${label}`);
+  }
+  check(m.applyModToSettings({
+    modText, ownerAccountId: '', mode: 'story', settings,
+  }).ok === false, 'mod refused for guest (no owner id)');
+  check(m.applyModToSettings({
+    modText, ownerAccountId: 'guest', mode: 'story', settings,
+  }).ok === false, 'mod refused for guest identity');
+  // Value rules mirror Studio: out-of-range / wrong type / duplicate refuse.
+  for (const [label, tweaks] of [
+    ['out-of-range hud.scale', [{ kind: 'hud', key: 'scale', value: 99 }]],
+    ['string hud.scale', [{ kind: 'hud', key: 'scale', value: 'big' }]],
+    ['non-hex palette', [{ kind: 'palette', key: 'accent', value: 'red' }]],
+    ['url bgm slug', [{ kind: 'bgm', key: 'menuTrack', value: 'https://evil.example/x' }]],
+    ['duplicate tweak', [{ kind: 'hud', key: 'scale', value: 1 }, { kind: 'hud', key: 'scale', value: 1.2 }]],
+  ]) {
+    const bad = m.createOfflineMod({ id: 'bad', game: 'threejs', ownerAccountId: 'platinum', tweaks });
+    check(m.applyModToSettings({
+      modText: JSON.stringify(bad), ownerAccountId: 'platinum', mode: 'story', settings,
+    }).ok === false, `mod refused: ${label}`);
+  }
+  // Transient overlay: snapshot restore + never persisted.
+  const overlay = m.applyModToSettings({
+    modText, ownerAccountId: 'platinum', mode: 'story', settings,
+  });
+  check(overlay.transient === true && m.modOverlayActive(overlay.settings),
+    'applied mod is a transient overlay');
+  const persisted = m.persistableSettings(overlay.settings);
+  check(persisted.touchScale === settings.touchScale
+    && persisted.musicVolume === settings.musicVolume
+    && persisted.highContrast === settings.highContrast
+    && !('modOverlay' in persisted),
+    'persisted settings revert overlay keys to base (never saved)');
+  const restored = m.clearModOverlay(overlay.settings);
+  check(restored.touchScale === settings.touchScale && !m.modOverlayActive(restored),
+    'clearModOverlay restores the exact pre-mod snapshot');
+  const reapplied = m.applyModToSettings({
+    modText: JSON.stringify(studioIdMod), ownerAccountId: 'platinum',
+    mode: 'story', settings: overlay.settings,
+  });
+  check(m.clearModOverlay(reapplied.settings).touchScale === settings.touchScale,
+    're-applying a mod keeps the original pre-mod snapshot');
+  check(JSON.parse(m.exportSettingsMod({
+    ownerAccountId: 'platinum', settings: overlay.settings,
+  })).tweaks.find((t) => t.kind === 'hud' && t.key === 'scale').value === settings.touchScale,
+    'settings export never exports overlay values as own settings');
   const tampered = JSON.parse(modText);
   tampered.tweaks.push({ kind: 'difficulty', key: 'playerDamageScale', value: 9 });
   check(m.applyModToSettings({
@@ -149,6 +238,8 @@ const memStorage = () => {
   check(engine.includes('triggerArmour') && engine.includes('armourApplied'),
     'engine delta-applies armour and resolves enchantment triggers');
   check(panel.includes('HostLinksPanel'), 'presentation panel hosts Host Links tab');
+  check(app.includes('setCameraPrefs') && engine.includes('setCameraPrefs'),
+    'App pushes camera prefs (settings/mod) into the engine');
 }
 
 console.log(`host-links: ${n}/${n} checks passed`);

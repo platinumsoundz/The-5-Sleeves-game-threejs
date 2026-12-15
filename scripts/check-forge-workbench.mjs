@@ -109,6 +109,24 @@ check(engine.includes("type: 'workbench'")
   'engine nearby prompt wires the workbench label');
 check(engine.includes('isInsideEnterableBuilding(b, pos.x, pos.z)'),
   'engine counts indoors in an enterable building as disaster shelter');
+// Water Forge: same station/prompt, distinct id, no cross-talk.
+const waterForge = world.enterableBuildings
+  .find((b) => b.placementId === 'water-forge-2');
+check(!!waterForge && waterForge.id === 'water-forge'
+  && waterForge.region === 'water' && waterForge.domain === 'water'
+  && waterForge.workbenchStation.id === 'water-forge-workbench'
+  && waterForge.workbenchStation.grants === false
+  && waterForge.workbenchStation.reuses === 'crafting.CRAFT_RECIPES',
+  'Water Forge workbench built, grant-free, reuses CRAFT_RECIPES');
+check(m.usableWorkbenchStation(world.enterableBuildings,
+  waterForge.interiorSpawn.x, waterForge.interiorSpawn.z) === waterForge
+  && m.usableWorkbenchStation(world.enterableBuildings,
+    waterForge.entry.x, waterForge.entry.z) === null,
+  'water forge prompt fires inside only, resolves to the Water Forge');
+check(m.useWorkbench(waterForge, stocked).grants === false
+  && /Water Settlement Forge/.test(m.useWorkbench(waterForge, stocked).message),
+  'water forge use guides to [B], grants nothing');
+
 const types = readFileSync(join(root, 'src/types/game.ts'), 'utf8');
 check(types.includes("'workbench'"), 'NearbyPrompt type includes workbench');
 

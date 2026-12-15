@@ -1,0 +1,117 @@
+// App-shell service worker for The 5 Sleeves Game (Three.js), adapted from
+// the 3D game's sw.js to Vite's hashed build: the JS/CSS bundle names are
+// unknown here, so the precache is only the stable shell (HTML, manifest,
+// icons, title/loading backgrounds) and everything else runtime-caches on
+// first use. Bump VERSION whenever shell contents change.
+//
+// Safe update: a new worker does NOT skipWaiting on install. It waits until
+// every tab closes, or until the page posts { type: 'SKIP_WAITING' } (wire
+// that to an explicit "update ready — reload" prompt, never silently, so a
+// session is never swapped mid-game).
+const VERSION = 'v1';
+const SHELL_CACHE = `sleeves-threejs-shell-${VERSION}`;
+const RUNTIME_CACHE = `sleeves-threejs-runtime-${VERSION}`;
+const KNOWN_CACHES = [SHELL_CACHE, RUNTIME_CACHE];
+
+const SHELL = [
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './icon-192.png',
+  './icon-512.png',
+  './icon-maskable-512.png',
+  './backgrounds/title-menu-background.webp',
+  './backgrounds/title-menu-bg.jpg',
+  './backgrounds/loading-screen-gate.jpg',
+];
+
+// Media and Vite-hashed assets are immutable by name: cache-first, never
+// revalidated (revalidating multi-MB BGM/video on every play wastes data).
+const MEDIA_PATTERN = /\.(?:png|jpe?g|webp|gif|svg|ico|mp3|ogg|wav|mp4|webm|woff2?|ttf)$/i;
+
+function isImmutable(url) {
+  return url.pathname.includes('/assets/') || MEDIA_PATTERN.test(url.pathname);
+}
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(SHELL_CACHE).then(async (cache) => {
+      // Cache each resource independently: one missing optional background
+      // must not abort installation of the whole offline shell.
+      await Promise.allSettled(SHELL.map((asset) => cache.add(asset)));
+      // Deliberately no skipWaiting(): see safe-update note above. A first
+      // install still activates immediately (nothing to wait behind).
+    }),
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      // Only retire this game's old caches — never another app's on a
+      // shared origin.
+      .then((keys) => Promise.all(
+        keys
+          .filter((key) => key.startsWith('sleeves-threejs-') && !KNOWN_CACHES.includes(key))
+          .map((key) => caches.delete(key)),
+      ))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
+
+function put(cacheName, request, response) {
+  // Never cache partial (206/range) or error responses: video seeking
+  // would otherwise poison the cache with a slice of the startup ident.
+  if (!response || response.status !== 200) return response;
+  const copy = response.clone();
+  caches.open(cacheName).then((cache) => cache.put(request, copy)).catch(() => {});
+  return response;
+}
+
+self.addEventListener('fetch', (event) => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+  // Range requests (video/audio seeking) go straight to the network.
+  if (request.headers.has('range')) return;
+  const url = new URL(request.url);
+  // Same-origin only: fonts/CDN/guild hosts keep their own caching.
+  if (url.origin !== self.location.origin) return;
+
+  // Navigations go to the network first so a deploy is picked up; offline
+  // falls back to the cached shell. The shell is stored under the canonical
+  // index URL so query-string visits (?guildGameId=…) share one entry.
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => put(SHELL_CACHE, './index.html', response))
+        .catch(async () => (await caches.match('./index.html')) || caches.match('./')),
+    );
+    return;
+  }
+
+  if (isImmutable(url)) {
+    event.respondWith(
+      caches.match(request).then(
+        (cached) => cached || fetch(request).then((response) => put(RUNTIME_CACHE, request, response)),
+      ),
+    );
+    return;
+  }
+
+  // Everything else same-origin (manifest, JSON, unhashed static files):
+  // stale-while-revalidate — instant starts, background refresh.
+  event.respondWith(
+    caches.match(request).then((cached) => {
+      const network = fetch(request)
+        .then((response) => put(RUNTIME_CACHE, request, response))
+        .catch(() => cached);
+      return cached || network;
+    }),
+  );
+});

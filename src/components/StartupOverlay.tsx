@@ -19,11 +19,11 @@ export function StartupOverlay({
   videoUri,
   onDone,
 }: {
-  mode: 'video' | 'fallback';
+  mode: 'video' | 'fallback' | 'static';
   videoUri: string | null;
   onDone: () => void;
 }) {
-  const [effectiveMode, setEffectiveMode] = useState<'video' | 'fallback'>(
+  const [effectiveMode, setEffectiveMode] = useState<'video' | 'fallback' | 'static'>(
     mode === 'video' && videoUri ? 'video' : 'fallback',
   );
   const [leaving, setLeaving] = useState(false);
@@ -52,7 +52,7 @@ export function StartupOverlay({
   // Auto-dismiss: fallback ident length, or a hard cap over the video
   // (the video's own `ended` normally dismisses first).
   useEffect(() => {
-    const ms = effectiveMode === 'video' ? STARTUP_VIDEO_MAX_MS : STARTUP_FALLBACK_MS;
+    const ms = effectiveMode === 'video' ? STARTUP_VIDEO_MAX_MS : effectiveMode === 'static' ? 1200 : STARTUP_FALLBACK_MS;
     const timer = window.setTimeout(dismiss, ms);
     return () => window.clearTimeout(timer);
   }, [effectiveMode, dismiss]);
@@ -65,7 +65,13 @@ export function StartupOverlay({
       }
     };
     window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+    const padTimer = window.setInterval(() => {
+      try {
+        const pads = navigator.getGamepads?.() || [];
+        if ([...pads].some((pad) => pad?.buttons?.some((b) => b?.pressed))) dismiss();
+      } catch { /* other skips still work */ }
+    }, 100);
+    return () => { window.removeEventListener('keydown', onKey, true); window.clearInterval(padTimer); };
   }, [dismiss]);
 
   return (
@@ -114,6 +120,7 @@ export function StartupOverlay({
       >
         SKIP
       </button>
+      <div className="sleeves-startup-hint" aria-hidden="true">Ⓐ / ✕ · TAP OR PRESS ANY KEY TO SKIP</div>
     </div>
   );
 }

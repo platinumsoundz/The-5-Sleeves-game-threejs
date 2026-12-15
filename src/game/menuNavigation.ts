@@ -2,7 +2,7 @@
 // WASD and controller D-pad move visible focus spatially; confirm is
 // Enter/Space or A/Cross, back is Escape or B/Circle.
 export type MenuDirection = 'up' | 'down' | 'left' | 'right';
-export type MenuAction = MenuDirection | 'confirm' | 'back' | 'pause';
+export type MenuAction = MenuDirection | 'confirm' | 'back' | 'pause' | 'home';
 
 const KEY_DIRECTIONS: Record<string, MenuDirection> = {
   ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
@@ -15,7 +15,9 @@ export function directionForMenuKey(code: string): MenuDirection | null {
 
 // Standard-mapping gamepad: D-pad 12-15, confirm 0 (A/Cross), back 1
 // (B/Circle), pause 9 (Start/Menu — opens pause in gameplay, resumes in
-// pause, press-start on the title screen).
+// pause, press-start on the title screen), home/guide 16 (opens Quick
+// Settings where the platform exposes it; many OS/browser combos
+// reserve the guide button, so this is best-effort, never the only path).
 export function gamepadMenuAction(pressedButtons: readonly number[]): MenuAction | null {
   const has = (index: number) => pressedButtons.includes(index);
   if (has(12)) return 'up';
@@ -25,6 +27,7 @@ export function gamepadMenuAction(pressedButtons: readonly number[]): MenuAction
   if (has(0)) return 'confirm';
   if (has(1)) return 'back';
   if (has(9)) return 'pause';
+  if (has(16)) return 'home';
   return null;
 }
 

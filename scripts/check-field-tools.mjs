@@ -76,7 +76,7 @@ check(m.fishCodexView(state).length === 5, 'fish codex view lists all species');
 // Host wiring: engine cast/action/save, shop section, prompt.
 const engine = src('src/game/FiveSleevesEngine.ts');
 check(engine.includes('castFishingHere') && engine.includes('fieldToolAction')
-  && engine.includes("e.code === 'Digit0'"), 'engine cast [0] + shop actions wired');
+  && engine.includes("code === 'Digit0'"), 'engine cast [0] + shop actions wired');
 check(engine.includes('fieldTools: fieldToolsSnapshot(this.stats.fieldTools)')
   && engine.includes('sanitizeFieldTools(save.fieldTools)'), 'field tools persist in story save');
 const shop = src('src/components/ShopInventoryModal.tsx');

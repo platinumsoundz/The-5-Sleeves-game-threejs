@@ -137,7 +137,7 @@ export const SleeveScreen: React.FC<Props> = ({
                   {' '}(proposals, scale kept, not playtested)
                 </p>
                 <p className="mt-2 text-xs text-amber-200" role="status">
-                  Fast travel: {fastTravel.ok ? `eligible, £${fastTravel.cost}, ${fastTravel.channelSec}s channel — host execution not wired` : fastTravel.reason}
+                  Fast travel: {fastTravel.ok ? `eligible, ${fastTravel.cost} Shards — execute from the World Map [M] inside a settlement safe zone` : fastTravel.reason}
                   {annotated.marker === 'stabilised' ? ' · stabilised tower (gold ✓)' : ''}
                 </p>
               </section>

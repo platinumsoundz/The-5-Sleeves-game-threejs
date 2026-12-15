@@ -222,11 +222,16 @@ export interface PlayerStats {
   disasterSecondsLeft?: number;
   disasterSheltered?: boolean;
   dashCooldown: number;
+  /** Sleeve signature (combatDepth.ts) cooldown seconds left; 0 = ready. */
+  signatureCooldown: number;
   kickCooldown: number;
   slamCooldown: number;
   overdriveCooldown: number;
   coverCooldown: number;
   ownedUpgrades: string[];
+  /** Dev-code grants (devcodes.ts): non-canon, cheat-assisted only. */
+  devGrantedItems: string[];
+  devPermissions: string[];
   pylonsActivated: ElementDomain[];
   defeatedCount: number;
   bossDefeated: boolean;
@@ -332,7 +337,7 @@ export interface FightingState {
 }
 
 export interface NearbyPrompt {
-  type: 'cipher' | 'tower' | 'scout' | 'npc' | 'pylon' | 'vehicle' | 'crate' | 'survival' | 'gathering' | 'cooking' | 'workbench' | 'caravan' | null;
+  type: 'cipher' | 'tower' | 'scout' | 'npc' | 'pylon' | 'vehicle' | 'crate' | 'survival' | 'gathering' | 'cooking' | 'workbench' | 'treatment' | 'archive' | 'lodge' | 'atelier' | 'stable' | 'house' | 'shop' | 'tower-staging' | 'tower-landing' | 'caravan' | 'station' | 'companion' | null;
   label: string;
   targetId?: string;
 }
@@ -365,6 +370,8 @@ export interface StorySaveData {
   activeWeapon?: WeaponId;
   unlockedWeapons?: WeaponId[];
   ownedUpgrades: string[];
+  devGrantedItems?: string[];
+  devPermissions?: string[];
   pylonsActivated: ElementDomain[];
   defeatedCount: number;
   bossDefeated: boolean;

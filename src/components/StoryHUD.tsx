@@ -72,6 +72,8 @@ import { useAnnounce, useFocusTrap } from './accessibility';
 import { UnityBackground } from './UnityBackground';
 import { RarityTag } from './RarityTag';
 import type { ActiveInputKind } from '../game/inputManager';
+import { BINDINGS_CHANGED_EVENT, loadBindings } from '../game/bindings';
+import { detectControllerFamily, interactPromptLabel } from '../game/controllerGlyphs';
 
 import { PartyBar } from './PartyBar';
 import { WorldEventBanner } from './WorldEvents';
@@ -97,6 +99,8 @@ interface StoryHUDProps {
   onToggleShop: () => void;
   onOpenMarketplace: () => void;
   onToggleMap: () => void;
+  fastTravel?: import('../game/liveStations').FastTravelView;
+  onFastTravel?: (destinationId: string) => { ok: boolean; message: string };
   onToggleSkills: () => void;
   onBuyItem: (itemId: string) => void;
   onCraftItem: (recipeId: string) => void;
@@ -188,6 +192,8 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
   onToggleShop,
   onOpenMarketplace,
   onToggleMap,
+  fastTravel,
+  onFastTravel,
   onToggleSkills,
   onBuyItem,
   onCraftItem,
@@ -252,6 +258,21 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
   const [questsExpanded, setQuestsExpanded] = useState(false);
   const [hudDrawer, setHudDrawer] = useState<'party' | 'events' | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // Universal interact prompt glyphs: reload remaps when they change so
+  // the prompt never shows a stale button (controllerGlyphs.ts).
+  const [bindings, setBindings] = useState(() => loadBindings(
+    typeof localStorage !== 'undefined' ? localStorage : null));
+  useEffect(() => {
+    const reload = () => setBindings(loadBindings(
+      typeof localStorage !== 'undefined' ? localStorage : null));
+    window.addEventListener(BINDINGS_CHANGED_EVENT, reload);
+    return () => window.removeEventListener(BINDINGS_CHANGED_EVENT, reload);
+  }, []);
+  const padFamily = detectControllerFamily(
+    typeof navigator !== 'undefined'
+      ? navigator.getGamepads?.().find((pad) => pad?.connected)?.id : '');
+  const promptLabel = interactPromptLabel(
+    nearbyPrompt.label, touchUi ? 'touch' : activeInput, bindings, padFamily);
   const { t, formatNumber, formatPercent } = useI18n();
   const announce = useAnnounce();
   const settingsRef = useRef<HTMLDivElement | null>(null);
@@ -746,7 +767,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
             >
               <div className="flex items-center justify-between gap-1 border-b border-zinc-800 pb-1">
                 <span className="truncate text-[10px] font-bold uppercase tracking-wider text-purple-400 sm:text-[11px]">
-                  Book One
+                  {questSummary.active?.chapter ?? 'Sector Chapters'}
                 </span>
                 <div className="flex items-center gap-1">
                   <span className="text-[9px] tabular-nums text-zinc-400 sm:text-[10px]">
@@ -779,7 +800,9 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
 
               {!questsExpanded && questSummary.active && (
                 <div className="mt-1.5 rounded-lg border border-cyan-400/25 bg-cyan-400/10 px-1.5 py-1 text-[10px]">
-                  <div className="truncate font-semibold text-zinc-100">{questSummary.active.title}</div>
+                  <div className="truncate font-semibold text-zinc-100">
+                    {questSummary.active.chapter ? `${questSummary.active.chapter} — ` : ''}{questSummary.active.title}
+                  </div>
                   <div className="text-[9px] text-cyan-200/90">
                     {questSummary.active.current}/{questSummary.active.target} · tap chevron for all
                   </div>
@@ -895,7 +918,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
         )}
 
         {/* World Map Modal */}
-        {mapOpen && <WorldMapModal stats={stats} minimap={minimap} onClose={onToggleMap} />}
+        {mapOpen && <WorldMapModal stats={stats} minimap={minimap} onClose={onToggleMap} fastTravel={fastTravel} onFastTravel={onFastTravel} />}
 
         {/* Skill Tree & Training Modal */}
         {skillsOpen && (
@@ -1100,7 +1123,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
               onClick={() => onTriggerAction('interact')}
               className="pointer-events-auto min-h-10 max-w-[92vw] rounded-lg border border-purple-400/70 bg-zinc-950/95 px-4 py-1.5 text-center text-xs font-bold tracking-wide text-purple-200 shadow-lg transition hover:bg-purple-950"
             >
-              {nearbyPrompt.label}
+              {promptLabel}
             </button>
           )}
 
@@ -1262,10 +1285,15 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                   <button
                     type="button"
                     onClick={() => onTriggerAction('cast')}
-                    className="flex min-h-9 items-center gap-1 rounded-lg border border-emerald-500/50 bg-emerald-950/50 px-2 py-1 text-xs font-semibold text-emerald-300 hover:border-emerald-400"
+                    disabled={stats.signatureCooldown > 0}
+                    aria-label={`${activeDomain.abilityName} Sleeve signature${stats.signatureCooldown > 0 ? `, ready in ${stats.signatureCooldown.toFixed(1)} seconds` : ''}`}
+                    title={`${activeDomain.abilityName} — ${activeDomain.description}`}
+                    className="flex min-h-11 items-center gap-1 rounded-lg border border-emerald-500/50 bg-emerald-950/50 px-2 py-1 text-xs font-semibold text-emerald-300 hover:border-emerald-400 disabled:opacity-45"
                   >
                     <Zap className="h-3 w-3" />
-                    Sleeve {!touchUi && '[K]'}
+                    {stats.signatureCooldown > 0
+                      ? `${activeDomain.abilityName} ${stats.signatureCooldown.toFixed(1)}s`
+                      : `${activeDomain.abilityName}${touchUi ? '' : ' [K]'}`}
                   </button>
                   <button
                     type="button"

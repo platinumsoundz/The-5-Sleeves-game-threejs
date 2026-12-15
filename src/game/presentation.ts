@@ -8,6 +8,16 @@
 import type { GameMode, MusicTrackId, PlayerStats, FightingState } from '../types/game';
 import { DEFAULT_DIFFICULTY, sanitizeDifficulty, type DifficultyId } from './difficulty';
 import { DEFAULT_LOCALE, isLocaleCode, resolveLocale, type LocaleCode } from '../i18n/locales';
+import {
+  DEFAULT_PORTED_SETTINGS, sanitizePortedSettings,
+  type DayNightMode, type QualityProfileName, type WeatherEffectsMode,
+} from './performanceProfiles';
+import {
+  autoDetectFpsSettings, collectDeviceSpecHints, DEFAULT_FPS_SETTINGS,
+  sanitizeFpsSettings, type FpsCap,
+} from './fpsSettings';
+
+export type { DayNightMode, QualityProfileName, WeatherEffectsMode, FpsCap };
 
 export type { LocaleCode };
 
@@ -157,8 +167,8 @@ export function startupVideoUri(slot: StartupSlot = STARTUP_SLOT): string | null
 
 export interface StartupOverlayModel {
   show: boolean;
-  mode: 'video' | 'fallback' | null;
-  reason: 'already-seen' | 'reduced-motion' | 'data-saver' | 'rendition-eligible' | 'no-eligible-rendition';
+  mode: 'video' | 'fallback' | 'static' | null;
+  reason: 'already-seen' | 'reduced-motion' | 'data-saver' | 'low-power' | 'rendition-eligible' | 'no-eligible-rendition';
 }
 
 // Pure launch-overlay decision: once per session, skipped outright for
@@ -170,16 +180,20 @@ export function startupOverlayModel({
   saveData = false,
   effectiveType = '',
   alreadySeen = false,
+  lowPower = false,
 }: {
   videoUri?: string | null;
   reducedMotion?: boolean;
   saveData?: boolean;
   effectiveType?: string;
   alreadySeen?: boolean;
+  lowPower?: boolean;
 } = {}): StartupOverlayModel {
   if (alreadySeen) return { show: false, mode: null, reason: 'already-seen' };
-  if (reducedMotion) return { show: false, mode: null, reason: 'reduced-motion' };
-  if (saveData || /(^|-)2g$/.test(effectiveType)) return { show: false, mode: null, reason: 'data-saver' };
+  // Reduced-motion / data-saver / low-power: brief static logo, no video.
+  if (reducedMotion) return { show: true, mode: 'static', reason: 'reduced-motion' };
+  if (saveData || /(^|-)2g$/.test(effectiveType)) return { show: true, mode: 'static', reason: 'data-saver' };
+  if (lowPower) return { show: true, mode: 'static', reason: 'low-power' };
   return videoUri
     ? { show: true, mode: 'video', reason: 'rendition-eligible' }
     : { show: true, mode: 'fallback', reason: 'no-eligible-rendition' };
@@ -202,6 +216,18 @@ export function bgmCueForMode(mode: GameMode): BgmCue {
 
 export type TouchControlMode = 'auto' | 'on' | 'off';
 
+/**
+ * Transient offline-mod overlay (hostLinks.applyModToSettings): the
+ * settings object in memory carries mod values plus the pre-mod base
+ * snapshot of every touched key. saveSettings persists ONLY the base
+ * values (persistableSettings), so a mod patch is never written to
+ * storage and a reload always starts from the player's own settings.
+ */
+export interface ModSettingsOverlay {
+  base: Partial<Omit<PresentationSettings, 'modOverlay'>>;
+  appliedTweaks: string[];
+}
+
 export interface PresentationSettings {
   textSize: 'normal' | 'large' | 'extra-large';
   highContrast: boolean;
@@ -221,6 +247,20 @@ export interface PresentationSettings {
   touchScale: number; // 0.8..1.3
   touchOpacity: number; // 0.4..1
   touchLeftHanded: boolean;
+  /** Ported from 3D settings.js (parity 2026-12-15). */
+  invertY: boolean;
+  quality: QualityProfileName;
+  dayNight: DayNightMode;
+  weatherEffects: WeatherEffectsMode;
+  /** FPS options (platinum 2026-12-15): cap, counter, render scale. */
+  fpsCap: FpsCap;
+  showFpsCounter: boolean;
+  renderScale: number;
+  /** Third-person camera distance/FOV (Studio mod camera.* tweaks land here). */
+  cameraDistance: number; // 3.5..11
+  cameraFov: number; // 45..80
+  /** In-memory only; stripped by sanitize/persistableSettings. */
+  modOverlay?: ModSettingsOverlay;
 }
 
 export const DEFAULT_SETTINGS: PresentationSettings = {
@@ -239,6 +279,15 @@ export const DEFAULT_SETTINGS: PresentationSettings = {
   touchScale: 1,
   touchOpacity: 1,
   touchLeftHanded: false,
+  invertY: DEFAULT_PORTED_SETTINGS.invertY,
+  quality: DEFAULT_PORTED_SETTINGS.quality,
+  dayNight: DEFAULT_PORTED_SETTINGS.dayNight,
+  weatherEffects: DEFAULT_PORTED_SETTINGS.weatherEffects,
+  fpsCap: DEFAULT_FPS_SETTINGS.fpsCap,
+  showFpsCounter: DEFAULT_FPS_SETTINGS.showFpsCounter,
+  renderScale: DEFAULT_FPS_SETTINGS.renderScale,
+  cameraDistance: 6.2,
+  cameraFov: 60,
 };
 
 function clampFinite(value: unknown, fallback: number, min: number, max: number): number {
@@ -271,6 +320,10 @@ export function sanitizeSettings(raw: unknown): PresentationSettings {
     touchScale: clampFinite(r.touchScale, DEFAULT_SETTINGS.touchScale, 0.8, 1.3),
     touchOpacity: clampFinite(r.touchOpacity, DEFAULT_SETTINGS.touchOpacity, 0.4, 1),
     touchLeftHanded: r.touchLeftHanded === true,
+    ...sanitizePortedSettings(r),
+    ...(() => { const f = sanitizeFpsSettings(r); return { fpsCap: f.fpsCap, showFpsCounter: f.showFpsCounter, renderScale: f.renderScale }; })(),
+    cameraDistance: clampFinite(r.cameraDistance, DEFAULT_SETTINGS.cameraDistance, 3.5, 11),
+    cameraFov: clampFinite(r.cameraFov, DEFAULT_SETTINGS.cameraFov, 45, 80),
   };
 }
 
@@ -291,15 +344,33 @@ export function loadSettings(): PresentationSettings {
     if (!isLocaleCode(stored.locale) && typeof navigator !== 'undefined') {
       settings.locale = resolveLocale(navigator.languages?.length ? navigator.languages : navigator.language);
     }
+    // First run / pre-FPS-settings save: fields the player has never
+    // chosen come from device auto-detect (fastest stable cap/quality/
+    // render scale for this hardware), per-field so a saved quality is
+    // never overridden by a missing cap. Without this the engine's own
+    // auto-detect was immediately overwritten by plain defaults from App.
+    if (stored.fpsCap === undefined || stored.renderScale === undefined
+      || stored.quality === undefined) {
+      const detected = autoDetectFpsSettings(collectDeviceSpecHints());
+      if (stored.fpsCap === undefined) settings.fpsCap = detected.fpsCap;
+      if (stored.renderScale === undefined) settings.renderScale = detected.renderScale;
+      if (stored.quality === undefined) settings.quality = detected.quality;
+    }
     return settings;
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
 }
 
+/** Settings as they may be persisted: overlay keys revert to base. */
+export function persistableSettings(s: PresentationSettings): PresentationSettings {
+  if (!s.modOverlay) return sanitizeSettings(s);
+  return sanitizeSettings({ ...s, ...s.modOverlay.base, modOverlay: undefined });
+}
+
 export function saveSettings(s: PresentationSettings): void {
   try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(sanitizeSettings(s)));
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(persistableSettings(s)));
   } catch {
     /* quota/private mode: settings simply don't persist */
   }

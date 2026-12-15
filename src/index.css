@@ -20,8 +20,9 @@
   text-shadow: 0 0 8px rgba(34, 197, 94, 0.55);
 }
 
-/* Shared Unity-style presentation shell */
-:root { --sleeves-cyan: #67e8f9; --sleeves-gold: #e8c66f; }
+/* Shared Unity-style presentation shell. Universal UI tokens — mirror of
+   src/game/universalUi.ts (docs/UNIVERSAL-UI-SPEC.md); keep in sync. */
+:root { --sleeves-cyan: #67e8f9; --sleeves-gold: #e8c66f; --sleeves-gold-bright: #f7dc92; --sleeves-cream: #f6ecd4; --sleeves-text: #eef2ff; --sleeves-text-muted: #dbeafe; --sleeves-health: #10b981; --sleeves-health-low: #f43f5e; --sleeves-min-target: 44px; --sleeves-btn-height: 52px; --sleeves-panel-radius: 18px; --sleeves-btn-radius: 12px; --sleeves-edge: 12px; }
 .sleeves-serif { font-family: "Noto Serif", Georgia, serif; }
 .sleeves-shell {
   background:
@@ -83,7 +84,7 @@
 .sleeves-party-role { opacity: .7; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; }
 .sleeves-party li em, .sleeves-party-inline li em { color: #67e8f9; font-style: normal; text-transform: uppercase; font-size: 10px; letter-spacing: .08em; }
 .sleeves-party-btns { display: flex; flex-wrap: wrap; gap: 6px; }
-.sleeves-party button, .sleeves-party-inline button { min-height: 40px; min-width: 40px; padding: 4px 10px; border-radius: 10px; border: 1px solid rgba(103,232,249,.4); background: rgba(20,16,64,.7); color: #dbeafe; cursor: pointer; }
+.sleeves-party button, .sleeves-party-inline button { min-height: 44px; min-width: 44px; padding: 4px 10px; border-radius: 10px; border: 1px solid rgba(103,232,249,.4); background: rgba(20,16,64,.7); color: #dbeafe; cursor: pointer; }
 .sleeves-party button:hover, .sleeves-party button:focus-visible, .sleeves-party-inline button:hover, .sleeves-party-inline button:focus-visible { border-color: var(--sleeves-gold, #e8c66f); outline: none; }
 .sleeves-party-btns button[aria-pressed="true"] { border-color: var(--sleeves-gold, #e8c66f); color: var(--sleeves-gold, #e8c66f); box-shadow: inset 0 0 0 1px rgba(232,198,111,.45); }
 .sleeves-party button small, .sleeves-party-inline button small { display: block; opacity: .7; font-size: 9px; }
@@ -101,7 +102,7 @@
 .sleeves-world-event-progress span { display: block; height: 100%; background: linear-gradient(90deg, var(--sleeves-cyan), var(--sleeves-gold)); transition: width .3s; }
 .sleeves-world-event-label { font-size: 11px; color: var(--sleeves-gold); margin-top: 4px; letter-spacing: .08em; }
 .sleeves-world-event-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 11px; color: #a5f3fc; margin-top: 8px; }
-.sleeves-world-event-btn { min-width: 36px; min-height: 36px; padding: 2px 10px; border-radius: 10px; border: 1px solid rgba(103,232,249,.4); background: rgba(20,16,64,.6); color: #dbeafe; cursor: pointer; flex-shrink: 0; }
+.sleeves-world-event-btn { min-width: 44px; min-height: 44px; padding: 2px 10px; border-radius: 10px; border: 1px solid rgba(103,232,249,.4); background: rgba(20,16,64,.6); color: #dbeafe; cursor: pointer; flex-shrink: 0; }
 .sleeves-world-event-btn:hover, .sleeves-world-event-btn:focus-visible { border-color: var(--sleeves-gold); outline: none; }
 .sleeves-world-event-list { list-style: none; margin: 8px 0 0; padding: 8px 0 0; border-top: 1px solid rgba(103,232,249,.25); font-size: 12px; display: grid; gap: 4px; }
 .sleeves-high-contrast .sleeves-world-event, .sleeves-high-contrast .sleeves-world-event-inline { background: #050510; border-color: #fff; color: #fff; }
@@ -134,8 +135,8 @@
 .sleeves-tutorial-controls li { border: 1px solid rgba(103,232,249,.35); border-radius: 8px; padding: 6px 10px; font-size: 12px; color: #dbeafe; background: rgba(20,16,64,.6); }
 .sleeves-tutorial-progress { height: 5px; border-radius: 999px; background: rgba(103,232,249,.18); overflow: hidden; margin-top: 18px; }
 .sleeves-tutorial-progress span { display: block; height: 100%; background: linear-gradient(90deg, var(--sleeves-cyan), var(--sleeves-gold)); transition: width .25s; }
-.sleeves-tutorial-dot { width: 28px; height: 28px; border-radius: 999px; border: 1px solid rgba(103,232,249,.4); background: rgba(20,16,64,.6); position: relative; }
-.sleeves-tutorial-dot::after { content: ""; position: absolute; inset: 9px; border-radius: 999px; background: rgba(103,232,249,.45); }
+.sleeves-tutorial-dot { width: 44px; height: 44px; border-radius: 999px; border: 1px solid rgba(103,232,249,.4); background: rgba(20,16,64,.6); position: relative; }
+.sleeves-tutorial-dot::after { content: ""; position: absolute; inset: 17px; border-radius: 999px; background: rgba(103,232,249,.45); }
 .sleeves-tutorial-dot-active { border-color: var(--sleeves-gold); }
 .sleeves-tutorial-dot-active::after { background: var(--sleeves-gold); }
 .sleeves-high-contrast .sleeves-tutorial-controls li, .sleeves-high-contrast .sleeves-tutorial-dot { border-color: #fff; color: #fff; }
@@ -226,7 +227,7 @@
 @media (prefers-reduced-motion: reduce) { .sleeves-unity-bg-img { transition: none; } }
 
 /* Platinum Studioz startup overlay + menu<->game fade veil */
-.sleeves-startup{position:fixed;inset:0;z-index:90;display:grid;place-items:center;background:radial-gradient(ellipse 80% 55% at 50% 42%,rgba(88,52,168,.5),transparent 65%),radial-gradient(ellipse 60% 40% at 50% 95%,rgba(232,198,111,.18),transparent 60%),linear-gradient(168deg,#1b1145,#0d0a24 60%,#07051a);opacity:1;transition:opacity .45s ease;cursor:pointer}
+.sleeves-startup{position:fixed;inset:0;z-index:90;display:grid;place-items:center;background:#000;opacity:1;transition:opacity .45s ease;cursor:pointer}
 .sleeves-startup-leaving{opacity:0;pointer-events:none}
 .sleeves-startup-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .6s ease}
 .sleeves-startup-has-video .sleeves-startup-video{opacity:1}
@@ -235,6 +236,7 @@
 .sleeves-startup-monogram{width:92px;height:92px;margin:0 auto 18px;display:grid;place-items:center;border:1px solid rgba(232,198,111,.75);border-radius:50%;color:var(--sleeves-gold);font:900 34px/1 "Noto Serif",Georgia,serif;letter-spacing:.06em;background:radial-gradient(circle at 50% 32%,rgba(103,232,249,.3),rgba(13,10,36,.92) 72%);box-shadow:0 0 0 6px rgba(103,232,249,.08),0 0 44px rgba(103,232,249,.35),inset 0 0 22px rgba(103,232,249,.2);animation:sleeves-startup-glow 2.6s ease-in-out infinite alternate}
 .sleeves-startup-wordmark{font:900 clamp(26px,6vw,46px)/1.1 "Noto Serif",Georgia,serif;letter-spacing:.18em;text-indent:.18em;background:linear-gradient(100deg,#f6ecd4 30%,#e8c66f 50%,#67e8f9 70%,#f6ecd4 90%);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent;animation:sleeves-startup-shimmer 2.6s ease-in-out infinite alternate}
 .sleeves-startup-sub{margin-top:10px;color:var(--sleeves-cyan);font:700 11px/1.4 sans-serif;letter-spacing:.5em;text-indent:.5em;opacity:.85}
+.sleeves-startup-hint{position:absolute;left:50%;transform:translateX(-50%);bottom:max(22px,env(safe-area-inset-bottom));color:rgba(246,236,212,.75);font:700 10px/1 sans-serif;letter-spacing:.24em;white-space:nowrap;pointer-events:none}
 .sleeves-startup-skip{position:absolute;right:max(18px,env(safe-area-inset-right));bottom:max(18px,env(safe-area-inset-bottom));min-height:44px;padding:10px 22px;border:1px solid rgba(232,198,111,.6);border-radius:3px;background:linear-gradient(120deg,rgba(54,34,104,.88),rgba(16,24,64,.88));color:#f6ecd4;font:800 12px/1 sans-serif;letter-spacing:.28em;cursor:pointer}
 .sleeves-startup-skip:hover,.sleeves-startup-skip:focus-visible{border-color:var(--sleeves-cyan);box-shadow:0 0 18px rgba(103,232,249,.35)}
 @keyframes sleeves-startup-in{from{opacity:0;transform:translateY(16px) scale(.97)}}
@@ -531,7 +533,8 @@ img,canvas,video{max-width:100%}
 .sleeves-title-btn-primary{border-color:rgba(232,198,111,.8);color:#f7dc92;background:linear-gradient(160deg,rgba(88,52,168,.85),rgba(20,24,72,.9))}
 .sleeves-title-btn-ghost{background:rgba(20,16,64,.45)}
 .sleeves-title-btn-danger{border-color:rgba(244,114,182,.7);color:#fbcfe8}
-.sleeves-pause-btn{position:fixed;right:max(12px,env(safe-area-inset-right));top:56%;transform:translateY(-50%);z-index:35;min-height:48px;padding:10px 14px;font-weight:800;letter-spacing:.08em}
+/* Universal UI spec §5: pause chip top-right corner always (safe-area). */
+.sleeves-pause-btn{position:fixed;right:max(12px,env(safe-area-inset-right));top:max(12px,env(safe-area-inset-top));z-index:35;min-height:48px;padding:10px 14px;font-weight:800;letter-spacing:.08em}
 .sleeves-high-contrast .sleeves-title-btn{background:#050510;border-color:#fff;color:#fff}
 
 /* Touch controls: floating joystick, Story 3x3 pad & Fighting 6-button
@@ -562,7 +565,6 @@ img,canvas,video{max-width:100%}
 @media(max-height:520px){.sleeves-touch-pad,.sleeves-touch-pad-fight{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 6px)}.sleeves-touch-stick-rest{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 8px)}}
 /* Keep HUD clear of thumb zones when touch controls are visible; let HUD reclaim bottom space when KB/controller is active */
 .sleeves-touch-ui .sleeves-party{bottom:auto;top:172px;width:min(220px,calc(100vw - 24px));max-height:28dvh;overflow-y:auto}
-.sleeves-touch-ui .sleeves-pause-btn{top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));transform:none}
 .sleeves-touch-ui .sleeves-photo-btn,.sleeves-touch-ui .sleeves-emote-toggle{display:none}
 @media(max-width:640px){.sleeves-touch-ui .sleeves-party{display:none}}
 @media(max-height:560px){.sleeves-touch-ui .sleeves-party{display:none}}

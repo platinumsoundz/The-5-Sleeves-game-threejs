@@ -2,6 +2,20 @@ import React, { useState } from 'react';
 import { Home, Play, Save, Swords, Shuffle, RotateCcw } from 'lucide-react';
 import { CharacterConfig, ElementDomain } from '../types/game';
 import { AJAYE_CANON_CONFIG, DOMAIN_LIST, MODEL_CATALOG } from '../game/canon';
+import {
+  MAX_OPERATIVE_PROFILES, OPERATIVE_WEAPON_CHOICES, SLEEVE_IDENTITIES,
+  createOperativeProfile, deleteOperativeProfile, loadActiveOperativeProfile,
+  loadOperativeProfiles, saveOperativeProfile, selectOperativeProfile,
+  type OperativeProfile, type OperativeWeaponChoice, type SleeveIdentityId,
+} from '../game/operativeProfiles';
+import {
+  CHARACTER_CUSTOMIZATION_PALETTES, CUSTOMIZATION_PALETTE_IDS,
+  CUSTOMIZATION_SLOTS, OPERATIVE_APPEARANCE_PRESET_IDS,
+  OPERATIVE_APPEARANCE_PRESETS, customizationOptionsForSlot,
+  sanitizeCustomizationLoadout, type CustomizationLoadout,
+  type CustomizationSlot, type OperativeAppearancePresetId,
+} from '../game/customizationCatalog';
+import { browserStorage } from '../game/portedWiring';
 
 interface CharacterStudioProps {
   config: CharacterConfig;
@@ -13,7 +27,15 @@ interface CharacterStudioProps {
   savedNotice: boolean;
 }
 
-type StudioTab = 'identity' | 'body' | 'loadout' | 'colours';
+type StudioTab = 'identity' | 'profiles' | 'body' | 'loadout' | 'outfit' | 'colours';
+
+const SLOT_LABELS: Record<CustomizationSlot, string> = {
+  skinTone: 'Skin tone', eyeColour: 'Eye colour', faceShape: 'Face shape',
+  hair: 'Hair', headwear: 'Headwear', upper: 'Upper', outerwear: 'Outerwear',
+  lower: 'Lower', footwear: 'Footwear', gloves: 'Gloves', armour: 'Armour look',
+  facialHair: 'Facial hair', faceDetails: 'Face details', accessories: 'Accessories',
+};
+const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
 
 const OUTFIT_SWATCHES = ['#27272a', '#1e3a8a', '#14532d', '#7c2d12', '#581c87', '#334155'];
 
@@ -27,6 +49,80 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
   savedNotice,
 }) => {
   const [tab, setTab] = useState<StudioTab>('identity');
+  // Next Era operative profiles + customization catalogue (ported): up to
+  // 8 local operatives, each with its own campaign envelope. Selecting a
+  // profile applies its name/Sleeve/palette to the studio preview; the
+  // outfit slots persist on the active profile (cosmetics only, no stats).
+  const storage = browserStorage();
+  const [profiles, setProfiles] = useState<OperativeProfile[]>(
+    () => loadOperativeProfiles(storage));
+  const [activeProfile, setActiveProfile] = useState<OperativeProfile | null>(
+    () => loadActiveOperativeProfile(storage));
+  const [profileNotice, setProfileNotice] = useState('');
+  const [weaponChoice, setWeaponChoice] = useState<OperativeWeaponChoice>('staff');
+  const [identityChoice, setIdentityChoice] = useState<SleeveIdentityId>('wind');
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [loadout, setLoadout] = useState<CustomizationLoadout>(() =>
+    sanitizeCustomizationLoadout(
+      loadActiveOperativeProfile(storage)?.appearance.customization));
+  const [preset, setPreset] = useState<OperativeAppearancePresetId>(
+    () => loadActiveOperativeProfile(storage)?.appearance.preset ?? 'field');
+
+  const applyProfileToStudio = (profile: OperativeProfile) => {
+    setActiveProfile(profile);
+    setLoadout(sanitizeCustomizationLoadout(profile.appearance.customization));
+    setPreset(profile.appearance.preset);
+    update({
+      name: profile.displayName,
+      // Dark is an identity, not a domain: preview keeps a domain Sleeve.
+      sleeveDomain: (profile.sleeveDomain === 'dark'
+        ? config.sleeveDomain : profile.sleeveDomain) as ElementDomain,
+      outfitColor: hex(
+        CHARACTER_CUSTOMIZATION_PALETTES[profile.appearance.customization.palette].primary),
+    });
+  };
+  const persistLoadout = (nextLoadout: CustomizationLoadout, nextPreset = preset) => {
+    setLoadout(nextLoadout);
+    setPreset(nextPreset);
+    update({ outfitColor: hex(CHARACTER_CUSTOMIZATION_PALETTES[nextLoadout.palette].primary) });
+    if (!activeProfile) {
+      setProfileNotice('Outfit drafted — create or select an operative profile to save it per character.');
+      return;
+    }
+    try {
+      const updated: OperativeProfile = {
+        ...activeProfile,
+        appearance: { preset: nextPreset, customization: nextLoadout },
+        updatedAt: Math.max(Date.now(), activeProfile.createdAt),
+      };
+      saveOperativeProfile(storage, updated);
+      setActiveProfile(updated);
+      setProfiles(loadOperativeProfiles(storage));
+      setProfileNotice(`Outfit saved to ${updated.displayName} (cosmetics only — no combat stats).`);
+    } catch (error) {
+      setProfileNotice(error instanceof Error ? error.message : 'Outfit could not be saved.');
+    }
+  };
+  const createProfile = () => {
+    try {
+      const profile = createOperativeProfile({
+        id: `operative-${Date.now().toString(36)}`,
+        displayName: config.name,
+        sleeveDomain: identityChoice,
+        preferredWeapon: weaponChoice,
+        appearancePreset: preset,
+        customization: loadout,
+        createdAt: Date.now(),
+      });
+      saveOperativeProfile(storage, profile);
+      selectOperativeProfile(storage, profile.id);
+      setProfiles(loadOperativeProfiles(storage));
+      applyProfileToStudio(profile);
+      setProfileNotice(`${profile.displayName} created and selected (${profiles.length + 1} / ${MAX_OPERATIVE_PROFILES} operatives). Their campaign starts in Field Systems.`);
+    } catch (error) {
+      setProfileNotice(error instanceof Error ? error.message : 'Profile could not be created.');
+    }
+  };
 
   const update = (patch: Partial<CharacterConfig>) => {
     onChange({
@@ -80,8 +176,10 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
           <div role="tablist" aria-label="Customisation sections" className="mb-3 flex flex-wrap gap-1.5 border-b border-cyan-400/20 pb-2.5">
             {([
               { id: 'identity', label: 'Identity' },
+              { id: 'profiles', label: 'Operatives' },
               { id: 'body', label: 'Body & Hair' },
               { id: 'loadout', label: 'Weapon & Sleeve' },
+              { id: 'outfit', label: 'Outfit Slots' },
               { id: 'colours', label: 'Colours' },
             ] as const).map((item) => (
               <button
@@ -118,6 +216,155 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
                   {config.sleeveDomain.toUpperCase()} Sleeve · Left-forearm mount
                 </div>
               </div>
+            </div>
+          )}
+
+          {tab === 'profiles' && (
+            <div className="space-y-3">
+              <p className="text-xs text-zinc-300">
+                Next Era operatives ({profiles.length} / {MAX_OPERATIVE_PROFILES}) — each keeps
+                their own campaign, outfit and progression on this device. Ajaye&apos;s story
+                identity stays authored and separate; Dark is a Darkness-spirit identity, not a domain.
+              </p>
+              <ul className="space-y-2">
+                {profiles.map((profile) => (
+                  <li key={profile.id} className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs text-zinc-200">
+                    <span className="min-w-0 flex-1">
+                      <strong className="text-white">{profile.displayName}</strong>
+                      {' '}· {profile.sleeveDomain} identity · {profile.loadout.preferredWeapon}
+                      {' '}· Level {profile.progression.level}
+                      {' '}· Sleeve {profile.sleeveAwarded ? 'issued' : 'not issued'}
+                      {activeProfile?.id === profile.id ? ' · ✓ active' : ''}
+                    </span>
+                    <button
+                      type="button" className="sleeves-chip"
+                      aria-pressed={activeProfile?.id === profile.id}
+                      onClick={() => {
+                        const selected = selectOperativeProfile(storage, profile.id);
+                        if (selected) {
+                          applyProfileToStudio(selected);
+                          setProfileNotice(`${selected.displayName} selected — preview updated.`);
+                        }
+                      }}
+                    >
+                      Select {profile.displayName}
+                    </button>
+                    <button
+                      type="button" className="sleeves-chip"
+                      onClick={() => {
+                        if (confirmDelete !== profile.id) { setConfirmDelete(profile.id); return; }
+                        if (deleteOperativeProfile(storage, profile.id)) {
+                          setProfiles(loadOperativeProfiles(storage));
+                          setActiveProfile(loadActiveOperativeProfile(storage));
+                          setConfirmDelete(null);
+                          setProfileNotice(`${profile.displayName} deleted, campaign envelope included.`);
+                        }
+                      }}
+                    >
+                      {confirmDelete === profile.id ? `Confirm delete ${profile.displayName}` : `Delete ${profile.displayName}`}
+                    </button>
+                  </li>
+                ))}
+                {profiles.length === 0 && (
+                  <li className="text-xs text-zinc-400">No operatives yet — create your first below.</li>
+                )}
+              </ul>
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="text-xs text-zinc-300">
+                  Sleeve identity
+                  <select
+                    value={identityChoice}
+                    onChange={(e) => setIdentityChoice(e.target.value as SleeveIdentityId)}
+                    className="sleeves-select mt-1 block" aria-label="Sleeve identity for new operative"
+                  >
+                    {SLEEVE_IDENTITIES.map((identity) => (
+                      <option key={identity.id} value={identity.id}>
+                        {identity.label}{identity.domain ? '' : ' (identity, not a domain)'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="text-xs text-zinc-300">
+                  Preferred weapon
+                  <select
+                    value={weaponChoice}
+                    onChange={(e) => setWeaponChoice(e.target.value as OperativeWeaponChoice)}
+                    className="sleeves-select mt-1 block" aria-label="Preferred weapon for new operative"
+                  >
+                    {OPERATIVE_WEAPON_CHOICES.map((w) => (
+                      <option key={w} value={w}>{w}</option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button" className="sleeves-chip sleeves-chip-active"
+                  disabled={profiles.length >= MAX_OPERATIVE_PROFILES}
+                  title={profiles.length >= MAX_OPERATIVE_PROFILES ? 'Operative limit reached — delete one first' : undefined}
+                  onClick={createProfile}
+                >
+                  Create operative “{config.name || 'Operative'}”
+                </button>
+              </div>
+              {profileNotice && <p className="text-xs text-cyan-200" role="status" aria-live="polite">{profileNotice}</p>}
+            </div>
+          )}
+
+          {tab === 'outfit' && (
+            <div className="space-y-3">
+              <p className="text-xs text-zinc-300">
+                Fourteen cosmetic slots, six palettes, five presets — saved to
+                {activeProfile ? ` ${activeProfile.displayName}` : ' your draft (select a profile to persist)'}.
+                Wardrobe looks grant no combat stats.
+              </p>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Appearance preset">
+                {OPERATIVE_APPEARANCE_PRESET_IDS.map((id) => (
+                  <button
+                    key={id} type="button" aria-pressed={preset === id}
+                    className={`sleeves-chip ${preset === id ? 'sleeves-chip-active' : ''}`}
+                    onClick={() => persistLoadout(loadout, id)}
+                  >
+                    {OPERATIVE_APPEARANCE_PRESETS[id].label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Outfit palette">
+                {CUSTOMIZATION_PALETTE_IDS.map((id) => (
+                  <button
+                    key={id} type="button" aria-pressed={loadout.palette === id}
+                    className={`sleeves-chip ${loadout.palette === id ? 'sleeves-chip-active' : ''}`}
+                    onClick={() => persistLoadout({ ...loadout, palette: id })}
+                  >
+                    <span
+                      aria-hidden="true" className="mr-1 inline-block h-3 w-3 rounded-full border border-white/50 align-middle"
+                      style={{ backgroundColor: hex(CHARACTER_CUSTOMIZATION_PALETTES[id].primary) }}
+                    />
+                    {id}
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {CUSTOMIZATION_SLOTS.map((slot) => (
+                  <label key={slot} className="text-xs text-zinc-300">
+                    {SLOT_LABELS[slot]}
+                    <select
+                      value={loadout[slot] ?? ''}
+                      onChange={(e) => persistLoadout({
+                        ...loadout, [slot]: e.target.value || null,
+                      })}
+                      className="sleeves-select mt-1 block w-full"
+                      aria-label={`${SLOT_LABELS[slot]} option`}
+                    >
+                      <option value="">None</option>
+                      {customizationOptionsForSlot(slot).map((option) => (
+                        <option key={option.id} value={option.id} title={option.description}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+              {profileNotice && <p className="text-xs text-cyan-200" role="status" aria-live="polite">{profileNotice}</p>}
             </div>
           )}
 

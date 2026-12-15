@@ -88,6 +88,10 @@ import { commandForKey, createParty, cycleSelection, deserializeParty, issueComm
 import { applyDifficultyToEnemyStats, difficultyProfile, sanitizeDifficulty, DEFAULT_DIFFICULTY, type DifficultyId } from './difficulty';
 import { WorldHandles, buildWorlds, createContactShadowTexture, groundHeightAt } from './worldBuilder';
 import {
+  TOWER_ASCENT, towerStationMessage, towerStationPromptLabel,
+  usableTowerStation,
+} from './blueprintWorld';
+import {
   PARTICLE_KINDS, advanceDisaster, atmosphereAt, blendAtmosphere, createDisasterState,
   disasterSnapshot, hourAt, isSheltered, stepParticleField,
   type AtmospherePlan, type DisasterKind, type DisasterState,
@@ -126,6 +130,28 @@ import {
   usableWorkbenchStation, useWorkbench, workbenchView,
 } from './forgeWorkbench';
 import {
+  treatmentView, usableTreatmentStation, useTreatment,
+} from './infirmaryTreatment';
+import {
+  archiveView, usableReadingStation, useArchive,
+} from './archiveReading';
+import {
+  lodgeNoticeView, usableNoticeStation, useLodgeNoticeBoard,
+} from './lodgeNotices';
+import {
+  atelierFittingView, usableFittingStation, useFittingStand,
+} from './atelierFitting';
+import {
+  stableMountView, usableMountStation, useTackRack,
+} from './stableMounts';
+import {
+  usableHouseholdStation, useHouseholdLedger,
+} from './houseLedger';
+import {
+  shopCounterView, usableCounterStation, useShopCounter,
+} from './shopCounter';
+import { loadHomeBase } from './homeBase';
+import {
   GATHER_NODES, craftGathering, eatGatheredFood, emptyGathering,
   gatheringSnapshot, mapGatherNode, nearestGatherNode, purchaseGatherTool,
   purchaseSeed, sanitizeGathering, sellGatheringItem, tickGathering,
@@ -144,6 +170,48 @@ import {
 } from './caravanWorld';
 import { caravanDayIndex, caravanHourUtc, claimCaravanAid } from './hostLinks';
 import type { CaravanSpoke } from './spokeCaravans';
+import { WEAPON_COMBO_WINDOW, weaponComboMove } from './weaponCombos';
+import { cappedDisasterDamagePerSecond, travelConditionsAt } from './worldHazards';
+import {
+  browserStorage, loadCompanionStore, recordPortedEvent, saveCompanionStore,
+  type CompanionStore,
+} from './portedWiring';
+import {
+  claimStationCache, discoverSettlement, loadLiveStations, nearestStation,
+  pressDungeonSwitch, safeZoneHeal, saveLiveStations, shopKeeperOffer,
+  stationProgress, type LiveStationsState, type StationAction,
+} from './liveStations';
+import { evaluateFastTravel } from './handoverSystems';
+import { ATLAS_SETTLEMENTS, atlasToDiorama } from './atlasMirror';
+import {
+  COMPANION_MAX_HP, awardCompanionXp, companionRuntimeIntent,
+  damageCompanion, restoreCompanionVitalState, companionVitalSnapshot,
+  reviveCompanion,
+} from './companionRuntime';
+import {
+  COMPANION_ACTORS, LEX_PRESENCE, companionActorActive,
+  type CompanionActorDef,
+} from './companionActors';
+import {
+  BINDINGS_CHANGED_EVENT, loadBindings, translateKeyboardCode, type Bindings,
+} from './bindings';
+import {
+  collectDeviceSpecHints, createFpsCounter, createFrameStats,
+  effectivePixelRatio, governorTargetMs, loadFpsSettings,
+  sanitizeFpsSettings, shouldRenderFrame,
+  type FrameStats, type FpsSettings,
+} from './fpsSettings';
+import { createFrameGovernor, qualityProfile } from './performanceProfiles';
+import { evaluateScan, sanitizeScanState, type ScanResult } from './scanReadout';
+import type { DevCodeEffect } from './devcodes';
+import {
+  COMBAT_TUNING, applyBurn, applySlow, applyStagger, canCastSignature,
+  collideCamera, createEnemyCombat, damageTakenMult,
+  type SleeveSignature,
+} from './combatDepth';
+import {
+  resolveShaftCamera, shaftColliders, towerShaftAt,
+} from './towerCamera';
 
 interface Projectile {
   mesh: THREE.Group;
@@ -154,6 +222,10 @@ interface Projectile {
   fromPlayer: boolean;
   fromSentry?: boolean;
   owner?: 'p1' | 'p2';
+  /** Sleeve signature carried by this projectile (combatDepth.ts). */
+  signature?: SleeveSignature;
+  /** Piercing signatures hit each enemy at most once. */
+  hitEnemyIds?: Set<string>;
 }
 
 interface HitSpark {
@@ -226,6 +298,9 @@ export class FiveSleevesEngine {
   private storySceneShot: StoryCameraShot | null = null;
   private storySceneReducedMotion = false;
   private world: WorldHandles | null = null;
+  /** Tower-local camera colliders, cached per tower (towerCamera.ts). */
+  private shaftColliderCache = new Map<
+    string, ReturnType<typeof shaftColliders>>();
   private controller = new ThirdPersonPlayerController();
   private weather: WeatherKind = 'clear';
   private autoWeatherCycle = true;
@@ -380,6 +455,39 @@ export class FiveSleevesEngine {
   private aiHandler = new WorldAIHandler();
   private party: PartyState = createParty([]);
   private partySupportCooldown = 0;
+  // Live stations (liveStations.ts): dungeon/camp caches, shop keepers,
+  // safe-zone discovery/heal and gated fast-travel execution. Persisted
+  // exactly-once state; grants reuse buyShopItem's inventory path.
+  private liveStations: LiveStationsState = loadLiveStations(browserStorage());
+  private lastSafeZoneId: string | null = null;
+  private fastTravelCooldownUntilSec = 0;
+  // Story companion actors (companionActors.ts): Korb (Wind ally) joins
+  // in-world after the first tower is stabilised; Oscar (Earth ally)
+  // debuts on reaching the Earth Settlement (Chapter VIII) and Reegan
+  // (Fire ally) at the Fire Settlement (Chapter IX). Lex stays
+  // panel/voice only (Wayfinder comms in the Dark region, Chapter X) —
+  // no Lex rig is spawned. Orders, vitals and progression are the
+  // shared companionRuntime store the Field Systems panel edits; the
+  // actors consume them live. Hidden rigs cost no per-frame work.
+  private korbRig: ArticulatedCharacter | null = null;
+  private korbPos = new THREE.Vector3(2.5, 0, 18);
+  private korbYaw = Math.PI;
+  private korbAttackCooldown = 0;
+  private sectorActors: {
+    def: CompanionActorDef;
+    rig: ArticulatedCharacter | null;
+    pos: THREE.Vector3;
+    yaw: number;
+    attackCooldown: number;
+    announced: boolean;
+  }[] = COMPANION_ACTORS.filter((d) => d.id !== 'korb').map((def) => ({
+    def, rig: null, pos: new THREE.Vector3(2.5, 0, 18),
+    yaw: Math.PI, attackCooldown: 0, announced: false,
+  }));
+  private lexVoiceAnnounced = false;
+  private korbStore: CompanionStore = loadCompanionStore(browserStorage());
+  private korbStoreRefreshTimer = 0;
+  private korbAnnounced = false;
   private announcedQuestIds: Set<string> | null = null;
   private activeVehicle: VehicleEntity | null = null;
   // Mounts & summonable vehicles (mounts.ts): traversal only. App pushes
@@ -406,6 +514,20 @@ export class FiveSleevesEngine {
   // Input state
   private keys: Record<string, boolean> = {};
   private gamepadPoller = new GamepadPoller();
+  /** Player remaps (bindings.ts), reloaded on BINDINGS_CHANGED_EVENT. */
+  private bindings: Bindings = loadBindings(
+    typeof localStorage !== 'undefined' ? localStorage : null);
+  /** FPS cap/counter/quality/render-scale (fpsSettings.ts), pushed by App
+   * from PresentationSettings; first run auto-detects from device hints. */
+  private fpsSettings: FpsSettings = { ...loadFpsSettings(null, collectDeviceSpecHints()) };
+  private frameGovernor = createFrameGovernor();
+  /** Cap the governor target was built for; rebuilt when it drifts. */
+  private governorCap: FpsSettings['fpsCap'] | null = null;
+  private fpsCounter = createFpsCounter();
+  private frameStats = createFrameStats();
+  private lastRenderMs = 0;
+  private fpsOverlay: HTMLDivElement | null = null;
+  private fpsOverlayAtMs = 0;
   private gamepadFrame: GamepadFrame = this.gamepadPoller.poll();
   private jumpQueued = false;
   private dropQueued = false;
@@ -460,11 +582,14 @@ export class FiveSleevesEngine {
     zoneId: 'sanctuary',
     weather: 'clear',
     dashCooldown: 0,
+    signatureCooldown: 0,
     kickCooldown: 0,
     slamCooldown: 0,
     overdriveCooldown: 0,
     coverCooldown: 0,
     ownedUpgrades: [],
+    devGrantedItems: [],
+    devPermissions: [],
     pylonsActivated: [],
     defeatedCount: 0,
     bossDefeated: false,
@@ -536,6 +661,10 @@ export class FiveSleevesEngine {
   private wallRunNotified = false;
   private lastPromptKey = '';
   private lastBossActive = false;
+  /** Next Codex entry the archive reading desk will read. */
+  private archiveCodexIndex = 0;
+  /** Next bundled notice the lodge notice board will read. */
+  private lodgeNoticeIndex = 0;
 
   constructor(container: HTMLElement, callbacks: EngineCallbacks) {
     this.container = container;
@@ -558,11 +687,25 @@ export class FiveSleevesEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    this.fpsSettings = loadFpsSettings(null, collectDeviceSpecHints(this.isSoftwareGl));
+    this.atmosphereQuality = this.fpsSettings.quality;
+    this.rebuildGovernor();
+    this.gamepadPoller.setBindings(this.bindings);
+    this.applyPixelRatio(container.clientWidth || window.innerWidth,
+      container.clientHeight || window.innerHeight);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     container.appendChild(this.renderer.domElement);
+    this.fpsOverlay = document.createElement('div');
+    this.fpsOverlay.setAttribute('aria-hidden', 'true');
+    this.fpsOverlay.style.cssText = 'position:absolute;top:max(12px,env(safe-area-inset-top));'
+      + 'left:50%;transform:translateX(-50%);z-index:20;pointer-events:none;'
+      + 'padding:4px 10px;border-radius:999px;border:1px solid rgba(103,232,249,.55);'
+      + 'background:rgba(10,14,52,.82);color:#f6ecd4;font:600 12px system-ui,sans-serif;display:none';
+    if (getComputedStyle(container).position === 'static') container.style.position = 'relative';
+    container.appendChild(this.fpsOverlay);
+    window.addEventListener(BINDINGS_CHANGED_EVENT, this.onBindingsChanged);
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x94a3b8);
@@ -641,6 +784,32 @@ export class FiveSleevesEngine {
     this.callbacks.onLoadProgress?.(80, 'Rigging Ajaye & combat stances...');
     await this.rebuildPlayerRig(this.playerConfig);
     await this.rebuildCustomPreview(this.playerConfig);
+    // Korb actor rig (green/earth layers, emerald Wind Sleeve per his
+    // character profile; weapon none — his bolts are Sleeve casts).
+    this.korbRig = await buildCharacterFromConfig({
+      id: 'korb-companion', name: 'Korb', isAjaye: false,
+      bodyModel: 'procedural-ajaye', hairModel: 'procedural-curls',
+      weaponModel: 'none', sleeveDomain: 'wind',
+      outfitColor: '#3f6212', skinTone: '#c68642',
+    });
+    this.korbRig.root.position.copy(this.korbPos);
+    this.korbRig.root.visible = false;
+    this.scene.add(this.korbRig.root);
+    // Oscar/Reegan rigs (Earth/Fire layers + restrained Sleeve colours
+    // per their character profiles; weapon none — bolts are Sleeve
+    // casts). Built once, hidden until their debut settlement.
+    for (const actor of this.sectorActors) {
+      actor.rig = await buildCharacterFromConfig({
+        id: `${actor.def.id}-companion`, name: actor.def.name,
+        isAjaye: false, bodyModel: 'procedural-ajaye',
+        hairModel: 'procedural-curls', weaponModel: 'none',
+        sleeveDomain: actor.def.domain,
+        outfitColor: actor.def.outfitColor, skinTone: actor.def.skinTone,
+      });
+      actor.rig.root.position.copy(actor.pos);
+      actor.rig.root.visible = false;
+      this.scene.add(actor.rig.root);
+    }
 
     this.callbacks.onLoadProgress?.(90, 'Synchronizing saves & world clock...');
     // Prestige tier first (old saves simply yield 0), so story enemies are
@@ -769,6 +938,82 @@ export class FiveSleevesEngine {
     if (typeof prefs.reducedMotion === 'boolean') this.atmosphereReducedMotion = prefs.reducedMotion;
     if (typeof prefs.quality === 'string') this.atmosphereQuality = prefs.quality;
   }
+  private onBindingsChanged = (): void => {
+    this.bindings = loadBindings(typeof localStorage !== 'undefined' ? localStorage : null);
+    this.gamepadPoller.setBindings(this.bindings);
+    this.keys = {};
+  };
+
+  public setBindings(bindings: Bindings): void {
+    this.bindings = bindings;
+    this.gamepadPoller.setBindings(bindings);
+    this.keys = {};
+  }
+
+  private applyPixelRatio(w: number, h: number): void {
+    const ratio = effectivePixelRatio(this.fpsSettings, window.devicePixelRatio || 1,
+      w, h, this.frameGovernor.scale);
+    this.renderer.setPixelRatio(this.isSoftwareGl ? Math.min(1, ratio) : ratio);
+  }
+
+  /** Governor target follows the cap (governorTargetMs): a deliberate 30
+   * cap must not read as "slow" and crush resolution, and a 90/120 cap
+   * is sustained, not just allowed. Rebuilt whenever cap/quality drift
+   * from what it was built for — including App's first push matching the
+   * auto-detected settings, which previously left a 60 FPS target
+   * judging 33 ms capped frames as slow. */
+  private rebuildGovernor(): void {
+    this.frameGovernor = createFrameGovernor({
+      targetMs: governorTargetMs(this.fpsSettings.fpsCap),
+      minScale: qualityProfile(this.fpsSettings.quality).minScale,
+    });
+    this.governorCap = this.fpsSettings.fpsCap;
+  }
+
+  /** App pushes PresentationSettings FPS fields here on init + change:
+   * cap paces the loop, quality/render-scale/governor set pixel ratio,
+   * counter toggles the measured overlay. App calls this on *every*
+   * settings change, so unchanged fields must be free: no counter reset
+   * and no setPixelRatio (which reallocates the drawing buffer) when
+   * only e.g. music volume moved. */
+  public setFpsSettings(next: Partial<FpsSettings>): FpsSettings {
+    const prev = this.fpsSettings;
+    this.fpsSettings = sanitizeFpsSettings({ ...this.fpsSettings, ...next });
+    const capChanged = this.fpsSettings.fpsCap !== prev.fpsCap;
+    const qualityChanged = this.fpsSettings.quality !== prev.quality;
+    if (capChanged || qualityChanged || this.governorCap !== this.fpsSettings.fpsCap) {
+      this.rebuildGovernor();
+    }
+    if (qualityChanged) this.atmosphereQuality = this.fpsSettings.quality;
+    if (capChanged) {
+      this.lastRenderMs = 0;
+      this.fpsCounter.reset();
+      this.frameStats.reset();
+    }
+    if (qualityChanged || capChanged
+      || this.fpsSettings.renderScale !== prev.renderScale) {
+      this.applyPixelRatio(this.container.clientWidth || window.innerWidth,
+        this.container.clientHeight || window.innerHeight);
+    }
+    if (this.fpsOverlay) {
+      this.fpsOverlay.style.display = this.fpsSettings.showFpsCounter ? 'block' : 'none';
+    }
+    return { ...this.fpsSettings };
+  }
+
+  public fpsSnapshot(): {
+    settings: FpsSettings; measuredFps: number; governorScale: number;
+    governorTargetMs: number; pixelRatio: number; frameStats: FrameStats;
+  } {
+    return {
+      settings: { ...this.fpsSettings }, measuredFps: this.fpsCounter.fps,
+      governorScale: this.frameGovernor.scale,
+      governorTargetMs: governorTargetMs(this.fpsSettings.fpsCap),
+      pixelRatio: this.renderer.getPixelRatio(),
+      frameStats: this.frameStats.stats,
+    };
+  }
+
   public setSheltered(value: boolean | null): void { this.shelteredOverride = value; }
   public addShelterPoint(point: { x: number; z: number; radius?: number }): number {
     if (point && [point.x, point.z].every(Number.isFinite)) this.shelterPoints.push(point);
@@ -777,11 +1022,19 @@ export class FiveSleevesEngine {
   public get sheltered(): boolean {
     if (this.shelteredOverride !== null) return this.shelteredOverride;
     if (this.stats.zoneId === 'sanctuary') return true; // safe-zone cover
-    // Indoors in an enterable building (inn/forge) is disaster shelter;
+    // Indoors in an enterable building (inn/forge/infirmary/archive/
+    // lodge/atelier/stable/house/shop) is disaster shelter;
     // standing outside its door is not.
     const pos = this.controller.position;
     if (this.world?.blueprint.enterableBuildings.some(
       (b) => isInsideEnterableBuilding(b, pos.x, pos.z))) return true;
+    // Inside a tower (staging room or any upper landing) is
+    // shelter too; on the roof/battlements above it is not.
+    if (this.world?.blueprint.towers.some((t) =>
+      Math.hypot(pos.x - t.centre.x, pos.z - t.centre.z)
+        <= t.groundFloor.radius
+      && pos.y >= t.centre.y - 0.5
+      && pos.y <= t.centre.y + TOWER_ASCENT.roofTop)) return true;
     return isSheltered(
       { x: this.controller.position.x, z: this.controller.position.z },
       { shelters: this.shelterPoints });
@@ -1218,6 +1471,21 @@ export class FiveSleevesEngine {
     this.controller.cameraSensitivity = THREE.MathUtils.clamp(Number.isFinite(val) ? val : 1, 0.4, 2.2);
   }
 
+  /** Camera distance/FOV prefs (settings + Studio mod camera.* tweaks). */
+  private baseCameraFov = 60;
+  public setCameraPrefs(prefs: { distance?: number; fov?: number }): void {
+    if (typeof prefs.distance === 'number' && Number.isFinite(prefs.distance)) {
+      this.controller.cameraDistance = THREE.MathUtils.clamp(prefs.distance, 3.5, 11);
+    }
+    if (typeof prefs.fov === 'number' && Number.isFinite(prefs.fov)) {
+      this.baseCameraFov = THREE.MathUtils.clamp(prefs.fov, 45, 80);
+      if (!this.storySceneShot) {
+        this.camera.fov = this.baseCameraFov;
+        this.camera.updateProjectionMatrix();
+      }
+    }
+  }
+
   public setScreenShakeEnabled(enabled: boolean): void {
     this.screenShakeEnabled = enabled;
     if (!enabled) this.screenShake = 0;
@@ -1260,6 +1528,22 @@ export class FiveSleevesEngine {
     }
 
     this.stats.coins -= item.cost;
+    this.applyShopItem(item);
+    soundFX.playCoin();
+    this.callbacks.onCipherComms('REBIND', `Acquired ${lootName(item)} (${item.statEffect}).`);
+    this.callbacks.onStatsChange({ ...this.stats });
+    return true;
+  }
+
+  /** Inventory/stat application shared by purchases and station-cache
+   *  grants. Owned upgrades and full survival stacks are refused by the
+   *  callers' gates; a duplicate upgrade grant converts to +2 Shards so
+   *  an exactly-once cache never pays out nothing. */
+  private applyShopItem(item: (typeof SHOP_ITEMS)[number]): void {
+    if (item.kind === 'upgrade' && this.stats.ownedUpgrades.includes(item.id)) {
+      this.stats.coins += 2;
+      return;
+    }
     if (item.id === 'med-pack') this.stats.medPacks += 1;
     else if (item.id === 'energy-cell') this.stats.energyCells += 1;
     else if (item.id === 'antidote-vial') this.stats.antidotes += 1;
@@ -1290,11 +1574,6 @@ export class FiveSleevesEngine {
         this.stats.batteryCharge = 100;
       }
     }
-
-    soundFX.playCoin();
-    this.callbacks.onCipherComms('REBIND', `Acquired ${lootName(item)} (${item.statEffect}).`);
-    this.callbacks.onStatsChange({ ...this.stats });
-    return true;
   }
 
   // Base-building wallet bridge: apply a Shard charge/refund judged by
@@ -1977,6 +2256,70 @@ export class FiveSleevesEngine {
     this.callbacks.onStatsChange({ ...this.stats });
   }
 
+  public selectPrevWeapon(): void {
+    const list = this.stats.unlockedWeapons;
+    if (!list.length) return;
+    const idx = list.indexOf(this.stats.activeWeapon);
+    this.selectWeapon(list[(idx - 1 + list.length) % list.length]);
+  }
+
+  /** Dev-code effect routing (devcodes.ts): XP through the real level
+   * curve, cash as in-game scrap credits only (never a paid balance),
+   * items/permission recorded on the checkpoint stats. Caller latches
+   * cheat-assisted; this grants nothing canon. */
+  public applyDevCodeEffect(effect: DevCodeEffect): string {
+    const parts: string[] = [];
+    if (effect.xp > 0) { this.awardXp(effect.xp); parts.push(`+${effect.xp} XP`); }
+    if (effect.cash > 0) {
+      this.stats.coins += effect.cash;
+      parts.push(`+${effect.cash} scrap credits (in-game only)`);
+    }
+    for (const item of effect.items) {
+      if (!this.stats.devGrantedItems.includes(item)) this.stats.devGrantedItems.push(item);
+      parts.push(item);
+    }
+    if (effect.permission && !this.stats.devPermissions.includes(effect.permission)) {
+      this.stats.devPermissions.push(effect.permission);
+      parts.push(`${effect.permission} permission (dev test asset, not story Sleeve acquisition)`);
+    }
+    this.callbacks.onStatsChange({ ...this.stats });
+    return parts.join(' · ') || 'Nothing granted.';
+  }
+
+  /** Cipher scan of the nearest live enemy (scanReadout.ts): judged by
+   * bond (first tower stabilised) + Sleeve, range and cooldown; state
+   * persists so cooldown/CACHED confidence stay honest across sessions. */
+  public scanNearestEnemy(): ScanResult {
+    const key = 'sleeves-threejs.scan.v1';
+    let prior: unknown = null;
+    try { prior = JSON.parse(localStorage.getItem(key) ?? 'null'); } catch { prior = null; }
+    const enemy = this.nearestAliveEnemy(200);
+    const result = evaluateScan(enemy ? {
+      id: enemy.id, name: enemy.name,
+      // No per-enemy level in this engine; threat tier from XP reward.
+      level: Math.max(1, Math.round(enemy.xpReward / 20)),
+      weapon: enemy.isBoss ? 'katana' : 'staff',
+      state: { hp: enemy.hp, maxHp: enemy.maxHp, isDown: !enemy.alive },
+      ai: { alert: enemy.attackCooldown > 0 ? 'spotted' : 'suspicious' },
+      position: { x: enemy.position.x, z: enemy.position.z },
+    } : null, {
+      cipherBonded: this.stats.towerStabilized,
+      sleeveOwned: true, // Ajaye wears the green Sleeve (left forearm) from the story start
+      playerPosition: { x: this.controller.position.x, z: this.controller.position.z },
+      scanState: sanitizeScanState(prior),
+    });
+    if (result.ok) {
+      try { localStorage.setItem(key, JSON.stringify(result.state)); } catch { /* cooldown just won't persist */ }
+      const r = result.readout;
+      // REBIND system line, not a CIPHER voice: Cipher speaks only in
+      // the post-tower story scene (canon check).
+      this.callbacks.onCipherComms('REBIND',
+        `Cipher scan: ${r.name} Lv${r.level} · ${r.hp}/${r.maxHp} HP (${r.healthBand}) · ${r.state}`
+        + ` · ${r.distanceMetres ?? '?'}m · ${r.confidence}. ${r.weaknesses[0] ?? ''} ${r.note}`);
+    }
+    return result;
+  }
+
   public runTrainingDrill(drillId: TrainingDrillDef['id']): boolean {
     const drill = TRAINING_DRILLS.find((d) => d.id === drillId);
     if (!drill) return false;
@@ -2018,8 +2361,15 @@ export class FiveSleevesEngine {
   }
 
   private syncControllerSpeed(): void {
+    const travel = travelConditionsAt(
+      { x: this.controller.position.x, z: this.controller.position.z },
+      this.weather === 'rain' ? { weather: 'rain', rain: 0.72, wind: 0.48 }
+        : this.weather === 'snow' ? { weather: 'snow', snow: 0.85, wind: 0.34 }
+          : this.weather === 'ash-storm' ? { weather: 'ashfall', ash: 0.85, wind: 0.42 }
+            : { weather: 'clear', wind: 0.12 });
     const diseaseMult = (this.stats.disease === 'chill-fever' ? 0.78 : 1)
       * this.getDisaster().moveMultiplier
+      * travel.travelSpeedMultiplier
       * survivalDebuffs(this.survival).speedMultiplier
       * this.terrainSpeedFactor;
     if (this.mountedMount) {
@@ -2076,6 +2426,8 @@ export class FiveSleevesEngine {
         activeWeapon: this.stats.activeWeapon,
         unlockedWeapons: this.stats.unlockedWeapons,
         ownedUpgrades: this.stats.ownedUpgrades,
+        devGrantedItems: [...this.stats.devGrantedItems],
+        devPermissions: [...this.stats.devPermissions],
         pylonsActivated: this.stats.pylonsActivated,
         defeatedCount: this.stats.defeatedCount,
         bossDefeated: this.stats.bossDefeated,
@@ -2155,6 +2507,9 @@ export class FiveSleevesEngine {
       }
       this.controller.allowDoubleJump = this.stats.unlockedSkills.includes('double-jump');
       this.stats.ownedUpgrades = knownIds(save.ownedUpgrades, SHOP_ITEMS.map((i) => i.id));
+      this.stats.devGrantedItems = knownIds(save.devGrantedItems,
+        ['reinforced-staff', 'scout-boots', 'filter-coat']);
+      this.stats.devPermissions = knownIds(save.devPermissions, ['sleeve-prototype']);
       // Only the four elemental domains can ever be activated pylons.
       this.stats.pylonsActivated = knownIds(save.pylonsActivated, ['wind', 'water', 'earth', 'fire'] as ElementDomain[]);
       this.stats.defeatedCount = Math.max(0, finiteOr(save.defeatedCount, 0));
@@ -2260,11 +2615,14 @@ export class FiveSleevesEngine {
       zoneId: 'sanctuary',
       weather: this.weather,
       dashCooldown: 0,
+      signatureCooldown: 0,
       kickCooldown: 0,
       slamCooldown: 0,
       overdriveCooldown: 0,
       coverCooldown: 0,
       ownedUpgrades: [],
+      devGrantedItems: [],
+      devPermissions: [],
       pylonsActivated: [],
       defeatedCount: 0,
       bossDefeated: false,
@@ -2339,6 +2697,9 @@ export class FiveSleevesEngine {
       enemy.hp = enemy.maxHp;
       enemy.attackCooldown = 0;
       enemy.hitFlash = 0;
+      enemy.combat = createEnemyCombat(enemy.isBoss);
+      enemy.telegraphRing.visible = false;
+      enemy.mesh.rotation.z = 0;
       enemy.respawnTimer = 0;
       enemy.position.copy(enemy.homePosition);
       enemy.mesh.position.copy(enemy.homePosition);
@@ -2415,6 +2776,8 @@ export class FiveSleevesEngine {
     this.stats.immunityTimer = 0;
     this.stats.zoneId = 'sanctuary';
     this.stats.dashCooldown = 0;
+    this.stats.signatureCooldown = 0;
+    this.castCooldown = 0;
     this.stats.kickCooldown = 0;
     this.stats.slamCooldown = 0;
     this.stats.overdriveCooldown = 0;
@@ -2466,8 +2829,8 @@ export class FiveSleevesEngine {
   public setStorySceneCamera(shot: StoryCameraShot | null, reducedMotion = false): void {
     this.storySceneShot = shot;
     this.storySceneReducedMotion = reducedMotion;
-    if (!shot && Math.abs(this.camera.fov - 60) > 0.01) {
-      this.camera.fov = 60;
+    if (!shot && Math.abs(this.camera.fov - this.baseCameraFov) > 0.01) {
+      this.camera.fov = this.baseCameraFov;
       this.camera.updateProjectionMatrix();
     }
   }
@@ -2601,6 +2964,18 @@ export class FiveSleevesEngine {
         this.mode === 'story' ? this.stats.cameraMode !== 'first-person' : true;
     }
     this.callbacks.onStatsChange({ ...this.stats });
+  }
+
+  /** Cached tower-local colliders for shaft camera (perf bound). */
+  private shaftCollidersFor(
+    tower: { atlasId: string; centre: { x: number; y: number; z: number } },
+  ): ReturnType<typeof shaftColliders> {
+    let local = this.shaftColliderCache.get(tower.atlasId);
+    if (!local) {
+      local = shaftColliders(this.world?.colliders ?? [], tower);
+      this.shaftColliderCache.set(tower.atlasId, local);
+    }
+    return local;
   }
 
   private ensureParty(): void {
@@ -3163,78 +3538,85 @@ export class FiveSleevesEngine {
   private onKeyDown = (e: KeyboardEvent): void => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     if (this.paused) return; // menu keys must not queue gameplay actions
-    this.keys[e.code] = true;
-    if (e.code === 'Semicolon') this.noteGuardInput();
+    // Player remaps: translate to the canonical code of the bound action
+    // (bindings.ts). Local 2P keeps raw arrows/numpad for player 2.
+    const local2p = this.mode === 'fighting' && this.fightState.vsMode === 'local-2p';
+    const code = local2p ? e.code : translateKeyboardCode(this.bindings, e.code);
+    if (code === null) return; // canonical key rebound away: really off
+    this.keys[code] = true;
+    if (code === 'Semicolon') this.noteGuardInput();
 
     if (this.mode === 'story') {
-      if (e.code === 'Space') this.jumpQueued = true;
-      if (e.code === 'ControlLeft' || e.code === 'ControlRight') {
+      if (code === 'Space') this.jumpQueued = true;
+      if (code === 'ControlLeft' || code === 'ControlRight') {
         this.slideQueued = true;
         this.dropQueued = true;
       }
-      if (e.code === 'KeyP') this.glideQueued = true;
-      if (e.code === 'KeyJ') this.performStoryMelee();
-      if (e.code === 'KeyK') this.performStoryCast();
-      if (e.code === 'KeyL' || e.code === 'KeyF') this.performStoryBlaster();
+      if (code === 'KeyP') this.glideQueued = true;
+      if (code === 'KeyJ') this.performStoryMelee();
+      if (code === 'KeyK') this.performStoryCast();
+      if (code === 'KeyL' || code === 'KeyF') this.performStoryBlaster();
       // CHEAT gun (achievement-unlocked, free-roam): G fires it.
-      if (e.code === 'KeyG' && this.cheatFx.gunMode) this.fireCheatGun();
-      if (e.code === 'KeyR') this.performPhantomDash();
-      if (e.code === 'KeyU') this.performHurricaneKick();
-      if (e.code === 'KeyX') this.performSeismicSlam();
-      if (e.code === 'KeyZ') this.performFiveSleevesOverdrive();
-      if (e.code === 'KeyY') this.deployHardlightCover();
-      if (e.code === 'Tab') {
+      if (code === 'KeyG' && this.cheatFx.gunMode) this.fireCheatGun();
+      if (code === 'KeyR') this.performPhantomDash();
+      if (code === 'KeyU') this.performHurricaneKick();
+      if (code === 'KeyX') this.performSeismicSlam();
+      if (code === 'KeyZ') this.performFiveSleevesOverdrive();
+      if (code === 'KeyY') this.deployHardlightCover();
+      if (code === 'Tab') {
         e.preventDefault();
         this.selectWeapon();
       }
-      if (e.code === 'KeyE') this.performStoryInteract();
-      if (e.code === 'KeyV') this.toggleCameraPerspective();
-      if (e.code === 'KeyH') this.useConsumable('med');
-      if (e.code === 'Digit6') this.useConsumable('trauma');
-      if (e.code === 'KeyO') this.useConsumable('stamina');
-      if (e.code === 'KeyI') this.useConsumable('battery');
-      if (e.code === 'KeyG') this.useConsumable('cell');
-      if (e.code === 'KeyN') this.useConsumable('antidote');
-      if (e.code === 'Digit7') this.useConsumable('food');
-      if (e.code === 'Digit8') this.useConsumable('drink');
-      if (e.code === 'Digit9') this.useConsumable('mask');
-      if (e.code === 'Digit0') this.castFishingHere();
-      const partyCmd = commandForKey(e.code, e.altKey);
+      if (code === 'BracketLeft') this.selectPrevWeapon();
+      if (code === 'BracketRight') this.selectWeapon();
+      if (code === 'KeyE') this.performStoryInteract();
+      if (code === 'KeyV') this.toggleCameraPerspective();
+      if (code === 'KeyH') this.useConsumable('med');
+      if (code === 'Digit6') this.useConsumable('trauma');
+      if (code === 'KeyO') this.useConsumable('stamina');
+      if (code === 'KeyI') this.useConsumable('battery');
+      if (code === 'KeyG') this.useConsumable('cell');
+      if (code === 'KeyN') this.useConsumable('antidote');
+      if (code === 'Digit7') this.useConsumable('food');
+      if (code === 'Digit8') this.useConsumable('drink');
+      if (code === 'Digit9') this.useConsumable('mask');
+      if (code === 'Digit0') this.castFishingHere();
+      const partyCmd = commandForKey(e.code, e.altKey); // raw: party orders are not rebindable
       if (partyCmd) { e.preventDefault(); this.issuePartyCommand(partyCmd, e.shiftKey ? 'selected' : 'all'); }
       else if (e.altKey && e.code === 'Tab') { e.preventDefault(); this.cyclePartySelection(); }
-      else if (e.code === 'Digit1') this.setDomain('wind');
-      if (e.code === 'Digit2') this.setDomain('water');
-      if (e.code === 'Digit3') this.setDomain('earth');
-      if (e.code === 'Digit4') this.setDomain('fire');
+      else if (code === 'Digit1') this.setDomain('wind');
+      if (code === 'Digit2') this.setDomain('water');
+      if (code === 'Digit3') this.setDomain('earth');
+      if (code === 'Digit4') this.setDomain('fire');
       // No Digit5 domain: Cipher is not a domain and is not selectable.
     } else if (this.mode === 'fighting' && this.fightState.phase === 'fight') {
       // Raid party tactics: Alt+1..5/0 orders (Shift = selected companion),
       // Alt+Tab cycles selection — same keys as Story Mode.
       if (this.fightState.vsMode === 'raid') {
-        const partyCmd = commandForKey(e.code, e.altKey);
+        const partyCmd = commandForKey(e.code, e.altKey); // raw: party orders are not rebindable
         if (partyCmd) { e.preventDefault(); this.issuePartyCommand(partyCmd, e.shiftKey ? 'selected' : 'all'); return; }
         if (e.altKey && e.code === 'Tab') { e.preventDefault(); this.cyclePartySelection(); return; }
       }
-      if ((e.code === 'KeyW' || e.code === 'Space') && this.fighter1Pos.y <= 0.02) {
+      if ((code === 'KeyW' || code === 'Space') && this.fighter1Pos.y <= 0.02) {
         this.fighter1Vel.y = 10.5;
         this.recorder?.noteAction(INPUT_BITS.jump);
         soundFX.playJump();
       }
-      if (e.code === 'KeyJ') this.performFightAttack('p1', 'lp');
-      if (e.code === 'KeyK') this.performFightAttack('p1', 'hp');
-      if (e.code === 'KeyN') this.performFightAttack('p1', 'lk');
-      if (e.code === 'KeyM') this.performFightAttack('p1', 'mk');
-      if (e.code === 'Comma') this.performFightAttack('p1', 'hk');
-      if (e.code === 'KeyU') this.performFightAttack('p1', 'throw');
-      if (e.code === 'KeyX') this.performFightAttack('p1', 'launcher');
-      if (e.code === 'KeyL') this.performFightAttack('p1', 'special');
-      if (e.code === 'KeyH' || (this.fightState.vsMode !== 'local-2p' && e.code === 'KeyO')) {
+      if (code === 'KeyJ') this.performFightAttack('p1', 'lp');
+      if (code === 'KeyK') this.performFightAttack('p1', 'hp');
+      if (code === 'KeyN') this.performFightAttack('p1', 'lk');
+      if (code === 'KeyM') this.performFightAttack('p1', 'mk');
+      if (code === 'Comma') this.performFightAttack('p1', 'hk');
+      if (code === 'KeyU') this.performFightAttack('p1', 'throw');
+      if (code === 'KeyX') this.performFightAttack('p1', 'launcher');
+      if (code === 'KeyL') this.performFightAttack('p1', 'special');
+      if (code === 'KeyH' || (this.fightState.vsMode !== 'local-2p' && code === 'KeyO')) {
         this.performFightAttack('p1', 'super');
       }
-      if (this.fightState.vsMode !== 'local-2p' && e.code === 'KeyI') {
+      if (this.fightState.vsMode !== 'local-2p' && code === 'KeyI') {
         this.performFightAttack('p1', 'mp');
       }
-      if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && this.f1DashTimer <= 0 && !this.playback) {
+      if ((code === 'ShiftLeft' || code === 'ShiftRight') && this.f1DashTimer <= 0 && !this.playback) {
         const dashDir = this.keys['KeyA'] || this.keys['ArrowLeft'] ? -1 : this.keys['KeyD'] || this.keys['ArrowRight'] ? 1 : this.f1Facing;
         this.f1DashTimer = 0.2;
         this.fighter1Vel.x = dashDir * 13.5;
@@ -3243,16 +3625,16 @@ export class FiveSleevesEngine {
       }
 
       if (this.fightState.vsMode === 'local-2p') {
-        if (e.code === 'ArrowUp' && this.fighter2Pos.y <= 0.02) {
+        if (code === 'ArrowUp' && this.fighter2Pos.y <= 0.02) {
           this.fighter2Vel.y = 10.5;
           soundFX.playJump();
         }
-        if (e.code === 'KeyI' || e.code === 'Numpad1') this.performFightAttack('p2', 'lp');
-        if (e.code === 'KeyO' || e.code === 'Numpad2') this.performFightAttack('p2', 'hp');
-        if (e.code === 'BracketLeft' || e.code === 'Numpad4') this.performFightAttack('p2', 'throw');
-        if (e.code === 'KeyP' || e.code === 'Numpad3') this.performFightAttack('p2', 'special');
-        if (e.code === 'BracketRight' || e.code === 'Numpad0') this.performFightAttack('p2', 'super');
-      } else if (e.code === 'ArrowUp' && this.fighter1Pos.y <= 0.02) {
+        if (code === 'KeyI' || code === 'Numpad1') this.performFightAttack('p2', 'lp');
+        if (code === 'KeyO' || code === 'Numpad2') this.performFightAttack('p2', 'hp');
+        if (code === 'BracketLeft' || code === 'Numpad4') this.performFightAttack('p2', 'throw');
+        if (code === 'KeyP' || code === 'Numpad3') this.performFightAttack('p2', 'special');
+        if (code === 'BracketRight' || code === 'Numpad0') this.performFightAttack('p2', 'super');
+      } else if (code === 'ArrowUp' && this.fighter1Pos.y <= 0.02) {
         this.fighter1Vel.y = 10.5;
         this.recorder?.noteAction(INPUT_BITS.jump);
         soundFX.playJump();
@@ -3261,8 +3643,11 @@ export class FiveSleevesEngine {
   };
 
   private onKeyUp = (e: KeyboardEvent): void => {
-    this.keys[e.code] = false;
-    if (e.code === 'Semicolon') this.noteGuardInput();
+    const local2p = this.mode === 'fighting' && this.fightState.vsMode === 'local-2p';
+    const code = local2p ? e.code : translateKeyboardCode(this.bindings, e.code);
+    if (code === null) return;
+    this.keys[code] = false;
+    if (code === 'Semicolon') this.noteGuardInput();
   };
 
   private onResize = (): void => {
@@ -3271,6 +3656,7 @@ export class FiveSleevesEngine {
     const h = this.container.clientHeight || window.innerHeight;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.applyPixelRatio(w, h);
     this.renderer.setSize(w, h);
   };
 
@@ -3316,7 +3702,7 @@ export class FiveSleevesEngine {
     if (this.attackCooldown > 0 || !this.world) return;
     this.autoDismountForCombat();
     this.storyComboStep = this.storyComboTimer > 0 ? (this.storyComboStep % 4) + 1 : 1;
-    this.storyComboTimer = 0.95;
+    this.storyComboTimer = WEAPON_COMBO_WINDOW;
     this.playerWeaponFireTimer = 0;
     this.attackCooldown = this.storyComboStep === 4 ? 0.42 : 0.3;
     this.playerAttackTimer = this.storyComboStep === 4 ? 0.34 : 0.25;
@@ -3334,40 +3720,92 @@ export class FiveSleevesEngine {
     );
     this.spawnSparks(hitCenter, DOMAINS[this.stats.activeDomain].hex, this.storyComboStep === 4 ? 9 : 5);
 
-    const comboMult = this.storyComboStep === 4 ? 1.32 : this.storyComboStep === 3 ? 1.15 : 1.0;
+    const comboStep = weaponComboMove(
+      'staff', Math.min(this.storyComboStep, 3) - 2, WEAPON_COMBO_WINDOW);
+    const comboMult = this.storyComboStep === 4
+      ? 1.32 : (comboStep?.damageScale ?? 1);
     const baseDamage = (this.stats.attack + 10) * comboMult * survivalDebuffs(this.survival).attackMultiplier;
     for (const enemy of this.world.enemies) {
       if (!enemy.alive) continue;
       const dist = enemy.position.distanceTo(hitCenter);
       if (dist < (enemy.isBoss ? 3.0 : 2.45)) {
         const hit = this.rollStoryDamage(baseDamage);
-        this.damageEnemy(enemy, hit.amount, DOMAINS[this.stats.activeDomain].hex, hit.isCrit);
+        this.damageEnemy(enemy, hit.amount, DOMAINS[this.stats.activeDomain].hex, hit.isCrit, {
+          stagger: this.storyComboStep === 4
+            ? COMBAT_TUNING.meleeFinisherStagger : COMBAT_TUNING.meleeStagger,
+        });
       }
     }
   }
 
+  /**
+   * Cast the active domain's Sleeve signature (combatDepth.ts): Gale Push
+   * (knockback), Tide Snare (slow), Bulwark (area + guard shield), Ember
+   * Lance (piercing + burn). Power has cost: finite Sleeve energy AND
+   * host stamina are distinct pools and both must cover the cast — a
+   * spirit cooperates willingly, it is never a button. Cipher/Dark have
+   * no signature and can never be cast (fail-closed in signatureFor).
+   */
   private performStoryCast(): void {
-    // Power has cost: finite Sleeve energy AND host fatigue are distinct;
-    // a spirit cooperates willingly, it is never a button. Charging the
-    // Sleeve does not rest the host, so both pools must cover the cast.
-    if (this.castCooldown > 0 || this.stats.energy < 18 || this.stats.stamina < ECONOMY.stamina.lightActionCost) return;
+    const check = canCastSignature(this.stats.activeDomain, {
+      energy: this.stats.energy,
+      stamina: this.stats.stamina,
+      cooldownLeft: this.castCooldown,
+    });
+    if (!check.ok || !check.signature) {
+      if (check.reason === 'energy' || check.reason === 'stamina') {
+        this.callbacks.onCipherComms('REBIND',
+          `${check.signature?.name ?? 'Sleeve'} needs ${check.signature?.energyCost ?? 0} Sleeve energy and a rested host (${check.signature?.staminaCost ?? 0} stamina). Power has cost.`);
+      }
+      return;
+    }
+    const sig = check.signature;
     this.autoDismountForCombat();
-    this.castCooldown = 0.48;
+    this.castCooldown = sig.cooldownSec;
+    this.stats.signatureCooldown = sig.cooldownSec;
     this.playerCastTimer = 0.3;
-    this.stats.energy = Math.max(0, this.stats.energy - 18);
-    this.stats.stamina = Math.max(0, this.stats.stamina - ECONOMY.stamina.lightActionCost);
+    this.stats.energy = Math.max(0, this.stats.energy - sig.energyCost);
+    this.stats.stamina = Math.max(0, this.stats.stamina - sig.staminaCost);
     this.triggerArmour('on-cast'); // e.g. Courteous Binding fatigue relief
 
-    const domain = this.stats.activeDomain;
+    const domain = sig.domain;
     const info = DOMAINS[domain];
     soundFX.playSleeveCast(domain);
-
     const forwardX = Math.sin(this.controller.yaw);
     const forwardZ = Math.cos(this.controller.yaw);
+    const baseDamage = (this.stats.attack + 16)
+      * survivalDebuffs(this.survival).attackMultiplier * sig.damageMult;
+    this.emitDamageNumber(
+      this.controller.position.clone().setY(this.controller.position.y + 2.1),
+      `${sig.glyph} ${sig.name.toUpperCase()}`, info.color);
+
+    if (sig.projectileSpeed <= 0) {
+      // Bulwark: instant shockwave around the host + guard shield.
+      if (sig.shield > 0) {
+        this.armourGuardShield = Math.max(this.armourGuardShield, sig.shield);
+        this.emitDamageNumber(
+          this.controller.position.clone().setY(this.controller.position.y + 1.7),
+          `SHIELD +${sig.shield}`, '#fbbf24');
+      }
+      this.spawnSparks(
+        this.controller.position.clone().setY(this.controller.position.y + 0.5),
+        info.hex, 26);
+      this.addScreenShake(0.12);
+      if (this.world) {
+        for (const enemy of this.world.enemies) {
+          if (!enemy.alive) continue;
+          if (enemy.position.distanceTo(this.controller.position) <= sig.radius) {
+            this.applySignatureHit(enemy, sig, baseDamage, forwardX, forwardZ);
+          }
+        }
+      }
+      this.callbacks.onStatsChange({ ...this.stats });
+      return;
+    }
 
     const projGroup = new THREE.Group();
     const orb = new THREE.Mesh(
-      new THREE.SphereGeometry(0.24, 12, 12),
+      new THREE.SphereGeometry(domain === 'fire' ? 0.18 : 0.24, 12, 12),
       new THREE.MeshStandardMaterial({
         color: info.hex,
         emissive: info.emissiveHex,
@@ -3385,16 +3823,58 @@ export class FiveSleevesEngine {
       this.controller.position.z + forwardZ * 0.9,
     );
     this.scene.add(projGroup);
-
-    const baseDamage = (this.stats.attack + (domain === 'fire' ? 24 : 16)) * survivalDebuffs(this.survival).attackMultiplier; // Cipher is never a cast domain
     this.projectiles.push({
       mesh: projGroup,
-      velocity: new THREE.Vector3(forwardX * 22, 0, forwardZ * 22),
-      life: 1.4,
+      velocity: new THREE.Vector3(
+        forwardX * sig.projectileSpeed, 0, forwardZ * sig.projectileSpeed),
+      life: sig.projectileLifeSec,
       damage: baseDamage,
       domain,
       fromPlayer: true,
+      signature: sig,
+      hitEnemyIds: sig.piercing ? new Set<string>() : undefined,
     });
+    this.callbacks.onStatsChange({ ...this.stats });
+  }
+
+  /** One signature connecting: damage + stagger + its signature effect. */
+  private applySignatureHit(
+    enemy: WorldHandles['enemies'][number],
+    sig: SleeveSignature,
+    damage: number,
+    dirX: number,
+    dirZ: number,
+  ): void {
+    if (sig.slow) applySlow(enemy.combat, sig.slow.factor, sig.slow.durationSec);
+    if (sig.burn) {
+      applyBurn(enemy.combat, Math.max(1, damage * sig.burn.dpsMult), sig.burn.durationSec);
+    }
+    if (sig.knockback > 0 && !enemy.isBoss) {
+      // Push away from the host, not along facing, so Bulwark shoves
+      // outward in every direction; bosses hold their ground.
+      _vec3B.subVectors(enemy.position, this.controller.position).setY(0);
+      const len = _vec3B.length();
+      if (len > 0.01) {
+        _vec3B.multiplyScalar(sig.knockback / len);
+        enemy.position.add(_vec3B);
+        enemy.mesh.position.copy(enemy.position);
+      } else {
+        enemy.position.x += dirX * sig.knockback;
+        enemy.position.z += dirZ * sig.knockback;
+        enemy.mesh.position.copy(enemy.position);
+      }
+    }
+    this.damageEnemy(enemy, damage, DOMAINS[sig.domain].hex, false, {
+      stagger: sig.stagger,
+    });
+    if (enemy.alive && sig.slow) {
+      this.emitDamageNumber(
+        enemy.position.clone().setY(enemy.position.y + 1.9), 'SNARED', '#7dd3fc');
+    }
+    if (enemy.alive && sig.burn) {
+      this.emitDamageNumber(
+        enemy.position.clone().setY(enemy.position.y + 1.9), 'BURNING', '#fb923c');
+    }
   }
 
   private performStoryBlaster(): void {
@@ -3684,6 +4164,537 @@ export class FiveSleevesEngine {
     return SURVIVAL_SOURCES.map((source) => mapSurvivalSource(source, SURVIVAL_BOUNDS));
   }
 
+  /** Read-only snapshot of the existing mount state for the stable. */
+  private stableMountSnapshot() {
+    return {
+      selectedId: this.selectedMount?.id ?? null,
+      mountedId: this.mountedMount?.id ?? null,
+      stamina: this.mountStaminaValue,
+      staminaMax: (this.mountedMount ?? this.selectedMount)?.stamina ?? 0,
+    };
+  }
+
+  // --- Live stations + fast travel + Korb actor ---------------------------
+
+  private persistLiveStations(): void {
+    saveLiveStations(browserStorage(), this.liveStations);
+  }
+
+  /** Nearest live station action at the player, judged by liveStations. */
+  private stationActionHere(): StationAction | null {
+    if (!this.world) return null;
+    const pos = this.controller.position;
+    return nearestStation(this.liveStations, this.world.blueprint, pos, {
+      hostilesInCamp: (camp) => this.world!.enemies.some((e) => e.alive
+        && Math.hypot(e.position.x - camp.centre.x, e.position.z - camp.centre.z)
+          <= camp.radius),
+      shopLabel: (shop) => shopKeeperOffer(shop, SHOP_ITEMS, {
+        hour: this.atmospherePlan?.hour ?? 12,
+        shards: this.stats.coins,
+        ownedUpgradeIds: this.stats.ownedUpgrades,
+      }).label,
+    });
+  }
+
+  /** [E] on a dungeon crystal / cache / shop keeper. True when handled. */
+  private performStationInteract(): boolean {
+    const action = this.stationActionHere();
+    if (!action) return false;
+    if (action.kind === 'dungeon-switch') {
+      const result = pressDungeonSwitch(
+        this.liveStations, action.dungeon, action.switchId);
+      this.liveStations = result.state;
+      this.persistLiveStations();
+      this.callbacks.onCipherComms('REBIND', result.message);
+      if (result.solved) {
+        soundFX.playLevelUp();
+        this.emitMissions();
+      } else if (result.reset) {
+        soundFX.playHit(false);
+      } else {
+        soundFX.playCipherBlip();
+      }
+      return true;
+    }
+    if (action.kind === 'cache') {
+      const result = claimStationCache(
+        this.liveStations, action.cache, action.lockedReason);
+      this.callbacks.onCipherComms('REBIND', result.message);
+      if (!result.ok) return true;
+      this.liveStations = result.state;
+      this.persistLiveStations();
+      const granted: string[] = [];
+      for (const itemId of result.grantItemIds) {
+        const item = SHOP_ITEMS.find((i) => i.id === itemId);
+        if (!item) continue;
+        this.applyShopItem(item);
+        granted.push(lootName(item));
+      }
+      soundFX.playLevelUp();
+      this.spawnSparks(
+        new THREE.Vector3(action.cache.position.x,
+          this.controller.position.y + 1.0, action.cache.position.z),
+        0xfacc15, 18);
+      if (granted.length) {
+        this.callbacks.onCipherComms(
+          'REBIND', `${action.cache.label}: ${granted.join(' · ')}`);
+      }
+      this.callbacks.onStatsChange({ ...this.stats });
+      this.emitMissions();
+      return true;
+    }
+    // Shop keeper: offer judged by liveStations, purchase executed by the
+    // existing buyShopItem (Shard deduction + inventory, never credits).
+    const offer = shopKeeperOffer(action.shop, SHOP_ITEMS, {
+      hour: this.atmospherePlan?.hour ?? 12,
+      shards: this.stats.coins,
+      ownedUpgradeIds: this.stats.ownedUpgrades,
+    });
+    if (!offer.ok) {
+      this.callbacks.onCipherComms('REBIND', offer.label);
+      return true;
+    }
+    this.buyShopItem(offer.item.id);
+    return true;
+  }
+
+  /** Settlement the player is standing in (safe-zone ring), if any. */
+  private originSettlementId(): string | null {
+    if (!this.world) return null;
+    const pos = this.controller.position;
+    const zone = this.world.blueprint.safeZoneAt(pos.x, pos.z);
+    if (!zone) return null;
+    if (zone.affiliation === 'centre') return 'training-yard';
+    return `settlement-${zone.affiliation}`;
+  }
+
+  private inCombatNow(): boolean {
+    if (!this.world) return false;
+    if (this.stats.wantedLevel > 0) return true;
+    const pos = this.controller.position;
+    return this.world.enemies.some((e) => e.alive
+      && Math.hypot(e.position.x - pos.x, e.position.z - pos.z) < 16);
+  }
+
+  /** Fast-travel view for the World Map: discovered nodes + live gates. */
+  public fastTravelView(): {
+    discoveredIds: string[];
+    originId: string | null;
+    towerStabilized: boolean;
+    inCombat: boolean;
+    shards: number;
+  } {
+    return {
+      discoveredIds: [...this.liveStations.discoveredSettlementIds],
+      originId: this.originSettlementId(),
+      towerStabilized: this.stats.towerStabilized,
+      inCombat: this.inCombatNow(),
+      shards: this.stats.coins,
+    };
+  }
+
+  /**
+   * Execute gated fast travel. Eligibility is judged by
+   * handoverSystems.evaluateFastTravel (first tower stabilised,
+   * discovered destination, settlement origin, not in combat, fare in
+   * Shards — never credits/paid balance). On success the fare is
+   * deducted and Ajaye (and Korb, when following) arrive at the
+   * destination settlement ring; the checkpoint saves the new position.
+   */
+  public executeFastTravel(destinationId: string): { ok: boolean; message: string } {
+    const originId = this.originSettlementId();
+    const decision = evaluateFastTravel(
+      { destinationId, requestId: `travel-${Date.now()}` },
+      {
+        firstTowerStabilised: this.stats.towerStabilized,
+        discoveredIds: this.liveStations.discoveredSettlementIds,
+        stabilisedTowerIds: this.stats.towerStabilized ? ['tower-wind'] : [],
+        originWaypointId: originId ?? '',
+        cash: this.stats.coins,
+        inCombat: this.inCombatNow(),
+        cooldownUntilSec: this.fastTravelCooldownUntilSec,
+        nowSec: Date.now() / 1000,
+      },
+    );
+    if (!decision.ok || !decision.destination) {
+      const message = decision.reason.startsWith('locked')
+        ? 'Fast travel is locked until Tower 01 is stabilised.'
+        : decision.reason === 'settlement not discovered'
+          ? 'That settlement is not discovered yet — walk the road there first.'
+          : decision.reason === 'origin must be a settlement/tower node'
+            ? 'Stand inside a settlement safe zone to ride the Rebind line.'
+            : decision.reason.startsWith('channel interrupted')
+              ? 'Cannot travel in combat — break away first.'
+              : decision.reason === 'insufficient cash'
+                ? `Fare is ${decision.cost ?? '?'} Shards — you carry ${this.stats.coins}.`
+                : decision.reason === 'cooldown'
+                  ? 'The Rebind line is recharging — a few seconds more.'
+                  : decision.reason === 'same-destination'
+                    ? 'You are already there.'
+                    : `Fast travel refused: ${decision.reason}`;
+      this.callbacks.onCipherComms('REBIND', message);
+      return { ok: false, message };
+    }
+    const dest = ATLAS_SETTLEMENTS.find((s) => s.id === destinationId);
+    if (!dest) return { ok: false, message: 'Unknown destination.' };
+    const at = atlasToDiorama(dest.position);
+    // Arrive just inside the safe-zone ring, clear of the plaza centre.
+    const arriveX = dest.isCentre ? 0 : at.x * 0.96;
+    const arriveZ = dest.isCentre ? 16 : at.z * 0.96;
+    this.stats.coins -= decision.cost ?? 0;
+    this.dismountMount('fast travel', false);
+    this.controller.reset(
+      arriveX, groundHeightAt(arriveX, arriveZ), arriveZ,
+      Math.atan2(-arriveX, -arriveZ));
+    this.korbPos.set(arriveX + 2.2, groundHeightAt(arriveX + 2.2, arriveZ), arriveZ + 1.5);
+    this.sectorActors.forEach((actor, i) => {
+      if (!actor.announced) return;
+      actor.pos.set(arriveX + 3.4 + i * 1.4,
+        groundHeightAt(arriveX + 3.4 + i * 1.4, arriveZ), arriveZ + 2.2);
+    });
+    this.fastTravelCooldownUntilSec = Date.now() / 1000 + 8;
+    this.liveStations = {
+      ...this.liveStations,
+      fastTravelCount: this.liveStations.fastTravelCount + 1,
+    };
+    this.persistLiveStations();
+    soundFX.playLevelUp();
+    const message = `Rode the Rebind line to ${dest.label}`
+      + `${(decision.cost ?? 0) > 0 ? ` (−${decision.cost} Shards)` : ''}. `
+      + 'Rebind stabilises the route; it does not fix the world.';
+    this.callbacks.onCipherComms('REBIND', message);
+    this.callbacks.onStatsChange({ ...this.stats });
+    this.emitMissions();
+    this.saveStoryProgress();
+    return { ok: true, message };
+  }
+
+  /**
+   * Safe-zone enforcement + discovery, once per story frame: entering a
+   * settlement ring records discovery (fast travel + Water chapter),
+   * and standing inside heals slowly. Enemy aggro blocking is passed
+   * to the AI context (`playerInSafeZone`).
+   */
+  private updateSafeZone(dt: number): boolean {
+    if (!this.world) return false;
+    const pos = this.controller.position;
+    const zone = this.world.blueprint.safeZoneAt(pos.x, pos.z);
+    if (!zone) {
+      this.lastSafeZoneId = null;
+      return false;
+    }
+    if (zone.id !== this.lastSafeZoneId) {
+      this.lastSafeZoneId = zone.id;
+      const settlementId = zone.affiliation === 'centre'
+        ? 'training-yard' : `settlement-${zone.affiliation}`;
+      const result = discoverSettlement(this.liveStations, settlementId);
+      if (result.discovered) {
+        this.liveStations = result.state;
+        this.persistLiveStations();
+        this.callbacks.onCipherComms('REBIND',
+          `${zone.label} discovered — safe zone: slow heal, enemy aggro blocked, `
+          + 'fast-travel node recorded (map [M]).');
+        this.emitMissions();
+      }
+    }
+    if (zone.affiliation === 'dark' && this.stats.towerStabilized
+      && !this.lexVoiceAnnounced) {
+      this.lexVoiceAnnounced = true;
+      this.callbacks.onCipherComms('SCOUT', LEX_PRESENCE.darkRegionVoice);
+    }
+    const heal = safeZoneHeal(this.stats.hp, this.stats.maxHp, dt, true);
+    if (heal > 0) this.stats.hp = Math.min(this.stats.maxHp, this.stats.hp + heal);
+    return true;
+  }
+
+  /**
+   * Korb in-world: follows/engages per the shared companionRuntime
+   * orders the Field Systems panel edits, casts Wind bolts at his
+   * intent target, takes damage from hostiles on top of him, can be
+   * downed (nonlethal) and revived with [E]. Vitals/progression persist
+   * in the same store the panel reads. Joins only after Tower 01.
+   */
+  private updateKorb(dt: number, elapsed: number): void {
+    if (!this.korbRig || !this.world) return;
+    const active = this.mode === 'story' && this.stats.towerStabilized;
+    this.korbRig.root.visible = active;
+    if (!active) return;
+    if (!this.korbAnnounced) {
+      this.korbAnnounced = true;
+      this.korbPos.set(
+        this.controller.position.x + 2.5,
+        this.controller.position.y,
+        this.controller.position.z + 2.0);
+      this.callbacks.onCipherComms('SCOUT',
+        'Korb falls in beside you — Wind ally, orders in Field Systems (party tab). '
+        + 'He is downed, never killed; revive him with [E].');
+    }
+    this.korbStoreRefreshTimer -= dt;
+    if (this.korbStoreRefreshTimer <= 0) {
+      this.korbStoreRefreshTimer = 2;
+      this.korbStore = loadCompanionStore(browserStorage());
+    }
+    const vitals = restoreCompanionVitalState(['korb'], this.korbStore.vitals);
+    const vital = vitals.get('korb')!;
+    const leader = this.controller.position;
+    let speed = 0;
+    if (vital.downed) {
+      this.korbRig.root.rotation.x = -Math.PI / 2.4;
+    } else {
+      this.korbRig.root.rotation.x = 0;
+      const enemies = this.world.enemies.filter((e) => e.alive).map((e) => ({
+        id: e.id, alive: true,
+        position: { x: e.position.x, z: e.position.z },
+        hpFraction: e.hp / Math.max(1, e.maxHp),
+      }));
+      let intent: ReturnType<typeof companionRuntimeIntent> | null = null;
+      try {
+        intent = companionRuntimeIntent({
+          party: this.korbStore.tactics, memberId: 'korb', memberIndex: 0,
+          companionPosition: { x: this.korbPos.x, z: this.korbPos.z },
+          leaderPosition: { x: leader.x, z: leader.z },
+          enemies,
+          maxSpeed: 5.6, deltaSeconds: Math.min(dt, 0.1),
+          healthFraction: vital.hp / COMPANION_MAX_HP,
+        });
+      } catch { intent = null; }
+      if (intent) {
+        const moveLen = Math.hypot(intent.move.x, intent.move.z);
+        if (moveLen > 0.05) {
+          // Catch-up is earned by running, never teleporting — except a
+          // hard leash snap when a vehicle/fast travel left him a sector
+          // behind, so he is never lost for the session.
+          const distLeader = Math.hypot(leader.x - this.korbPos.x, leader.z - this.korbPos.z);
+          if (distLeader > 90) {
+            this.korbPos.set(leader.x + 2.5, leader.y, leader.z + 2.0);
+          } else {
+            this.korbPos.x += intent.move.x * dt;
+            this.korbPos.z += intent.move.z * dt;
+            this.korbYaw = Math.atan2(intent.move.x, intent.move.z);
+            speed = moveLen;
+          }
+        }
+        // Cast at the intent target when in range; damage pays through
+        // the normal enemy kill path (loot/XP/missions unchanged).
+        this.korbAttackCooldown -= dt;
+        if (intent.canAttemptAttack && intent.targetId
+          && this.korbAttackCooldown <= 0) {
+          const target = this.world.enemies.find(
+            (e) => e.id === intent!.targetId && e.alive);
+          if (target && Math.hypot(
+            target.position.x - this.korbPos.x,
+            target.position.z - this.korbPos.z) <= 9) {
+            this.korbAttackCooldown = 1.6;
+            this.korbYaw = Math.atan2(
+              target.position.x - this.korbPos.x,
+              target.position.z - this.korbPos.z);
+            const boltGroup = new THREE.Group();
+            const bolt = new THREE.Mesh(
+              new THREE.SphereGeometry(0.14, 8, 8),
+              new THREE.MeshBasicMaterial({ color: 0x4ade80 }),
+            );
+            boltGroup.add(bolt);
+            boltGroup.position.set(this.korbPos.x, this.korbPos.y + 1.3, this.korbPos.z);
+            this.scene.add(boltGroup);
+            const dir = new THREE.Vector3(
+              target.position.x - this.korbPos.x, 0,
+              target.position.z - this.korbPos.z).normalize();
+            this.projectiles.push({
+              mesh: boltGroup, velocity: dir.multiplyScalar(24),
+              life: 0.9, damage: 11, domain: 'wind',
+              fromPlayer: false, fromSentry: true,
+            });
+          }
+        }
+      }
+      // Hostiles on top of Korb hurt him (nonlethal downed at 0).
+      const attacker = this.world.enemies.find((e) => e.alive
+        && Math.hypot(e.position.x - this.korbPos.x, e.position.z - this.korbPos.z) < 2.4);
+      if (attacker) {
+        const before = vital.hp;
+        const hurt = damageCompanion(vitals, 'korb', 5 * dt);
+        if (hurt.downed && before > 0) {
+          this.callbacks.onCipherComms('REBIND',
+            'Korb is down — nonlethal, as always. Reach him and press [E] to revive.');
+          this.korbStore = {
+            ...this.korbStore, vitals: { ...this.korbStore.vitals, ...companionVitalSnapshot(vitals) },
+          };
+          saveCompanionStore(browserStorage(), this.korbStore);
+        }
+      }
+    }
+    this.korbPos.y = groundHeightAt(this.korbPos.x, this.korbPos.z);
+    this.korbRig.root.position.copy(this.korbPos);
+    this.korbRig.root.rotation.y = this.korbYaw;
+    animateCharacterRig(this.korbRig, {
+      speed, isGrounded: true, isWallRunning: false, isClimbing: false,
+      isLedgeHanging: false, isGliding: false, isSliding: false,
+      isVaulting: false, wallSide: 0, attackTimer: 0, castTimer: 0,
+      comboStep: 1, comboStyle: 'unarmed', isBlocking: false,
+      hitFlashTimer: 0, elapsed,
+    }, dt);
+  }
+
+  /** Korb snapshot for minimap/prompt (null before he joins). */
+  private korbSnapshot(): { x: number; z: number; downed: boolean } | null {
+    if (!this.stats.towerStabilized) return null;
+    const vitals = restoreCompanionVitalState(['korb'], this.korbStore.vitals);
+    return { x: this.korbPos.x, z: this.korbPos.z, downed: vitals.get('korb')!.downed };
+  }
+
+  /**
+   * Oscar/Reegan in-world (Chapters VIII/IX): same companionRuntime
+   * orders/vitals/revive contract as Korb, gated on physically
+   * discovering their debut settlement after Tower 01. Inactive actors
+   * are hidden and skipped entirely (no per-frame cost, FPS-safe).
+   */
+  private updateSectorActors(dt: number, elapsed: number): void {
+    if (!this.world) return;
+    const discovered = this.liveStations.discoveredSettlementIds;
+    for (const actor of this.sectorActors) {
+      if (!actor.rig) continue;
+      const active = this.mode === 'story' && companionActorActive(actor.def, {
+        towerStabilized: this.stats.towerStabilized,
+        discoveredSettlementIds: discovered,
+      });
+      actor.rig.root.visible = active;
+      if (!active) continue;
+      const leader = this.controller.position;
+      if (!actor.announced) {
+        actor.announced = true;
+        actor.pos.set(leader.x + 2.8, leader.y, leader.z + 2.2);
+        this.callbacks.onCipherComms('SCOUT', actor.def.announce);
+        this.emitMissions();
+      }
+      const vitals = restoreCompanionVitalState([actor.def.id], this.korbStore.vitals);
+      const vital = vitals.get(actor.def.id)!;
+      let speed = 0;
+      if (vital.downed) {
+        actor.rig.root.rotation.x = -Math.PI / 2.4;
+      } else {
+        actor.rig.root.rotation.x = 0;
+        const enemies = this.world.enemies.filter((e) => e.alive).map((e) => ({
+          id: e.id, alive: true,
+          position: { x: e.position.x, z: e.position.z },
+          hpFraction: e.hp / Math.max(1, e.maxHp),
+        }));
+        let intent: ReturnType<typeof companionRuntimeIntent> | null = null;
+        try {
+          intent = companionRuntimeIntent({
+            party: this.korbStore.tactics, memberId: actor.def.id,
+            memberIndex: actor.def.memberIndex,
+            companionPosition: { x: actor.pos.x, z: actor.pos.z },
+            leaderPosition: { x: leader.x, z: leader.z },
+            enemies, maxSpeed: 5.4, deltaSeconds: Math.min(dt, 0.1),
+            healthFraction: vital.hp / COMPANION_MAX_HP,
+          });
+        } catch { intent = null; }
+        if (intent) {
+          const moveLen = Math.hypot(intent.move.x, intent.move.z);
+          if (moveLen > 0.05) {
+            const distLeader = Math.hypot(leader.x - actor.pos.x, leader.z - actor.pos.z);
+            if (distLeader > 90) {
+              actor.pos.set(leader.x + 2.8, leader.y, leader.z + 2.2);
+            } else {
+              actor.pos.x += intent.move.x * dt;
+              actor.pos.z += intent.move.z * dt;
+              actor.yaw = Math.atan2(intent.move.x, intent.move.z);
+              speed = moveLen;
+            }
+          }
+          actor.attackCooldown -= dt;
+          if (intent.canAttemptAttack && intent.targetId
+            && actor.attackCooldown <= 0) {
+            const target = this.world.enemies.find(
+              (e) => e.id === intent!.targetId && e.alive);
+            if (target && Math.hypot(
+              target.position.x - actor.pos.x,
+              target.position.z - actor.pos.z) <= 9) {
+              actor.attackCooldown = 1.8;
+              actor.yaw = Math.atan2(
+                target.position.x - actor.pos.x,
+                target.position.z - actor.pos.z);
+              const boltGroup = new THREE.Group();
+              const bolt = new THREE.Mesh(
+                new THREE.SphereGeometry(0.14, 8, 8),
+                new THREE.MeshBasicMaterial({ color: actor.def.boltColor }),
+              );
+              boltGroup.add(bolt);
+              boltGroup.position.set(actor.pos.x, actor.pos.y + 1.3, actor.pos.z);
+              this.scene.add(boltGroup);
+              const dir = new THREE.Vector3(
+                target.position.x - actor.pos.x, 0,
+                target.position.z - actor.pos.z).normalize();
+              this.projectiles.push({
+                mesh: boltGroup, velocity: dir.multiplyScalar(24),
+                life: 0.9, damage: actor.def.boltDamage,
+                domain: actor.def.domain,
+                fromPlayer: false, fromSentry: true,
+              });
+            }
+          }
+        }
+        const attacker = this.world.enemies.find((e) => e.alive
+          && Math.hypot(e.position.x - actor.pos.x, e.position.z - actor.pos.z) < 2.4);
+        if (attacker) {
+          const before = vital.hp;
+          const hurt = damageCompanion(vitals, actor.def.id, 5 * dt);
+          if (hurt.downed && before > 0) {
+            this.callbacks.onCipherComms('REBIND',
+              `${actor.def.name} is down — nonlethal, as always. Reach them and press [E] to revive.`);
+            this.korbStore = {
+              ...this.korbStore,
+              vitals: { ...this.korbStore.vitals, ...companionVitalSnapshot(vitals) },
+            };
+            saveCompanionStore(browserStorage(), this.korbStore);
+          }
+        }
+      }
+      actor.pos.y = groundHeightAt(actor.pos.x, actor.pos.z);
+      actor.rig.root.position.copy(actor.pos);
+      actor.rig.root.rotation.y = actor.yaw;
+      animateCharacterRig(actor.rig, {
+        speed, isGrounded: true, isWallRunning: false, isClimbing: false,
+        isLedgeHanging: false, isGliding: false, isSliding: false,
+        isVaulting: false, wallSide: 0, attackTimer: 0, castTimer: 0,
+        comboStep: 1, comboStyle: 'unarmed', isBlocking: false,
+        hitFlashTimer: 0, elapsed,
+      }, dt);
+    }
+  }
+
+  /** Active sector-actor snapshots for minimap/prompt/revive. */
+  private sectorActorSnapshots(): {
+    id: string; name: string; x: number; z: number; downed: boolean;
+  }[] {
+    const discovered = this.liveStations.discoveredSettlementIds;
+    return this.sectorActors
+      .filter((actor) => companionActorActive(actor.def, {
+        towerStabilized: this.stats.towerStabilized,
+        discoveredSettlementIds: discovered,
+      }))
+      .map((actor) => {
+        const vitals = restoreCompanionVitalState(
+          [actor.def.id], this.korbStore.vitals);
+        return {
+          id: actor.def.id, name: actor.def.name,
+          x: actor.pos.x, z: actor.pos.z,
+          downed: vitals.get(actor.def.id)!.downed,
+        };
+      });
+  }
+
+  /**
+   * Tower station the player can use (staging plinth or landing
+   * lectern), height-gated to its own floor by usableTowerStation
+   * so prompts never fire through a landing slab.
+   */
+  private usableTowerStaging() {
+    if (!this.world) return null;
+    return usableTowerStation(
+      this.world.blueprint.towers, this.controller.position);
+  }
+
   private performStoryInteract(): void {
     if (!this.world) return;
     if (this.activeVehicle) {
@@ -3734,6 +4745,134 @@ export class FiveSleevesEngine {
       this.callbacks.onCipherComms('REBIND', result.message);
       return;
     }
+
+    // Infirmary treatment (infirmaryTreatment.ts -> useConsumable):
+    // only inside an enterable infirmary, near its treatment bed.
+    // Uses one carried med pack via the existing consumable path
+    // (item consumed, +55 HP, as [H]); otherwise guidance to the
+    // carried trauma kit [6] / antidote [N] or the shop [B]. The
+    // infirmary itself grants no free heal.
+    const infirmaryBuilding = usableTreatmentStation(
+      this.world.blueprint.enterableBuildings, pos.x, pos.z);
+    if (infirmaryBuilding) {
+      const result = useTreatment(infirmaryBuilding, this.stats);
+      this.callbacks.onCipherComms('REBIND', result.message);
+      if (result.ok) this.useConsumable('med');
+      return;
+    }
+
+    // Archive reading desk (archiveReading.ts -> presentation.CODEX):
+    // only inside an enterable archive, near its desk. Reads the
+    // next existing Codex entry in place; grants/unlocks nothing.
+    const archiveBuilding = usableReadingStation(
+      this.world.blueprint.enterableBuildings, pos.x, pos.z);
+    if (archiveBuilding) {
+      const result = useArchive(archiveBuilding, this.archiveCodexIndex);
+      this.archiveCodexIndex = result.nextIndex;
+      this.callbacks.onCipherComms('REBIND', result.message);
+      return;
+    }
+
+    // Lodge notice board (lodgeNotices.ts ->
+    // socialDaily.DEVELOPER_NOTICES): only inside an enterable
+    // guild lodge, near its board. Reads the next bundled notice
+    // in place; grants/sends nothing, not a live feed.
+    const lodgeBuilding = usableNoticeStation(
+      this.world.blueprint.enterableBuildings, pos.x, pos.z);
+    if (lodgeBuilding) {
+      const result = useLodgeNoticeBoard(lodgeBuilding, this.lodgeNoticeIndex);
+      this.lodgeNoticeIndex = result.nextIndex;
+      this.callbacks.onCipherComms('REBIND', result.message);
+      return;
+    }
+
+    // Atelier fitting stand (atelierFitting.ts ->
+    // armourAccessories.armourSummary): only inside an enterable
+    // sleeve atelier, near its stand. Reports the existing
+    // owned/worn summary and points at the Armoury panel;
+    // grants/equips/buys/sells nothing.
+    const atelierBuilding = usableFittingStation(
+      this.world.blueprint.enterableBuildings, pos.x, pos.z);
+    if (atelierBuilding) {
+      const result = useFittingStand(atelierBuilding, this.armourState);
+      this.callbacks.onCipherComms('REBIND', result.message);
+      return;
+    }
+
+    // Stable tack rack (stableMounts.ts -> mounts.ts): only inside
+    // an enterable stable, near its tack rack. Reports the existing
+    // selected mount/stamina or first unlock requirement and points
+    // at the Mounts panel / [,] summon outside; grants/unlocks/
+    // selects/summons nothing.
+    const stableBuilding = usableMountStation(
+      this.world.blueprint.enterableBuildings, pos.x, pos.z);
+    if (stableBuilding) {
+      const result = useTackRack(stableBuilding, this.stableMountSnapshot());
+      this.callbacks.onCipherComms('REBIND', result.message);
+      return;
+    }
+
+    // House household ledger (houseLedger.ts -> homeBase.ts +
+    // baseBuilding.baseSummary): only inside an enterable house,
+    // near its ledger. Reads the existing home-base save slot (the
+    // App owns/saves that state) and reports placed/claimed;
+    // claims/builds/stores/grants nothing.
+    const houseBuilding = usableHouseholdStation(
+      this.world.blueprint.enterableBuildings, pos.x, pos.z);
+    if (houseBuilding) {
+      const result = useHouseholdLedger(houseBuilding, loadHomeBase());
+      this.callbacks.onCipherComms('REBIND', result.message);
+      return;
+    }
+
+    // Shop counter (shopCounter.ts -> canon.SHOP_ITEMS): only inside
+    // an enterable shop, near its counter. Reports the carried
+    // Shard balance against the existing catalogue and points at
+    // the shop [B] to buy/sell; buys/sells/grants nothing itself,
+    // and Shards never convert to credits/paid balance.
+    const shopBuilding = usableCounterStation(
+      this.world.blueprint.enterableBuildings, pos.x, pos.z);
+    if (shopBuilding) {
+      const result = useShopCounter(shopBuilding, {
+        shards: this.stats.coins,
+        ownedUpgradeIds: this.stats.ownedUpgrades,
+      });
+      this.callbacks.onCipherComms('REBIND', result.message);
+      return;
+    }
+
+    // Live stations: dungeon crystals/caches, camp spoils, shop keepers
+    // (liveStations.ts) + companion revive (Korb/Oscar/Reegan).
+    // Exactly-once grants, honest gates; damage is always nonlethal.
+    const downedCompanion = [
+      ...(this.korbSnapshot()
+        ? [{ id: 'korb', name: 'Korb', ...this.korbSnapshot()! }] : []),
+      ...this.sectorActorSnapshots(),
+    ].find((c) => c.downed && Math.hypot(pos.x - c.x, pos.z - c.z) < 3.2);
+    if (downedCompanion) {
+      const vitals = restoreCompanionVitalState(
+        [downedCompanion.id], this.korbStore.vitals);
+      if (reviveCompanion(vitals, downedCompanion.id)) {
+        this.korbStore = {
+          ...this.korbStore, vitals: { ...this.korbStore.vitals, ...companionVitalSnapshot(vitals) },
+        };
+        saveCompanionStore(browserStorage(), this.korbStore);
+        soundFX.playHeal();
+        this.callbacks.onCipherComms('REBIND',
+          `${downedCompanion.name} is back on their feet — nonlethal as always. Orders in Field Systems.`);
+      }
+      return;
+    }
+    // Tower station (staging plinth / landing lectern): grant-free;
+    // reports the ascent and sealed crown hatch honestly, nothing
+    // granted or stabilised here.
+    const towerStation = this.usableTowerStaging();
+    if (towerStation) {
+      this.callbacks.onCipherComms('REBIND',
+        towerStationMessage(towerStation.tower, towerStation.level));
+      return;
+    }
+    if (this.performStationInteract()) return;
 
     const distToCipher = Math.hypot(pos.x - -4.8, pos.z - 12.5);
     const distToTower = Math.hypot(pos.x - 0, pos.z - -13);
@@ -3922,7 +5061,7 @@ export class FiveSleevesEngine {
           towerStabilized: this.stats.towerStabilized,
           playerWantedLevel: this.stats.wantedLevel,
           weather: this.weather,
-          activeQuestId: summariseQuestChain(buildQuestChain(this.stats)).active?.id ?? null,
+          activeQuestId: summariseQuestChain(buildQuestChain({ ...this.stats, ...stationProgress(this.liveStations) })).active?.id ?? null,
         });
         this.callbacks.onCipherComms(npc.role === 'scout' ? 'SCOUT' : 'REBIND', line);
         // Branching dialogue panel (all NPCs, Scout included); the
@@ -4017,7 +5156,11 @@ export class FiveSleevesEngine {
     amount: number,
     sparkColor: number,
     isCrit = false,
+    opts: { stagger?: number; isBurn?: boolean } = {},
   ): void {
+    // Defence (combatDepth.ts): braced mid-telegraph takes less, staggered
+    // takes more. Burn ticks bypass the multiplier — they were priced in.
+    if (!opts.isBurn) amount = Math.max(1, Math.round(amount * damageTakenMult(enemy.combat)));
     // Armour crit (Focus Lens etc.): story hits only, never fight mode.
     if (!isCrit && this.armourPassive.critChance > 0
       && this.lootRng() < this.armourPassive.critChance) {
@@ -4025,6 +5168,18 @@ export class FiveSleevesEngine {
       isCrit = true;
     }
     enemy.hp = Math.max(0, enemy.hp - amount);
+    if (enemy.hp > 0 && opts.stagger) {
+      const broken = applyStagger(enemy.combat, opts.stagger, enemy.isBoss);
+      if (broken !== 'none') {
+        enemy.telegraphRing.visible = false;
+        this.emitDamageNumber(
+          enemy.position.clone().setY(enemy.position.y + 2.3),
+          broken === 'interrupted' ? 'GUARD BROKEN!' : 'STAGGERED!', '#facc15');
+        soundFX.playHit(true);
+        this.spawnSparks(
+          enemy.position.clone().setY(enemy.position.y + 1.2), 0xfacc15, 16);
+      }
+    }
     if (enemy.hp > 0) this.triggerArmour('on-hit', enemy);
     enemy.hitFlash = 0.16;
     const ratio = Math.max(0.01, enemy.hp / enemy.maxHp);
@@ -4044,8 +5199,20 @@ export class FiveSleevesEngine {
     if (enemy.hp <= 0) {
       enemy.alive = false;
       enemy.mesh.visible = false;
+      enemy.telegraphRing.visible = false;
+      enemy.mesh.rotation.z = 0;
       enemy.respawnTimer = enemy.isBoss ? 30 : 14;
       this.stats.defeatedCount += 1;
+      recordPortedEvent(browserStorage(), 'enemy-down', { boss: enemy.isBoss });
+      if (this.stats.towerStabilized) {
+        const prog = { ...this.korbStore.progression };
+        awardCompanionXp(prog, 'korb', enemy.isBoss ? 40 : 10);
+        for (const snap of this.sectorActorSnapshots()) {
+          awardCompanionXp(prog, snap.id, enemy.isBoss ? 40 : 10);
+        }
+        this.korbStore = { ...this.korbStore, progression: prog };
+        saveCompanionStore(browserStorage(), this.korbStore);
+      }
       this.stats.materials = addMaterials(
         this.stats.materials,
         salvageForDefeat(this.stats.defeatedCount, enemy.isBoss),
@@ -4088,7 +5255,11 @@ export class FiveSleevesEngine {
     }
   }
 
-  private applyPlayerDamage(rawAmount: number, isBoss: boolean): void {
+  private applyPlayerDamage(
+    rawAmount: number,
+    isBoss: boolean,
+    attacker?: WorldHandles['enemies'][number],
+  ): void {
     if (this.dashIframes > 0) {
       this.emitDamageNumber(this.controller.position.clone().setY(this.controller.position.y + 1.9), 'EVADED!', '#38bdf8');
       return;
@@ -4118,6 +5289,17 @@ export class FiveSleevesEngine {
       dmgTaken = parried ? 0 : Math.max(1, Math.ceil(dmgTaken / 2));
       this.emitDamageNumber(this.controller.position.clone().setY(this.controller.position.y + 2.2),
         parried ? 'PARRIED!' : 'BLOCKED', parried ? '#fde68a' : '#93c5fd');
+      // Parry-stagger: turning a telegraphed blow aside breaks the
+      // attacker's guard outright (combatDepth.ts guard-break reward).
+      if (parried && attacker?.alive) {
+        const broken = applyStagger(attacker.combat, COMBAT_TUNING.parryStagger, attacker.isBoss);
+        if (broken !== 'none') {
+          attacker.telegraphRing.visible = false;
+          this.emitDamageNumber(
+            attacker.position.clone().setY(attacker.position.y + 2.3),
+            'GUARD BROKEN!', '#facc15');
+        }
+      }
     }
     if (this.armourGuardShield > 0) {
       const absorbed = Math.min(this.armourGuardShield, dmgTaken);
@@ -4165,6 +5347,7 @@ export class FiveSleevesEngine {
       && this.stats.xp >= xpForNextLevel(this.stats.level)) {
       this.stats.xp -= xpForNextLevel(this.stats.level);
       this.stats.level += 1;
+      recordPortedEvent(browserStorage(), 'level-up', { level: this.stats.level });
       this.stats.skillPoints += ECONOMY.skillPointsPerLevel;
       this.stats.nextLevelXp = xpForNextLevel(this.stats.level);
       this.stats.maxHp += 15;
@@ -4504,7 +5687,9 @@ export class FiveSleevesEngine {
   }
 
   private emitMissions(): void {
-    const missions = buildQuestChain(this.stats);
+    const missions = buildQuestChain({
+      ...this.stats, ...stationProgress(this.liveStations),
+    });
     const completedIds = missions.filter((m) => m.completed).map((m) => m.id);
     if (this.announcedQuestIds === null) {
       // First emit (including a loaded save) establishes the baseline quietly.
@@ -4518,7 +5703,7 @@ export class FiveSleevesEngine {
             'CIPHER',
             summary.active
               ? `Quest complete: ${mission.title}. Next: ${summary.active.title} — ${summary.active.hint ?? summary.active.description}`
-              : `Quest complete: ${mission.title}. Book One chain complete — Tower 01 is holding.`,
+              : `Quest complete: ${mission.title}. Sector chain complete — every road held. Rebind stabilises; it does not fix.`,
           );
         }
       }
@@ -4571,7 +5756,8 @@ export class FiveSleevesEngine {
     }
 
     if (this.attackCooldown > 0) this.attackCooldown -= dt;
-    if (this.castCooldown > 0) this.castCooldown -= dt;
+    if (this.castCooldown > 0) this.castCooldown = Math.max(0, this.castCooldown - dt);
+    this.stats.signatureCooldown = this.castCooldown;
     if (this.blasterCooldown > 0) this.blasterCooldown -= dt;
     if (this.dashIframes > 0) this.dashIframes -= dt;
     if (this.drillCooldown > 0) this.drillCooldown -= dt;
@@ -4894,7 +6080,7 @@ export class FiveSleevesEngine {
         this.armourExploration.weatherResist || 0,
         this.armourExploration.coldResist || 0,
         this.armourExploration.heatResist || 0));
-      this.disasterDamageCarry += disasterNow.damagePerSecond * (1 - resist) * dt;
+      this.disasterDamageCarry += cappedDisasterDamagePerSecond(disasterNow.damagePerSecond) * (1 - resist) * dt;
       if (this.disasterDamageCarry >= 1) {
         const damage = Math.floor(this.disasterDamageCarry);
         this.disasterDamageCarry -= damage;
@@ -5196,8 +6382,10 @@ export class FiveSleevesEngine {
     }
 
     this.ensureParty();
+    const playerInSafeZone = this.updateSafeZone(dt);
     // Autonomous World AI Handler (Wildlife, Story-Reactive NPCs, Patrol Vehicles & Hostiles)
     const aiCtx = {
+      playerInSafeZone,
       dt,
       elapsed,
       playerPos: this.controller.position,
@@ -5248,8 +6436,21 @@ export class FiveSleevesEngine {
           fromSentry: false,
         });
       },
-      onPlayerDamage: (amount: number, isBoss: boolean) => {
-        this.applyPlayerDamage(amount, isBoss);
+      onPlayerDamage: (amount: number, isBoss: boolean, attacker?: WorldHandles['enemies'][number]) => {
+        this.applyPlayerDamage(amount, isBoss, attacker);
+      },
+      onEnemyTelegraph: (enemy: WorldHandles['enemies'][number], kind: 'melee' | 'ranged') => {
+        // Shape + text, never colour alone: "!" plus what is coming, so
+        // guard/parry/dodge timing is readable for every player.
+        this.emitDamageNumber(
+          enemy.position.clone().setY(enemy.position.y + (enemy.isBoss ? 3.9 : 2.6)),
+          kind === 'melee' ? '! STRIKE' : '! SHOT', '#facc15');
+        soundFX.playCipherBlip();
+      },
+      onEnemyBurn: (enemy: WorldHandles['enemies'][number], damage: number) => {
+        if (enemy.alive) {
+          this.damageEnemy(enemy, damage, 0xf97316, false, { isBurn: true });
+        }
       },
       partyOrders: Object.fromEntries(this.party.members.map((m) => [m.id, { command: m.command, slot: m.slot }])),
       playerYaw: this.controller.yaw,
@@ -5282,6 +6483,8 @@ export class FiveSleevesEngine {
     this.aiHandler.updateWildlife(this.world.wildlife, aiCtx);
     if (this.partySupportCooldown > 0) this.partySupportCooldown -= dt;
     this.aiHandler.updateFriendlyNpcs(this.world.npcs, this.world.enemies, aiCtx);
+    this.updateKorb(dt, elapsed);
+    this.updateSectorActors(dt, elapsed);
     this.aiHandler.updateAutonomousVehicles(this.world.vehicles, aiCtx);
     const { bossNear } = this.aiHandler.updateEnemies(this.world.enemies, aiCtx);
 
@@ -5341,6 +6544,135 @@ export class FiveSleevesEngine {
           type: 'workbench',
           targetId: forgeBuilding.workbenchStation!.id,
           label: workbenchView(forgeBuilding, this.stats.materials).label,
+        };
+      }
+    }
+    if (!nextPrompt.type) {
+      const infirmaryBuilding = usableTreatmentStation(
+        this.world.blueprint.enterableBuildings,
+        this.controller.position.x, this.controller.position.z);
+      if (infirmaryBuilding) {
+        nextPrompt = {
+          type: 'treatment',
+          targetId: infirmaryBuilding.treatmentStation!.id,
+          label: treatmentView(infirmaryBuilding, this.stats).label,
+        };
+      }
+    }
+    if (!nextPrompt.type) {
+      const archiveBuilding = usableReadingStation(
+        this.world.blueprint.enterableBuildings,
+        this.controller.position.x, this.controller.position.z);
+      if (archiveBuilding) {
+        nextPrompt = {
+          type: 'archive',
+          targetId: archiveBuilding.readingStation!.id,
+          label: archiveView(archiveBuilding, this.archiveCodexIndex).label,
+        };
+      }
+    }
+    if (!nextPrompt.type) {
+      const lodgeBuilding = usableNoticeStation(
+        this.world.blueprint.enterableBuildings,
+        this.controller.position.x, this.controller.position.z);
+      if (lodgeBuilding) {
+        nextPrompt = {
+          type: 'lodge',
+          targetId: lodgeBuilding.noticeStation!.id,
+          label: lodgeNoticeView(lodgeBuilding, this.lodgeNoticeIndex).label,
+        };
+      }
+    }
+    if (!nextPrompt.type) {
+      const atelierBuilding = usableFittingStation(
+        this.world.blueprint.enterableBuildings,
+        this.controller.position.x, this.controller.position.z);
+      if (atelierBuilding) {
+        nextPrompt = {
+          type: 'atelier',
+          targetId: atelierBuilding.fittingStation!.id,
+          label: atelierFittingView(atelierBuilding, this.armourState).label,
+        };
+      }
+    }
+    if (!nextPrompt.type) {
+      const stableBuilding = usableMountStation(
+        this.world.blueprint.enterableBuildings,
+        this.controller.position.x, this.controller.position.z);
+      if (stableBuilding) {
+        nextPrompt = {
+          type: 'stable',
+          targetId: stableBuilding.mountStation!.id,
+          label: stableMountView(stableBuilding, this.stableMountSnapshot()).label,
+        };
+      }
+    }
+    if (!nextPrompt.type) {
+      const houseBuilding = usableHouseholdStation(
+        this.world.blueprint.enterableBuildings,
+        this.controller.position.x, this.controller.position.z);
+      if (houseBuilding) {
+        nextPrompt = {
+          type: 'house',
+          targetId: houseBuilding.householdStation!.id,
+          // Generic label: the App owns home-base state, so the
+          // per-frame prompt does not re-read its save slot; [E]
+          // reads it once via loadHomeBase().
+          label: '[E] Household Ledger — check your home base '
+            + '(placed pieces + claimed plot; manage it in Home Base)',
+        };
+      }
+    }
+    if (!nextPrompt.type) {
+      const shopBuilding = usableCounterStation(
+        this.world.blueprint.enterableBuildings,
+        this.controller.position.x, this.controller.position.z);
+      if (shopBuilding) {
+        nextPrompt = {
+          type: 'shop',
+          targetId: shopBuilding.counterStation!.id,
+          label: shopCounterView(shopBuilding, {
+            shards: this.stats.coins,
+            ownedUpgradeIds: this.stats.ownedUpgrades,
+          }).label,
+        };
+      }
+    }
+    if (!nextPrompt.type) {
+      const towerStation = this.usableTowerStaging();
+      if (towerStation) {
+        nextPrompt = {
+          type: towerStation.level === 0 ? 'tower-staging' : 'tower-landing',
+          targetId: towerStation.station.id,
+          label: towerStationPromptLabel(
+            towerStation.tower, towerStation.level),
+        };
+      }
+    }
+    if (!nextPrompt.type) {
+      const downed = [
+        ...(this.korbSnapshot()
+          ? [{ id: 'korb', name: 'Korb', ...this.korbSnapshot()! }] : []),
+        ...this.sectorActorSnapshots(),
+      ].find((c) => c.downed && Math.hypot(
+        this.controller.position.x - c.x,
+        this.controller.position.z - c.z) < 3.2);
+      if (downed) {
+        nextPrompt = {
+          type: 'companion', targetId: downed.id,
+          label: `[E] Revive ${downed.name} (downed, nonlethal)`,
+        };
+      }
+    }
+    if (!nextPrompt.type) {
+      const station = this.stationActionHere();
+      if (station) {
+        nextPrompt = {
+          type: 'station',
+          targetId: station.kind === 'cache' ? station.cache.id
+            : station.kind === 'shop-keeper' ? station.shop.id
+              : station.switchId,
+          label: station.label,
         };
       }
     }
@@ -5450,6 +6782,12 @@ export class FiveSleevesEngine {
     // Mounted, the eye/target lift by part of the seat height so the
     // rider and mount stay framed; no FOV kick (reduced-motion safe).
     const seatLift = this.mountedMount ? this.mountedMount.seatHeight * 0.55 : 0;
+    // Tower-shaft camera (towerCamera.ts): inside a shaft the generic
+    // min-distance camera clipped through ring walls/slabs; the shaft
+    // resolver caps distance, pulls in and swings around the core.
+    const shaftTower = towerShaftAt(
+      this.world.blueprint.towers, this.controller.position);
+    const shaftLocal = shaftTower ? this.shaftCollidersFor(shaftTower) : null;
     if (this.stats.cameraMode === 'first-person') {
       const eyeX = this.controller.position.x;
       const eyeY = this.controller.position.y + 1.56 + seatLift;
@@ -5463,9 +6801,30 @@ export class FiveSleevesEngine {
       const targetX = this.controller.position.x;
       const targetY = this.controller.position.y + 13.5;
       const targetZ = this.controller.position.z + 11.5;
-      this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, targetX, 8, dt);
-      this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, targetY, 8, dt);
-      this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, targetZ, 8, dt);
+      // Same collision rule as third-person: indoors the 2.5D camera
+      // pulls under the roof instead of clipping through it. In a
+      // tower shaft it settles tight over-shoulder (shaft resolver).
+      const topHead = {
+        x: this.controller.position.x,
+        y: this.controller.position.y + 1.0,
+        z: this.controller.position.z,
+      };
+      const safeTop = shaftLocal
+        ? resolveShaftCamera(topHead,
+          { x: targetX, y: targetY, z: targetZ }, shaftLocal).position
+        : collideCamera(topHead,
+          { x: targetX, y: targetY, z: targetZ }, this.world.colliders,
+          { margin: 0.4, minDistance: 2.2 });
+      this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, safeTop.x, 8, dt);
+      this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, safeTop.y, 8, dt);
+      this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, safeTop.z, 8, dt);
+      if (shaftLocal) {
+        // Damping must not carry the camera through a slab/wall.
+        const fixed = resolveShaftCamera(
+          topHead, this.camera.position, shaftLocal,
+          { pullInOnly: true }).position;
+        this.camera.position.set(fixed.x, fixed.y, fixed.z);
+      }
       this.camera.lookAt(this.controller.position.x, this.controller.position.y + 0.8, this.controller.position.z);
     } else {
       const dist = this.activeVehicle || this.mountedMount
@@ -5481,9 +6840,29 @@ export class FiveSleevesEngine {
         Math.cos(this.controller.cameraYaw) * Math.cos(this.controller.cameraPitch) * dist;
 
       const minGround = groundHeightAt(camX, camZ) + 0.6;
-      this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, camX, 12, dt);
-      this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, Math.max(minGround, camY), 12, dt);
-      this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, camZ, 12, dt);
+      // Camera collision (combatDepth.ts): pull in toward the head so the
+      // view never clips through interior/building walls. Damping then
+      // smooths the pull-in and the release back out.
+      const head = {
+        x: this.controller.position.x,
+        y: this.controller.position.y + 1.32 + seatLift,
+        z: this.controller.position.z,
+      };
+      const desiredCam = { x: camX, y: Math.max(minGround, camY), z: camZ };
+      const safeCam = shaftLocal
+        ? resolveShaftCamera(head, desiredCam, shaftLocal).position
+        : collideCamera(head, desiredCam, this.world.colliders);
+      this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, safeCam.x, 12, dt);
+      this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, safeCam.y, 12, dt);
+      this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, safeCam.z, 12, dt);
+      if (shaftLocal) {
+        // Re-collide the damped pose (pull-in only): corner-cutting
+        // through ring-wall/floor segments is undone every frame.
+        const fixed = resolveShaftCamera(
+          head, this.camera.position, shaftLocal,
+          { pullInOnly: true }).position;
+        this.camera.position.set(fixed.x, fixed.y, fixed.z);
+      }
 
       _camTarget.set(
         this.controller.position.x,
@@ -5529,7 +6908,19 @@ export class FiveSleevesEngine {
           z: v.position.z,
           occupied: v.occupied,
         })),
-        npcs: this.world.npcs.map((n) => {
+        npcs: [
+          ...(this.korbSnapshot() ? [{
+            x: this.korbSnapshot()!.x, z: this.korbSnapshot()!.z,
+            role: 'scout' as const, id: 'korb',
+            name: this.korbSnapshot()!.downed ? 'Korb (down)' : 'Korb',
+            activity: 'companion', clockLabel: '',
+          }] : []),
+          ...this.sectorActorSnapshots().map((snap) => ({
+            x: snap.x, z: snap.z, role: 'scout' as const, id: snap.id,
+            name: snap.downed ? `${snap.name} (down)` : snap.name,
+            activity: 'companion', clockLabel: '',
+          })),
+          ...this.world.npcs.map((n) => {
           const now = scheduleAt(n.id, elapsed);
           return {
             x: n.position.x,
@@ -5540,7 +6931,8 @@ export class FiveSleevesEngine {
             activity: now.activity,
             clockLabel: now.clockLabel,
           };
-        }),
+          }),
+        ],
         wildlife: this.world.wildlife.map((w) => ({
           x: w.position.x,
           z: w.position.z,
@@ -5904,9 +7296,20 @@ export class FiveSleevesEngine {
       if (this.mode === 'story' && (p.fromPlayer || p.fromSentry) && this.world) {
         for (const enemy of this.world.enemies) {
           if (!enemy.alive) continue;
+          if (p.hitEnemyIds?.has(enemy.id)) continue;
           const dist = enemy.position.clone().setY(enemy.position.y + 0.9).distanceTo(p.mesh.position);
           if (dist < (enemy.isBoss ? 1.85 : 1.3)) {
-            this.damageEnemy(enemy, p.damage, DOMAINS[p.domain].hex);
+            if (p.signature) {
+              const vlen = Math.hypot(p.velocity.x, p.velocity.z) || 1;
+              this.applySignatureHit(
+                enemy, p.signature, p.damage, p.velocity.x / vlen, p.velocity.z / vlen);
+            } else {
+              this.damageEnemy(enemy, p.damage, DOMAINS[p.domain].hex);
+            }
+            if (p.signature?.piercing) {
+              p.hitEnemyIds?.add(enemy.id);
+              continue; // lance carries on through the next threat
+            }
             hit = true;
             break;
           }
@@ -6061,6 +7464,24 @@ export class FiveSleevesEngine {
 
     const tick = () => {
       if (this.disposed) return;
+      // FPS cap pacing (fpsSettings.ts): skip update+render until the
+      // next frame is due; clock delta is only consumed on rendered
+      // frames so gameplay speed is cap-independent.
+      const nowMs = performance.now();
+      if (!shouldRenderFrame(this.fpsSettings.fpsCap, this.lastRenderMs, nowMs)) {
+        // Stay on rAF: a setTimeout wake renders mid-refresh and the
+        // compositor only presents at the next vsync, which turned a
+        // 30 cap on a 60 Hz display into juddering ~20 FPS. Skipping
+        // rAF ticks keeps every presented frame vsync-aligned.
+        // (Software GL keeps its timeout path; afterDraw already paces
+        // it far below any cap.)
+        this.frameId = this.isSoftwareGl
+          ? window.setTimeout(tick, 5)
+          : requestAnimationFrame(tick);
+        return;
+      }
+      const frameMs = this.lastRenderMs > 0 ? nowMs - this.lastRenderMs : 0;
+      this.lastRenderMs = nowMs;
       const rawDt = Math.min(this.clock.getDelta(), 0.05);
       const dt = this.paused ? 0 : rawDt;
       const elapsed = this.clock.getElapsedTime() - this.elapsedOffsetSec
@@ -6080,6 +7501,14 @@ export class FiveSleevesEngine {
           for (const act of this.gamepadFrame.storyActions) {
             if (act === 'swapWeapon') {
               this.selectWeapon();
+            } else if (act === 'weaponPrev') {
+              this.selectPrevWeapon();
+            } else if (act === 'heal') {
+              this.useConsumable('med');
+            } else if (act === 'mount') {
+              this.toggleMount();
+            } else if (act === 'fish') {
+              this.castFishingHere();
             } else if (act !== 'pause' && act !== 'map') {
               this.triggerAction(act);
             }
@@ -6139,6 +7568,30 @@ export class FiveSleevesEngine {
 
       this.renderer.render(this.scene, this.camera);
 
+      // Measured FPS counter + adaptive governor (dynamic resolution).
+      const measured = this.fpsCounter.sample(nowMs);
+      if (frameMs > 0) this.frameStats.sample(frameMs);
+      if (frameMs > 0 && frameMs < 250) {
+        const before = this.frameGovernor.scale;
+        const scale = this.frameGovernor.sample(frameMs, nowMs);
+        if (scale !== before) {
+          this.applyPixelRatio(this.container.clientWidth || window.innerWidth,
+            this.container.clientHeight || window.innerHeight);
+        }
+      }
+      if (this.fpsOverlay && this.fpsSettings.showFpsCounter
+        && nowMs - this.fpsOverlayAtMs >= 500) {
+        this.fpsOverlayAtMs = nowMs;
+        const cap = this.fpsSettings.fpsCap === 'unlimited'
+          ? 'unlimited' : `${this.fpsSettings.fpsCap} cap`;
+        const stats = this.frameStats.stats;
+        this.fpsOverlay.textContent = `${measured} FPS · ${cap} · ${this.fpsSettings.quality}`
+          + ` · scale ${Math.round(this.fpsSettings.renderScale * this.frameGovernor.scale * 100)}%`
+          + (stats.samples >= 10
+            ? ` · ${stats.avgMs}ms avg · p95 ${stats.p95Ms}ms · 1% low ${stats.onePercentLowFps}`
+            : '');
+      }
+
       if (this.isSoftwareGl) {
         afterDraw(tick);
       } else {
@@ -6158,6 +7611,9 @@ export class FiveSleevesEngine {
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
 
+    window.removeEventListener(BINDINGS_CHANGED_EVENT, this.onBindingsChanged);
+    this.fpsOverlay?.remove();
+    this.fpsOverlay = null;
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);

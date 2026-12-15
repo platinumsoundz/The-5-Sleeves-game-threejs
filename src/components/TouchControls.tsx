@@ -25,6 +25,8 @@ interface TouchControlsProps {
   leftHanded: boolean;
   /** True when user explicitly forced touch UI ON (lets mouse drag test stick). */
   allowMouseTest?: boolean;
+  /** Active Sleeve signature short label for the cast button (glyph+label). */
+  signatureLabel?: string;
   onMove: (x: number, z: number) => void;
   onHeld: (held: 'sprint' | 'block', down: boolean) => void;
   onAction: (action: TouchAction) => void;
@@ -50,7 +52,7 @@ export function joystickVector(dx: number, dy: number, radius: number): { x: num
 }
 
 export const TouchControls: React.FC<TouchControlsProps> = ({
-  mode, scale, opacity, leftHanded, allowMouseTest = false,
+  mode, scale, opacity, leftHanded, allowMouseTest = false, signatureLabel = 'SLEEVE',
   onMove, onHeld, onAction, onCameraSwipe, onCameraZoom,
 }) => {
   const [stick, setStick] = useState<{ baseX: number; baseY: number; knobX: number; knobY: number } | null>(null);
@@ -200,7 +202,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   const storyButtons = [
     btn('melee', 'ATK', 'Melee combo attack', tapProps('melee'), 'sleeves-touch-btn-crimson'),
     btn('blaster', 'FIRE', 'Fire equipped blaster', tapProps('blaster'), 'sleeves-touch-btn-cyan'),
-    btn('cast', 'SLEEVE', 'Use Sleeve ability', tapProps('cast'), 'sleeves-touch-btn-primary'),
+    btn('cast', signatureLabel.toUpperCase().slice(0, 7), `Cast Sleeve signature ${signatureLabel}`, tapProps('cast'), 'sleeves-touch-btn-primary'),
     btn('jump', 'JUMP', 'Jump or mantle', tapProps('jump'), 'sleeves-touch-btn-primary'),
     btn('dash', 'DASH', 'Phantom dash', tapProps('dash')),
     btn('sprint', 'RUN', 'Hold to run or boost mount', holdProps('sprint', 'sprint')),

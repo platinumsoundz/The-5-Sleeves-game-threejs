@@ -21,6 +21,10 @@ export default defineConfig({
         // splits icons with the components that use them.
         manualChunks(id) {
           if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react';
+          // Addons (GLTFLoader, RoomEnvironment) cache separately from the
+          // Three core: a loader-only change must not bust the core chunk,
+          // and neither loads until the lazy engine chunk is fetched.
+          if (/node_modules\/three\/examples\/jsm\//.test(id)) return 'three-addons';
           if (/node_modules\/three\//.test(id)) return 'three';
           return undefined;
         },

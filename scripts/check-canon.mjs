@@ -73,7 +73,10 @@ check(/willing spirit cooperation/.test(overdrive.description) && !/Cipher orbs/
   'Overdrive: willing cooperation, Cipher never wielded');
 check(engine.includes("const domains: ElementDomain[] = ['wind', 'water', 'earth', 'fire'];"),
   'Overdrive fires the four domains only');
-check(engine.includes('this.stats.energy < 18 || this.stats.stamina < ECONOMY.stamina.lightActionCost'), 'cast costs Sleeve energy and host stamina');
+check(engine.includes('canCastSignature(this.stats.activeDomain')
+  && engine.includes('this.stats.stamina - sig.staminaCost')
+  && engine.includes('this.stats.energy - sig.energyCost'),
+  'signature cast costs Sleeve energy and host stamina (both pools)');
 
 // Blueprint A
 check(m.ATLAS_DISC.radius === 4600 && m.ATLAS_DISC.settlementRingRadius === 2300

@@ -91,6 +91,13 @@ export function useMenuNavigation(): void {
       if (action === heldAction && (!isDirection || now < nextRepeat)) return;
       nextRepeat = now + (action === heldAction ? 140 : 380);
       heldAction = action;
+      if (action === 'home') {
+        // Home/Guide: Quick Settings (App handles the synthetic Home key).
+        document.dispatchEvent(new KeyboardEvent('keydown', {
+          key: 'Home', code: 'Home', bubbles: true, cancelable: true,
+        }));
+        return;
+      }
       if (!root) {
         // Gameplay has no menu root: Start/Menu opens pause (App treats
         // the synthetic Escape as pause there). D-pad/A/B stay with the game.

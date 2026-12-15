@@ -3,6 +3,7 @@ import { Compass, GraduationCap, Play, Settings } from 'lucide-react';
 import { UnityBackground } from './UnityBackground';
 import { useFocusTrap } from './accessibility';
 import { useI18n } from '../i18n/i18n';
+import { ReturnToGuildButton } from './ReturnToGuildButton';
 
 // Title screen (ported from the 3D game's #title): the flow is now
 // startup ident -> title -> main menu (mode select), instead of dropping
@@ -22,11 +23,13 @@ interface TitleScreenProps {
   onResume: () => void;
   onHowToPlay: () => void;
   onSettings: () => void;
+  /** Save-first Return to Guild (exact-origin bridge; preview otherwise). */
+  onReturnToGuild?: () => void;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   assetsReady, canResume, dailySummary, seasonalSummary,
-  onChooseMode, onResume, onHowToPlay, onSettings,
+  onChooseMode, onResume, onHowToPlay, onSettings, onReturnToGuild,
 }) => {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const chooseRef = useRef<HTMLButtonElement | null>(null);
@@ -74,6 +77,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           <button type="button" onClick={onHowToPlay} className="sleeves-title-btn sleeves-title-btn-ghost">
             <GraduationCap aria-hidden="true" className="h-5 w-5" /> {t('title.howToPlay')}
           </button>
+          <ReturnToGuildButton onReturn={onReturnToGuild} />
           <button type="button" onClick={onSettings} className="sleeves-title-btn sleeves-title-btn-ghost">
             <Settings aria-hidden="true" className="h-5 w-5" /> {t('common.settings')}
           </button>

@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
-  Camera, GraduationCap, Home, Play, Settings, Shield, Tablet, Clapperboard, Gamepad2, Keyboard, Smartphone,
+  Camera, Compass, GraduationCap, Home, Play, Settings, Shield, Tablet, Clapperboard, Gamepad2, Keyboard, Smartphone,
 } from 'lucide-react';
 import { UnityBackground } from './UnityBackground';
 import { useFocusTrap } from './accessibility';
@@ -8,6 +8,7 @@ import { useI18n } from '../i18n/i18n';
 import type { GameMode } from '../types/game';
 import type { TouchControlMode } from '../game/presentation';
 import type { ActiveInputKind } from '../game/inputManager';
+import { ReturnToGuildButton } from './ReturnToGuildButton';
 
 type PauseTab = 'actions' | 'controls';
 
@@ -18,9 +19,12 @@ interface PauseMenuProps {
   onHowToPlay: () => void;
   onQuitToMenu: () => void;
   onQuitToTitle: () => void;
+  /** Save-first Return to Guild (exact-origin bridge; preview otherwise). */
+  onReturnToGuild?: () => void;
   /** Story-only extras; omit outside story. */
   onSleeveScreen?: () => void;
   onArmoury?: () => void;
+  onFieldSystems?: () => void;
   onStoryScene?: () => void;
   onPhoto?: () => void;
   touchControls?: TouchControlMode;
@@ -29,8 +33,8 @@ interface PauseMenuProps {
 }
 
 export const PauseMenu: React.FC<PauseMenuProps> = ({
-  mode, onResume, onSettings, onHowToPlay, onQuitToMenu, onQuitToTitle,
-  onSleeveScreen, onArmoury, onStoryScene, onPhoto,
+  mode, onResume, onSettings, onHowToPlay, onQuitToMenu, onQuitToTitle, onReturnToGuild,
+  onSleeveScreen, onArmoury, onFieldSystems, onStoryScene, onPhoto,
   touchControls = 'auto', onTouchControlsChange, activeInput = 'keyboard',
 }) => {
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -136,6 +140,11 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
                 <Shield aria-hidden="true" className="h-5 w-5" /> Armoury
               </button>
             )}
+            {onFieldSystems && (
+              <button type="button" onClick={onFieldSystems} className="sleeves-title-btn">
+                <Compass aria-hidden="true" className="h-5 w-5" /> Field Systems
+              </button>
+            )}
             {onStoryScene && (
               <button type="button" onClick={onStoryScene} className="sleeves-title-btn">
                 <Clapperboard aria-hidden="true" className="h-5 w-5" /> {t('pause.storyScene')}
@@ -146,20 +155,30 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
                 <Camera aria-hidden="true" className="h-5 w-5" /> {t('app.photoLabel')}
               </button>
             )}
-            <button type="button" onClick={onSettings} className="sleeves-title-btn">
-              <Settings aria-hidden="true" className="h-5 w-5" /> {t('common.settings')}
+            <button type="button" onClick={onSettings} className="sleeves-title-btn" aria-label="Quick Settings: FPS, audio and controls">
+              <Settings aria-hidden="true" className="h-5 w-5" /> Quick Settings (FPS / Audio / Controls)
             </button>
             <button type="button" onClick={onHowToPlay} className="sleeves-title-btn">
               <GraduationCap aria-hidden="true" className="h-5 w-5" /> {t('title.howToPlay')}
             </button>
-            <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
-              <button type="button" onClick={() => setConfirmQuit('menu')} className="sleeves-title-btn sleeves-title-btn-ghost text-xs">
-                <Home aria-hidden="true" className="h-4 w-4" /> {t('pause.quitToMenu')}
-              </button>
-              <button type="button" onClick={() => setConfirmQuit('title')} className="sleeves-title-btn sleeves-title-btn-ghost text-xs">
-                <Home aria-hidden="true" className="h-4 w-4" /> {t('pause.quitToTitle')}
-              </button>
-            </div>
+            <ReturnToGuildButton onReturn={onReturnToGuild} className="sleeves-title-btn" />
+            {/* Exit actions last, full-width 52px. Confirm only where
+                unsaved progress is at risk (live fighting match/run);
+                story/customizer save first in App, so exit directly. */}
+            <button
+              type="button"
+              onClick={() => (mode === 'fighting' ? setConfirmQuit('menu') : onQuitToMenu())}
+              className="sleeves-title-btn sleeves-title-btn-ghost"
+            >
+              <Home aria-hidden="true" className="h-5 w-5" /> {t('pause.quitToMenu')}
+            </button>
+            <button
+              type="button"
+              onClick={() => (mode === 'fighting' ? setConfirmQuit('title') : onQuitToTitle())}
+              className="sleeves-title-btn sleeves-title-btn-ghost"
+            >
+              <Home aria-hidden="true" className="h-5 w-5" /> {t('pause.quitToTitle')}
+            </button>
           </nav>
         ) : (
           <div className="mt-4 space-y-3 text-xs text-zinc-200">

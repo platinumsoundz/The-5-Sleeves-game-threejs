@@ -26,6 +26,9 @@ interface WorldMapModalProps {
   stats: PlayerStats;
   minimap: MinimapSnapshot;
   onClose: () => void;
+  /** Live gated fast travel (liveStations + handoverSystems judge). */
+  fastTravel?: import('../game/liveStations').FastTravelView;
+  onFastTravel?: (destinationId: string) => { ok: boolean; message: string };
 }
 
 const ATLAS_SETTLEMENT_MARKERS = atlasMapMarkers(['settlement']);
@@ -72,11 +75,12 @@ const TACTICAL_ROADS = ATLAS_ROADS.map((road) => {
   return { id: road.id, label: road.label, start, finish };
 });
 
-export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, onClose }) => {
+export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, onClose, fastTravel, onFastTravel }) => {
   const panelRef = useRef<HTMLDivElement | null>(null);
   const [tab, setTab] = useState<MapTab>('tactical');
   const [navRegion, setNavRegion] = useState<NavMapRegion>('whole');
   const [navFailed, setNavFailed] = useState(false);
+  const [travelNotice, setTravelNotice] = useState('');
   const navUri = handoverMediaUri(navMapSlot(navRegion));
   useFocusTrap(panelRef, { onEscape: onClose });
   const activeZone = WORLD_ZONES[stats.zoneId];
@@ -439,14 +443,14 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
 
           {tab === 'atlas' && (
             <section
-              aria-label={`Blueprint A disc atlas, radius ${ATLAS_DISC.radius}. Training Yard at centre (0, 0), five settlements on ring ${ATLAS_DISC.settlementRingRadius}, five towers on ring ${ATLAS_DISC.towerRingRadius}, five spoke roads. Dark is a Darkness-spirit identity, not a domain. Display only; fast travel destinations are locked candidates and travel is not available.`}
+              aria-label={`Blueprint A disc atlas, radius ${ATLAS_DISC.radius}. Training Yard at centre (0, 0), five settlements on ring ${ATLAS_DISC.settlementRingRadius}, five towers on ring ${ATLAS_DISC.towerRingRadius}, five spoke roads. Dark is a Darkness-spirit identity, not a domain. Fast travel is gated: first tower stabilised, discovered destination, settlement origin, no combat, Shard fare.`}
               className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3.5"
             >
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h4 className="text-xs font-bold text-zinc-200">Blueprint A Disc Atlas (locked)</h4>
                 <span className="text-[11px] text-zinc-400">
                   Disc r{ATLAS_DISC.radius} · settlements r{ATLAS_DISC.settlementRingRadius} · towers r
-                  {ATLAS_DISC.towerRingRadius} · display only — fast travel locked (candidate only)
+                  {ATLAS_DISC.towerRingRadius} · fast travel gated (discover settlements on foot first)
                 </span>
               </div>
               <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Blueprint A navigation map region (Dark is a region, not a domain)">
@@ -535,22 +539,59 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
                     <span className="text-zinc-400">Dark ≠ domain</span>
                   </div>
                   <h5 className="mt-3 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    Fast-travel destinations (locked, candidate only)
+                    Fast travel — Rebind line (gated)
                   </h5>
+                  <p className="mt-1 text-[11px] text-zinc-400">
+                    {!fastTravel?.towerStabilized
+                      ? 'Locked until Tower 01 is stabilised.'
+                      : fastTravel.inCombat
+                        ? 'Blocked in combat — break away first.'
+                        : !fastTravel.originId
+                          ? 'Stand inside a settlement safe zone to travel.'
+                          : `From ${fastTravel.originId.replace('settlement-', '').replace('training-yard', 'Training Yard')} · ${fastTravel.shards} Shards carried (fare in Shards, never credits).`}
+                  </p>
                   <ul className="mt-1.5 space-y-1 text-[11px] text-zinc-300">
-                    {FAST_TRAVEL_DESTINATIONS.map((destination) => (
-                      <li key={destination.id} className="flex flex-wrap items-baseline justify-between gap-x-3">
-                        <span>{destination.label}</span>
-                        <span className="tabular-nums text-zinc-400">
-                          ({destination.position.x}, {destination.position.z}) ·{' '}
-                          {destination.locked ? 'locked' : 'unlocked'}
-                        </span>
-                      </li>
-                    ))}
+                    {FAST_TRAVEL_DESTINATIONS.map((destination) => {
+                      const discovered = fastTravel?.discoveredIds.includes(destination.id) ?? false;
+                      const isOrigin = fastTravel?.originId === destination.id;
+                      const canTravel = Boolean(onFastTravel && fastTravel?.towerStabilized
+                        && discovered && !isOrigin && fastTravel.originId && !fastTravel.inCombat);
+                      return (
+                        <li key={destination.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                          <span>
+                            {destination.label}{' '}
+                            <span className="tabular-nums text-zinc-500">
+                              ({destination.position.x}, {destination.position.z})
+                            </span>
+                          </span>
+                          {isOrigin ? (
+                            <span className="text-emerald-300">you are here</span>
+                          ) : !discovered ? (
+                            <span className="text-zinc-500">undiscovered — walk the road first</span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={!canTravel}
+                              onClick={() => {
+                                const result = onFastTravel?.(destination.id);
+                                if (result && !result.ok) setTravelNotice(result.message);
+                              }}
+                              className="sleeves-chip min-h-11 disabled:cursor-not-allowed disabled:opacity-50"
+                              aria-label={`Fast travel to ${destination.label}`}
+                            >
+                              Travel
+                            </button>
+                          )}
+                        </li>
+                      );
+                    })}
                   </ul>
+                  {travelNotice && (
+                    <p className="mt-2 text-[11px] text-amber-200" role="status">{travelNotice}</p>
+                  )}
                   <p className="mt-2 text-[11px] leading-relaxed text-zinc-400">
-                    Coordinates are the locked Blueprint A values. Routes run along the five spoke
-                    roads through the Training Yard centre; travel itself is not enabled. Dark has a
+                    Coordinates are the locked Blueprint A values. Discovery is physical —
+                    enter a settlement safe zone once and its node is recorded. Dark has a
                     settlement, road and tower as a Darkness-spirit identity — it is not a fifth
                     domain, and Cipher has no atlas entry.
                   </p>

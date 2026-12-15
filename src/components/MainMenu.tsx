@@ -46,6 +46,7 @@ interface MainMenuProps {
   onOpenMinigames: () => void;
   battlePassSummary: string;
   onOpenBattlePass: () => void;
+  onOpenFieldSystems?: () => void;
   dailySummary: string;
   seasonalSummary?: string;
   heroSummary?: string;
@@ -90,6 +91,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onOpenMinigames,
   battlePassSummary,
   onOpenBattlePass,
+  onOpenFieldSystems,
   dailySummary,
   seasonalSummary,
   heroSummary,
@@ -372,6 +374,14 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 </div>
                 <p className="mt-1 text-xs text-cyan-200/90">{recordsSummary}</p>
               </button>
+              {onOpenFieldSystems && (
+                <button type="button" onClick={onOpenFieldSystems} className="sleeves-mode-btn rounded-xl p-3.5 text-left">
+                  <div className="flex items-center gap-2 text-sm font-bold text-white">
+                    <Compass aria-hidden="true" className="h-4 w-4 text-cyan-300" /> Field Systems
+                  </div>
+                  <p className="mt-1 text-xs text-cyan-200/90">Campaign, party &amp; Cipher, combo drill, save slots</p>
+                </button>
+              )}
               <button type="button" onClick={() => onOpenPanel('achievements')} className="sleeves-mode-btn rounded-xl p-3.5 text-left">
                 <div className="flex items-center gap-2 text-sm font-bold text-white">
                   <Trophy aria-hidden="true" className="h-4 w-4 text-amber-400" /> {t('common.achievements')}

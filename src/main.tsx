@@ -10,6 +10,15 @@ import { installGuildBridge } from './game/guildBridge';
 // standalone play is unaffected. Drives the shared soundFX singleton.
 installGuildBridge(soundFX);
 
+// PWA service worker (ported from 3D sw.js): production only, so dev/HMR
+// is never served stale. Registration failure is non-fatal (offline simply
+// stays unavailable); boot diagnostics surface the state.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(() => { /* non-fatal */ });
+  });
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />

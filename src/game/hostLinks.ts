@@ -10,11 +10,16 @@
 // - Caravans: aid rewards are display-only titles in the ledger. Claiming
 //   requires being in Story mode after the caravan has arrived, once per
 //   spoke per UTC day; there is no world caravan entity to escort yet.
-// - Mods: offline + owner-id match only, declarative settings tweaks.
-//   There is no Sanctuary account wired into this build, so the owner id
-//   is typed by the player and matched against the mod file — it is a
-//   personal-file guard, not authentication. Tweaks with no settings
-//   equivalent are reported unapplied, never silently dropped.
+// - Mods: offline + owner-id match only, declarative settings tweaks,
+//   applied as a TRANSIENT overlay: the pre-mod snapshot rides on the
+//   in-memory settings (modOverlay), persistableSettings strips it
+//   before storage, and clearModOverlay / a gate-closing mode change
+//   restores the snapshot exactly. There is no Sanctuary account wired
+//   into this build (endpoint null, Ashley-gated), so the owner id is
+//   typed by the player and matched against the mod file — it is a
+//   personal-file guard, not authentication; guests and other accounts
+//   are refused, as are online/ranked/multiplayer contexts. Tweaks
+//   with no settings equivalent are reported unapplied, never faked.
 import {
   exportCrossGameBundle, importCrossGameBundle, mergeProgression,
   sanitizeProgression, type CrossGameProgression,
@@ -24,7 +29,8 @@ import {
   saveCaravanLedger, type CaravanAt, type CaravanLedger, type CaravanSpoke,
 } from './spokeCaravans';
 import {
-  applyOfflineMod, createOfflineMod, type OfflineModTweak,
+  applyOfflineMod, createOfflineMod, STUDIO_MOD_GAME_ID,
+  type OfflineModTweak,
 } from './offlineMods';
 import type { PresentationSettings } from './presentation';
 
@@ -183,6 +189,19 @@ export interface ModApplyResult {
   settings: PresentationSettings;
   applied: string[];
   unapplied: string[];
+  /** True when settings carry a transient, never-persisted overlay. */
+  transient: boolean;
+}
+
+/** Restore the exact pre-mod snapshot; no-op without an overlay. */
+export function clearModOverlay(settings: PresentationSettings): PresentationSettings {
+  if (!settings.modOverlay) return settings;
+  const { modOverlay, ...rest } = settings;
+  return { ...rest, ...modOverlay.base };
+}
+
+export function modOverlayActive(settings: PresentationSettings): boolean {
+  return !!settings.modOverlay;
 }
 
 /**
@@ -195,10 +214,15 @@ export function applyModToSettings(input: {
   ownerAccountId: string;
   mode: string;
   settings: PresentationSettings;
+  online?: boolean;
+  ranked?: boolean;
+  multiplayer?: boolean;
 }): ModApplyResult {
   const fail = (message: string): ModApplyResult => ({
     ok: false, message, settings: input.settings, applied: [], unapplied: [],
+    transient: modOverlayActive(input.settings),
   });
+  if (input.modText.length > 65_536) return fail('That mod file is too large.');
   let parsed: unknown;
   try {
     parsed = JSON.parse(input.modText);
@@ -208,12 +232,17 @@ export function applyModToSettings(input: {
   const result = applyOfflineMod(parsed, {
     accountId: input.ownerAccountId.trim() || null,
     mode: input.mode === 'menu' ? 'offline' : input.mode,
-    online: false,
-    ranked: false,
+    online: input.online === true,
+    ranked: input.ranked === true,
+    multiplayer: input.multiplayer === true,
   }, OFFLINE_MOD_GAME_ID);
   if (!result.applied) return fail(`Mod not applied: ${result.reason}.`);
 
-  const next: PresentationSettings = { ...input.settings };
+  // Re-applying replaces the overlay; the snapshot is always the
+  // player's own pre-mod settings, never a previous mod's values.
+  const baseSettings = clearModOverlay(input.settings);
+  const next: PresentationSettings = { ...baseSettings };
+  const touched = new Set<keyof Omit<PresentationSettings, 'modOverlay'>>();
   const applied: string[] = [];
   const unapplied: string[] = [];
   for (const [key, value] of Object.entries(result.tweaks)) {
@@ -221,46 +250,83 @@ export function applyModToSettings(input: {
       case 'hud.scale': {
         const v = clamp(value, 0.8, 1.3);
         if (v === null) { unapplied.push(key); break; }
-        next.touchScale = v; applied.push(key); break;
+        next.touchScale = v; touched.add('touchScale'); applied.push(key); break;
       }
       case 'hud.opacity': {
         const v = clamp(value, 0.4, 1);
         if (v === null) { unapplied.push(key); break; }
-        next.touchOpacity = v; applied.push(key); break;
+        next.touchOpacity = v; touched.add('touchOpacity'); applied.push(key); break;
       }
       case 'bgm.volume': {
         const v = clamp(value, 0, 1);
         if (v === null) { unapplied.push(key); break; }
-        next.musicVolume = v; applied.push(key); break;
+        next.musicVolume = v; touched.add('musicVolume'); applied.push(key); break;
       }
       case 'controls.sensitivity': {
         const v = clamp(value, 0.4, 2.2);
         if (v === null) { unapplied.push(key); break; }
-        next.cameraSensitivity = v; applied.push(key); break;
+        next.cameraSensitivity = v; touched.add('cameraSensitivity'); applied.push(key); break;
       }
       case 'accessibility.highContrast':
         if (typeof value !== 'boolean') { unapplied.push(key); break; }
-        next.highContrast = value; applied.push(key); break;
+        next.highContrast = value; touched.add('highContrast'); applied.push(key); break;
       case 'accessibility.reducedMotion':
         if (typeof value !== 'boolean') { unapplied.push(key); break; }
-        next.reducedMotion = value ? 'on' : 'off'; applied.push(key); break;
+        next.reducedMotion = value ? 'on' : 'off'; touched.add('reducedMotion'); applied.push(key); break;
       case 'accessibility.textScale': {
         const v = clamp(value, 0.5, 2);
         if (v === null) { unapplied.push(key); break; }
-        next.textSize = v >= 1.4 ? 'extra-large' : v >= 1.15 ? 'large' : 'normal';
+        next.textSize = v >= 1.4 ? 'extra-large' : v >= 1.15 ? 'large' : 'normal'; touched.add('textSize');
         applied.push(key); break;
+      }
+      case 'camera.distance': {
+        const v = clamp(value, 3.5, 11);
+        if (v === null) { unapplied.push(key); break; }
+        next.cameraDistance = v; touched.add('cameraDistance'); applied.push(key); break;
+      }
+      case 'camera.fov': {
+        const v = clamp(value, 45, 80);
+        if (v === null) { unapplied.push(key); break; }
+        next.cameraFov = v; touched.add('cameraFov'); applied.push(key); break;
+      }
+      case 'weather.disastersEnabled':
+        if (typeof value !== 'boolean') { unapplied.push(key); break; }
+        next.weatherEffects = value ? 'auto' : 'off'; touched.add('weatherEffects'); applied.push(key); break;
+      case 'difficulty.enemyHealthScale':
+      case 'difficulty.enemyDamageScale':
+      case 'difficulty.playerDamageScale': {
+        // Studio scale tweaks map onto the nearest real difficulty
+        // profile (the engine has profiles, not free scales) — the
+        // mapping is reported in the applied list, never faked finer.
+        const v = clamp(value, 0.25, 3);
+        if (v === null) { unapplied.push(key); break; }
+        const harder = key === 'difficulty.playerDamageScale' ? 2 - v : v;
+        next.difficulty = harder >= 1.6 ? 'sleevebound'
+          : harder >= 1.2 ? 'hard' : harder <= 0.75 ? 'easy' : 'normal';
+        touched.add('difficulty'); applied.push(`${key}→difficulty:${next.difficulty}`); break;
       }
       default:
         unapplied.push(key);
     }
   }
+  if (applied.length) {
+    const base: Partial<Omit<PresentationSettings, 'modOverlay'>> = {};
+    for (const key of touched) {
+      (base as Record<string, unknown>)[key] = baseSettings[key];
+    }
+    next.modOverlay = { base, appliedTweaks: [...applied] };
+  }
   return {
-    ok: true,
-    message: `Offline mod applied (${applied.length} setting${applied.length === 1 ? '' : 's'}`
-      + `${unapplied.length ? `; ${unapplied.length} tweak${unapplied.length === 1 ? '' : 's'} have no equivalent in this build: ${unapplied.join(', ')}` : ''}).`,
+    ok: applied.length > 0,
+    message: applied.length
+      ? `Offline mod applied as a temporary overlay (${applied.length} setting${applied.length === 1 ? '' : 's'}; `
+        + `never saved — remove it or leave offline/story play to restore your settings`
+        + `${unapplied.length ? `; ${unapplied.length} tweak${unapplied.length === 1 ? '' : 's'} have no equivalent in this build: ${unapplied.join(', ')}` : ''}).`
+      : `Mod validated but nothing applied: ${unapplied.join(', ')} have no equivalent in this build.`,
     settings: next,
     applied,
     unapplied,
+    transient: applied.length > 0,
   };
 }
 
@@ -269,11 +335,16 @@ export function exportSettingsMod(input: {
   ownerAccountId: string;
   settings: PresentationSettings;
 }): string {
+  // Export the player's own settings, never an active mod overlay's,
+  // under Studio's game id so the file round-trips through Studio.
+  input = { ...input, settings: clearModOverlay(input.settings) };
   const tweaks: OfflineModTweak[] = [
     { kind: 'hud', key: 'scale', value: input.settings.touchScale },
     { kind: 'hud', key: 'opacity', value: input.settings.touchOpacity },
     { kind: 'bgm', key: 'volume', value: input.settings.musicVolume },
     { kind: 'controls', key: 'sensitivity', value: input.settings.cameraSensitivity },
+    { kind: 'camera', key: 'distance', value: input.settings.cameraDistance },
+    { kind: 'camera', key: 'fov', value: input.settings.cameraFov },
     { kind: 'accessibility', key: 'highContrast', value: input.settings.highContrast },
     {
       kind: 'accessibility', key: 'reducedMotion',
@@ -287,7 +358,7 @@ export function exportSettingsMod(input: {
   ];
   return JSON.stringify(createOfflineMod({
     id: 'my-settings',
-    game: OFFLINE_MOD_GAME_ID,
+    game: STUDIO_MOD_GAME_ID,
     ownerAccountId: input.ownerAccountId.trim(),
     tweaks,
   }), null, 2);

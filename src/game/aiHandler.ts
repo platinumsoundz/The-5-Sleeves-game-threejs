@@ -13,6 +13,10 @@ import {
   type PartyCommand,
 } from './party';
 import { difficultyProfile, sanitizeDifficulty, type DifficultyId } from './difficulty';
+import {
+  COMBAT_TUNING, beginTelegraph, createEnemyCombat, enemySpeedMult,
+  isEnraged, telegraphProgress, tickEnemyCombat, type TelegraphKind,
+} from './combatDepth';
 import { scentDetection, type ScentPoint, type WindState } from './survival';
 import {
   createWildlifeAgent, stepWildlifePopulation, wildlifePose,
@@ -104,7 +108,11 @@ export interface AIWorldContext {
   /** damage defaults to the free-duty sentry bolt (14) when omitted. */
   onSentryFire: (origin: THREE.Vector3, dir: THREE.Vector3, colorHex: number, damage?: number) => void;
   onEnemyFire: (origin: THREE.Vector3, dir: THREE.Vector3, damage: number, colorHex: number) => void;
-  onPlayerDamage: (amount: number, isBoss: boolean) => void;
+  onPlayerDamage: (amount: number, isBoss: boolean, attacker?: EnemyEntity) => void;
+  /** Wind-up started: engine shows the "!" + label (never colour alone). */
+  onEnemyTelegraph?: (enemy: EnemyEntity, kind: TelegraphKind) => void;
+  /** Ember burn tick: engine applies HP/loot/XP exactly like a hit. */
+  onEnemyBurn?: (enemy: EnemyEntity, damage: number) => void;
   partyOrders?: Record<string, { command: PartyCommand; slot: number }>;
   playerYaw?: number;
   /** Horizontal player speed (m/s), so companions can match Ajaye's pace. */
@@ -125,6 +133,9 @@ export interface AIWorldContext {
   reducedMotion?: boolean;
   /** World solid building/prop colliders to steer AI entities around. */
   colliders?: PlatformBox[];
+  /** Player inside a settlement safe zone: enemy aggro + strikes blocked
+   *  (liveStations.ts safe-zone rules, enforced here). */
+  playerInSafeZone?: boolean;
 }
 
 const REGION_SHELTERS: Record<WildlifeRegionId, { x: number; z: number }> = {
@@ -662,6 +673,9 @@ export class WorldAIHandler {
           enemy.position.copy(enemy.homePosition);
           enemy.mesh.position.copy(enemy.homePosition);
           enemy.mesh.visible = true;
+          enemy.combat = createEnemyCombat(enemy.isBoss);
+          enemy.telegraphRing.visible = false;
+          enemy.mesh.rotation.z = 0;
         }
         continue;
       }
@@ -673,9 +687,45 @@ export class WorldAIHandler {
       if (enemy.isBoss && distToPlayer < 24) {
         bossNear = enemy;
       }
-
+      const enraged = isEnraged(enemy.hp, enemy.maxHp);
       const isRanged =
         enemy.name.includes('Drone') || enemy.name.includes('Anomaly') || enemy.name.includes('Warden');
+
+      // Combat-depth timers: burn ticks pay out through the engine, a
+      // completed telegraph strikes (whiffing if the player left range —
+      // the wind-up is the dodge window), stagger recovery is silent.
+      const tick = tickEnemyCombat(enemy.combat, ctx.dt);
+      if (tick.burnDamage > 0) ctx.onEnemyBurn?.(enemy, tick.burnDamage);
+      if (!enemy.alive) continue; // burn may have finished it
+      if (ctx.playerInSafeZone) {
+        // Safe zone: a telegraph already winding up fizzles — no strike
+        // lands inside the ring, and no new aggro starts below.
+        enemy.telegraphRing.visible = false;
+      } else if (tick.strike === 'ranged') {
+        if (distToPlayer <= 17 * diffProfile.enemyAggroMult && distToPlayer > 1.6) {
+          const origin = enemy.position.clone().setY(enemy.position.y + (enemy.isBoss ? 1.8 : 1.1));
+          const dir = new THREE.Vector3(
+            ctx.playerPos.x - enemy.position.x, 0, ctx.playerPos.z - enemy.position.z,
+          ).normalize();
+          ctx.onEnemyFire(origin, dir, Math.max(5, Math.round(enemy.attackPower * 0.72)), enemy.isBoss ? 0xa855f7 : 0xf97316);
+        }
+      } else if (tick.strike === 'melee') {
+        if (distToPlayer <= (enemy.isBoss ? 3.1 : 2.7)) {
+          ctx.onPlayerDamage(enemy.attackPower, enemy.isBoss, enemy);
+        }
+      }
+
+      // Telegraph/stagger presentation: shrinking ground ring while
+      // winding up, tilted slump while staggered. Shape + motion, so it
+      // reads without colour vision; reduced motion keeps the ring static.
+      const phase = enemy.combat.phase;
+      enemy.telegraphRing.visible = phase === 'telegraph';
+      if (phase === 'telegraph') {
+        const shrink = ctx.reducedMotion ? 1 : 1.3 - 0.5 * telegraphProgress(enemy.combat);
+        enemy.telegraphRing.scale.setScalar(shrink);
+      }
+      enemy.mesh.rotation.z = phase === 'staggered' ? 0.16 : 0;
+
       const baseAggro = (enemy.isBoss ? 22 : 14 + ctx.playerWantedLevel * 1.6) * diffProfile.enemyAggroMult;
       // Scent detection (survival.ts): wind/weather-modified. Direct
       // scent can extend aggro beyond sight downwind; a fresh trail
@@ -692,17 +742,20 @@ export class WorldAIHandler {
         ? Math.max(baseAggro, scent.range)
         : baseAggro;
       const stopDist = isRanged ? 8.5 : enemy.isBoss ? 2.2 : 1.55;
+      // Slow (Tide Snare) and enrage scale feet; telegraph/stagger plant them.
+      const speedMult = enemySpeedMult(enemy.combat, enraged);
 
-      if (distToPlayer < aggroRadius) {
+      if (!ctx.playerInSafeZone && distToPlayer < aggroRadius) {
         const toPlayerX = ctx.playerPos.x - enemy.position.x;
         const toPlayerZ = ctx.playerPos.z - enemy.position.z;
         enemy.yaw = Math.atan2(toPlayerX, toPlayerZ);
         enemy.mesh.rotation.y = enemy.yaw;
 
-        if (distToPlayer > stopDist) {
+        if (distToPlayer > stopDist && speedMult > 0) {
           const normLen = Math.hypot(toPlayerX, toPlayerZ) || 1;
-          const nextEx = enemy.position.x + (toPlayerX / normLen) * enemy.speed * heatSpeedBoost * ctx.dt;
-          const nextEz = enemy.position.z + (toPlayerZ / normLen) * enemy.speed * heatSpeedBoost * ctx.dt;
+          const step = enemy.speed * heatSpeedBoost * speedMult * ctx.dt;
+          const nextEx = enemy.position.x + (toPlayerX / normLen) * step;
+          const nextEz = enemy.position.z + (toPlayerZ / normLen) * step;
           const blockedByCover = ctx.deployableCovers.some(
             (c) =>
               nextEx >= c.collider.minX - 0.5 &&
@@ -717,29 +770,37 @@ export class WorldAIHandler {
           }
         }
 
-        if (isRanged && distToPlayer <= 15 * diffProfile.enemyAggroMult && distToPlayer > 2.4 && enemy.attackCooldown <= 0) {
-          enemy.attackCooldown = (enemy.isBoss ? 1.85 : 2.3) * diffProfile.enemyCooldownMult;
-          const origin = enemy.position.clone().setY(enemy.position.y + (enemy.isBoss ? 1.8 : 1.1));
-          const dir = new THREE.Vector3(toPlayerX, 0, toPlayerZ).normalize();
-          ctx.onEnemyFire(origin, dir, Math.max(5, Math.round(enemy.attackPower * 0.72)), enemy.isBoss ? 0xa855f7 : 0xf97316);
-        } else if (distToPlayer <= (enemy.isBoss ? 2.35 : 1.65) && enemy.attackCooldown <= 0) {
-          enemy.attackCooldown = (enemy.isBoss ? 1.45 : 1.35) * diffProfile.enemyCooldownMult;
-          ctx.onPlayerDamage(enemy.attackPower, enemy.isBoss);
+        // Attacks telegraph first (combatDepth.ts): begin the wind-up,
+        // strike on completion above. Cooldown covers wind-up + recovery,
+        // so a guard-break interrupt still buys the player real time.
+        if (phase === 'idle' && enemy.attackCooldown <= 0) {
+          const kind: TelegraphKind | null =
+            isRanged && distToPlayer <= 15 * diffProfile.enemyAggroMult && distToPlayer > 2.4
+              ? 'ranged'
+              : distToPlayer <= (enemy.isBoss ? 2.6 : 1.95) ? 'melee' : null;
+          if (kind && beginTelegraph(enemy.combat, kind, { isBoss: enemy.isBoss, enraged })) {
+            const baseCooldown = (kind === 'ranged'
+              ? (enemy.isBoss ? 1.85 : 2.3)
+              : (enemy.isBoss ? 1.45 : 1.35)) * diffProfile.enemyCooldownMult
+              * (enraged ? COMBAT_TUNING.enrageCooldownMult : 1);
+            enemy.attackCooldown = enemy.combat.telegraphTotal + baseCooldown;
+            ctx.onEnemyTelegraph?.(enemy, kind);
+          }
         }
-      } else if (scent?.detected && scent.via === 'trail' && scent.target) {
+      } else if (!ctx.playerInSafeZone && scent?.detected && scent.via === 'trail' && scent.target && speedMult > 0) {
         // Tracking the scent trail at a searching pace toward its
         // freshest point; combat still needs the player in aggro range.
         const dx = scent.target.x - enemy.position.x;
         const dz = scent.target.z - enemy.position.z;
         const d = Math.hypot(dx, dz);
         if (d > 0.6) {
-          enemy.position.x += (dx / d) * (enemy.speed * 0.55) * ctx.dt;
-          enemy.position.z += (dz / d) * (enemy.speed * 0.55) * ctx.dt;
+          enemy.position.x += (dx / d) * (enemy.speed * 0.55 * speedMult) * ctx.dt;
+          enemy.position.z += (dz / d) * (enemy.speed * 0.55 * speedMult) * ctx.dt;
           enemy.position.y = ctx.groundHeightAt(enemy.position.x, enemy.position.z);
           enemy.mesh.rotation.y = Math.atan2(dx, dz);
           enemy.yaw = enemy.mesh.rotation.y;
         }
-      } else {
+      } else if (speedMult > 0) {
         // Autonomous ambient patrol around home anchor when player is out of range
         const patrolAngle = ctx.elapsed * 0.55 + enemy.homePosition.x;
         const targetX = enemy.homePosition.x + Math.cos(patrolAngle) * 2.8;
@@ -748,8 +809,8 @@ export class WorldAIHandler {
         const dz = targetZ - enemy.position.z;
         const d = Math.hypot(dx, dz);
         if (d > 0.2) {
-          enemy.position.x += (dx / d) * (enemy.speed * 0.35) * ctx.dt;
-          enemy.position.z += (dz / d) * (enemy.speed * 0.35) * ctx.dt;
+          enemy.position.x += (dx / d) * (enemy.speed * 0.35 * speedMult) * ctx.dt;
+          enemy.position.z += (dz / d) * (enemy.speed * 0.35 * speedMult) * ctx.dt;
           enemy.position.y = ctx.groundHeightAt(enemy.position.x, enemy.position.z);
           enemy.mesh.rotation.y = Math.atan2(dx, dz);
         }

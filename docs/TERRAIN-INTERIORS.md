@@ -54,14 +54,34 @@ update and scale movement / apply damage over time / clamp to
   buildings themselves were all solid scenery until 2026-12-15, when
   the Wind Inn became the first enterable in place, followed by the
   Water Inn, the Earth Inn, the Fire Inn and then the Dark-region
-  Inn, then the Wind Forge workshop (6/50; Dark is a
-  Darkness-spirit region, not a domain, and its inn handle/marker
-  carry `domain: null`; hollow walls, furnished, wired hearth
-  cooking / forge workbench prompts, indoor disaster shelter + map
-  markers; see `docs/BLUEPRINT-WORLD.md` building enterability
-  audit).
-  The other 44 buildings and 5 tower shafts remain solid scenery —
-  do not describe them as enterable.
+  Inn, then the Wind Forge workshop, the Wind Infirmary
+  treatment room, the Wind Archive reading room, the Wind Guild
+  Lodge hall, the Wind Sleeve Atelier fitting room, the Wind
+  Stable, both Wind Houses, the Wind Shop, then the Water Forge,
+  Water Infirmary, Water Archive, Water Guild Lodge, Water Sleeve
+  Atelier, Water Stable, both Water Houses, the Water Shop, then the
+  whole Earth ring — Forge, Infirmary, Archive, Guild Lodge, Sleeve
+  Atelier, Stable, both Houses and Shop, then the whole Fire ring
+  and Dark-region ring in the same order (50/50, all five rings
+  complete;
+  Dark is a
+  Darkness-spirit region, not a domain, and all its handles/markers
+  carry `domain: null` with labels saying so; hollow walls, furnished, wired hearth
+  cooking / forge workbench / infirmary treatment / archive
+  Codex-reading / lodge bundled-notice / atelier armour-summary /
+  stable mounts / house home-base / shop counter-catalogue prompts, indoor
+  disaster shelter + map markers; see `docs/BLUEPRINT-WORLD.md`
+  building enterability audit).
+  No settlement building remains solid scenery. Each tower shaft
+  also has an enterable ground-floor staging room in place
+  (segmented ring wall, real doorway, furnished plinth/benches,
+  grant-free staging prompt, disaster shelter) and a hollow upper
+  shaft: central spiral stair (42 treads) past three furnished
+  landings per tower with grant-free height-gated lectern prompts
+  (`scripts/check-tower-ascent.mjs` drives the real controller up
+  and down). The crown hatch/crystal above the top landing stays
+  sealed and story-gated — do not describe the crystal as
+  reachable or stabilisable from inside.
 
 ## Checks
 

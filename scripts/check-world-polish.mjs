@@ -41,7 +41,7 @@ for (const shop of world.shops) {
 }
 check(!mod.shopOpenAt(Number.NaN), 'forged hour sanitises shut');
 const markers = mod.blueprintWorldMarkers(world, { player: { x: 0, z: 0 } });
-check(markers.length === 37, `markers ${markers.length} (5+5+5+5 inns+1 forge+6+5+5)`);
+check(markers.length === 81, `markers ${markers.length} (5+5+5 stalls+50 enterable+6+5+5)`);
 check(markers.filter((m) => m.kind === 'inn').length === 5
   && markers.some((m) => m.id === 'dark-inn' && m.domain === null),
   'inn markers for all 5 settlement inns, Dark domain null');
@@ -55,7 +55,7 @@ check(markers[0].distance <= markers[markers.length - 1].distance, 'markers near
 const capped = mod.blueprintWorldMarkers(world, { player: { x: 0, z: 0 }, maxMarkers: 4 });
 check(capped.some((m) => m.kind === 'tower'), 'priority-1 landmarks survive cap');
 const shopsOnly = mod.blueprintWorldMarkers(world, { kinds: ['shop'] });
-check(shopsOnly.length === 5, 'kind filter');
+check(shopsOnly.length === 10, 'kind filter (5 keeper stalls + enterable Shops in all five rings)');
 // Culling: far detail hides at performance quality, landmarks stay.
 const visibleCount = () => {
   let n = 0;

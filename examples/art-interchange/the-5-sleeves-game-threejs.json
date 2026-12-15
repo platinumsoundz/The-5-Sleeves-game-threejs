@@ -1,0 +1,314 @@
+{
+ "schemaVersion": "1.0.0",
+ "package": "platinum-art-interchange",
+ "createdBy": "Platinum Studio",
+ "notes": "Three.js consumer fixture: honest subset (17 of 42 billboard URIs buildBlueprintWorld requests); the rest keep existing in-repo paths as fallback. Dark entries are Darkness-spirit region art, domain:null; no Cipher art (Cipher is post-first-tower, non-playable). Studio has no threejs example package yet \u2014 producer is generic (--game the-5-sleeves-game-threejs); add examples/art-interchange/the-5-sleeves-game-threejs.json in Studio to close the loop.",
+ "entries": [
+  {
+   "id": "lava-lava-pool",
+   "kind": "lava",
+   "file": "assets/sprites25d/lava-pool.png",
+   "sha256": "f19fe9eb70f7650e2b0d655c06ca84c21c7837d2b440affa4206a0ad03c887ce",
+   "sizeBytes": 6112,
+   "version": "1.0.0",
+   "licence": {
+    "status": "platinum-owned",
+    "note": "Code-generated transparent PNG already shipped in-repo (public/assets/sprites25d); masters never ship."
+   },
+   "approvedFor": [
+    "the-5-sleeves-game-threejs"
+   ],
+   "transparent": true,
+   "robloxAssetId": null,
+   "environment": {
+    "collision": "trigger",
+    "swimAllowed": false,
+    "hazardDamagePerSecond": 12
+   }
+  },
+  {
+   "id": "sprite-enemy-dark",
+   "kind": "sprite",
+   "file": "assets/sprites25d/enemy-dark.png",
+   "sha256": "b1ad43add11cbcb84215fc938caaf98164b62d3aee455b1980f322feb69c8e0c",
+   "sizeBytes": 37152,
+   "version": "1.0.0",
+   "licence": {
+    "status": "platinum-owned",
+    "note": "Code-generated transparent PNG already shipped in-repo (public/assets/sprites25d); masters never ship."
+   },
+   "approvedFor": [
+    "the-5-sleeves-game-threejs"
+   ],
+   "transparent": true,
+   "robloxAssetId": null
+  },
+  {
+   "id": "sprite-enemy-earth",
+   "kind": "sprite",
+   "file": "assets/sprites25d/enemy-earth.png",
+   "sha256": "75506d239dba4f4d193cc424384653248296b2fca2228d0bab6879ea0aa00f30",
+   "sizeBytes": 34555,
+   "version": "1.0.0",
+   "licence": {
+    "status": "platinum-owned",
+    "note": "Code-generated transparent PNG already shipped in-repo (public/assets/sprites25d); masters never ship."
+   },
+   "approvedFor": [
+    "the-5-sleeves-game-threejs"
+   ],
+   "transparent": true,
+   "robloxAssetId": null
+  },
+  {
+   "id": "sprite-enemy-fire",
+   "kind": "sprite",
+   "file": "assets/sprites25d/enemy-fire.png",
+   "sha256": "8d51e508a0bb8250dd93a197bbb946971a28f405e789f560267cd41f1d4ce492",
+   "sizeBytes": 34567,
+   "version": "1.0.0",
+   "licence": {
+    "status": "platinum-owned",
+    "note": "Code-generated transparent PNG already shipped in-repo (public/assets/sprites25d); masters never ship."
+   },
+   "approvedFor": [
+    "the-5-sleeves-game-threejs"
+   ],
+   "transparent": true,
+   "robloxAssetId": null
+  },
+  {
+   "id": "sprite-enemy-water",
+   "kind": "sprite",
+   "file": "assets/sprites25d/enemy-water.png",
+   "sha256": "ce0e2f0c75c3771bee34f6f843c099e4e5e25514880e8a7d7fff7454f596f99a",
+   "sizeBytes": 33436,
+   "version": "1.0.0",
+   "licence": {
+    "status": "platinum-owned",
+    "note": "Code-generated transparent PNG already shipped in-repo (public/assets/sprites25d); masters never ship."
+   },
+   "approvedFor": [
+    "the-5-sleeves-game-threejs"
+   ],
+   "transparent": true,
+   "robloxAssetId": null
+  },
+  {
+   "id": "sprite-enemy-wind",
+   "kind": "sprite",
+   "file": "assets/sprites25d/enemy-wind.png",
+   "sha256": "57f06672002a656561920b77434be508b64244d87e9fc1d2b1b30ae44db69680",
+   "sizeBytes": 34434,
+   "version": "1.0.0",
+   "licence": {
+    "status": "platinum-owned",
+    "note": "Code-generated transparent PNG already shipped in-repo (public/assets/sprites25d); masters never ship."
+   },
+   "approvedFor": [
+    "the-5-sleeves-game-threejs"
+   ],
+   "transparent": true,
+   "robloxAssetId": null
+  },
+  {
+   "id": "sprite-mountain",
+   "kind": "sprite",
+   "file": "assets/sprites25d/mountain.png",
+   "sha256": "bf70fa983bdcea83130bda076db3a1dc50a4f0bd12da668648a4e07c268e1eca",
+   "sizeBytes": 4426,
+   "version": "1.0.0",
+   "licence": {
+    "status": "platinum-owned",
+    "note": "Code-generated transparent PNG already shipped in-repo (public/assets/sprites25d); masters never ship."
+   },
+   "approvedFor": [
+    "the-5-sleeves-game-threejs"
+   ],
+   "transparent": true,
+   "robloxAssetId": null
+  },
+  {
+   "id": "sprite-npc-villager-dark",
+   "kind": "sprite",
+   "file": "assets/sprites25d/npc-villager-dark.png",
+   "sha256": "c1e54180519e19ab5ec0d136f8048d3e6cfc77d30ca5013c885bfbf45da09db9",
+   "sizeBytes": 26312,
+   "version": "1.0.0",
+   "licence": {
+    "status": "platinum-owned",
+    "note": "Code-generated transparent PNG already shipped in-repo (public/assets/sprites25d); masters never ship."
+   },
+   "approvedFor": [
+    "the-5-sleeves-game-threejs"
+   ],
+   "transparent": true,
+   "robloxAssetId": null
+  },
+  {
+   "id": "sprite-npc-villager-earth",
+   "kind": "sprite",
+   "file": "assets/sprites25d/npc-villager-earth.png",
+   "sha256": "e5624d87bc7fb301698099baf220605cf79c3f97ca60e56e1e396eb624efc346",
+   "sizeBytes": 23225,
+   "version": "1.0.0",
+   "licence": {
+    "status": "platinum-owned",
+    "note": "Code-generated transparent PNG already shipped in-repo (public/assets/sprites25d); masters never ship."
+   },
+   "approvedFor": [
+    "the-5-sleeves-game-threejs"
+   ],
+   "transparent": true,
+   "robloxAssetId": null
+  },
+  {
+   "id": "sprite-npc-villager-fire",
+   "kind": "sprite",
+   "file": "assets/sprites25d/npc-villager-fire.png",
+   "sha256": "5626597f984a782590107f7633a07d0a1ca2062d2fbce87d08ec4c79a49e2995",
+   "sizeBytes": 25344,
+   "version": "1.0.0",
+   "licence": {
+    "status": "platinum-owned",
+    "note": "Code-generated transparent PNG already shipped in-repo (public/assets/sprites25d); masters never ship."
+   },
+   "approvedFor": [
+    "the-5-sleeves-game-threejs"
+   ],
+   "transparent": true,
+   "robloxAssetId": null
+  },
+  {
+   "id": "sprite-npc-villager-water",
+   "kind": "sprite",
+   "file": "assets/sprites25d/npc-villager-water.png",
+   "sha256": "e72b837d9badc9720e196b610a6a8ee3b93d49836c7d16d236aa0522ca005670",
+   "sizeBytes": 23027,
+   "version": "1.0.0",
+   "licence": {
+    "status": "platinum-owned",
+    "note": "Code-generated transparent PNG already shipped in-repo (public/assets/sprites25d); masters never ship."
+   },
+   "approvedFor": [
+    "the-5-sleeves-game-threejs"
+   ],
+   "transparent": true,
+   "robloxAssetId": null
+  },
+  {
+   "id": "sprite-npc-villager-wind",
+   "kind": "sprite",
+   "file": "assets/sprites25d/npc-villager-wind.png",
+   "sha256": "5c631884b84efed4f2bfaf08a694ef82d8d406a7c6a611f8e2e21f7e6a9e996b",
+   "sizeBytes": 26779,
+   "version": "1.0.0",
+   "licence": {
+    "status": "platinum-owned",
+    "note": "Code-generated transparent PNG already shipped in-repo (public/assets/sprites25d); masters never ship."
+   },
+   "approvedFor": [
+    "the-5-sleeves-game-threejs"
+   ],
+   "transparent": true,
+   "robloxAssetId": null
+  },
+  {
+   "id": "sprite-ruins",
+   "kind": "sprite",
+   "file": "assets/sprites25d/ruins.png",
+   "sha256": "ee6da3d7130222d61b6ea52822bc435ecf108de1469227df66cc38dd9543506d",
+   "sizeBytes": 1359,
+   "version": "1.0.0",
+   "licence": {
+    "status": "platinum-owned",
+    "note": "Code-generated transparent PNG already shipped in-repo (public/assets/sprites25d); masters never ship."
+   },
+   "approvedFor": [
+    "the-5-sleeves-game-threejs"
+   ],
+   "transparent": true,
+   "robloxAssetId": null
+  },
+  {
+   "id": "sprite-volcano",
+   "kind": "sprite",
+   "file": "assets/sprites25d/volcano.png",
+   "sha256": "000175867e07b05e0693f03ecd238f380f3bf447802d8ccc6f0cf97895346c97",
+   "sizeBytes": 5637,
+   "version": "1.0.0",
+   "licence": {
+    "status": "platinum-owned",
+    "note": "Code-generated transparent PNG already shipped in-repo (public/assets/sprites25d); masters never ship."
+   },
+   "approvedFor": [
+    "the-5-sleeves-game-threejs"
+   ],
+   "transparent": true,
+   "robloxAssetId": null
+  },
+  {
+   "id": "sprite-windmill",
+   "kind": "sprite",
+   "file": "assets/sprites25d/windmill.png",
+   "sha256": "67c8da3462d0385e08c2c3b6039aa6269c452e876dfe5d43e4083fd1db43919f",
+   "sizeBytes": 4974,
+   "version": "1.0.0",
+   "licence": {
+    "status": "platinum-owned",
+    "note": "Code-generated transparent PNG already shipped in-repo (public/assets/sprites25d); masters never ship."
+   },
+   "approvedFor": [
+    "the-5-sleeves-game-threejs"
+   ],
+   "transparent": true,
+   "robloxAssetId": null
+  },
+  {
+   "id": "water-lake",
+   "kind": "water",
+   "file": "assets/sprites25d/lake.png",
+   "sha256": "5ddb40ead5e8892b9b1361017f89881a603bfb354f534af71fb65697cbc389c5",
+   "sizeBytes": 5898,
+   "version": "1.0.0",
+   "licence": {
+    "status": "platinum-owned",
+    "note": "Code-generated transparent PNG already shipped in-repo (public/assets/sprites25d); masters never ship."
+   },
+   "approvedFor": [
+    "the-5-sleeves-game-threejs"
+   ],
+   "transparent": true,
+   "robloxAssetId": null,
+   "environment": {
+    "collision": "trigger",
+    "swimAllowed": true,
+    "opacity": 0.85,
+    "hazardDamagePerSecond": 0
+   }
+  },
+  {
+   "id": "water-river",
+   "kind": "water",
+   "file": "assets/sprites25d/river.png",
+   "sha256": "bfb2af12941568b0f9bf4c85d83a3d05e66522e30f30172d6f4fb324e934f33f",
+   "sizeBytes": 2370,
+   "version": "1.0.0",
+   "licence": {
+    "status": "platinum-owned",
+    "note": "Code-generated transparent PNG already shipped in-repo (public/assets/sprites25d); masters never ship."
+   },
+   "approvedFor": [
+    "the-5-sleeves-game-threejs"
+   ],
+   "transparent": true,
+   "robloxAssetId": null,
+   "environment": {
+    "collision": "trigger",
+    "swimAllowed": true,
+    "opacity": 0.85,
+    "hazardDamagePerSecond": 0
+   }
+  }
+ ]
+}

@@ -230,3 +230,8 @@ export function installGuildBridge(
 export function requestGuildExit(): boolean {
   return activeBridge?.requestExit() ?? false;
 }
+
+/** True only when framed by the exact Guild origin (bridge installed). */
+export function isGuildBridgeActive(): boolean {
+  return activeBridge !== null;
+}

@@ -31,6 +31,7 @@ import { soundFX } from './game/audio';
 type FiveSleevesEngine = import('./game/FiveSleevesEngine').FiveSleevesEngine;
 import { MainMenu } from './components/MainMenu';
 import { TitleScreen } from './components/TitleScreen';
+import { requestGuildExit } from './game/guildBridge';
 import { PauseMenu } from './components/PauseMenu';
 import { TouchControls, type TouchAction } from './components/TouchControls';
 import { type ActiveInputKind } from './game/inputManager';
@@ -65,8 +66,15 @@ const PartyBar = lazy(() => import('./components/PartyBar').then((m) => ({ defau
 const NpcStoryPanel = lazy(() => import('./components/NpcStoryPanel').then((m) => ({ default: m.NpcStoryPanel })));
 const StoryScene = lazy(() => import('./components/StoryScene').then((m) => ({ default: m.StoryScene })));
 const SleeveScreen = lazy(() => import('./components/SleeveScreen').then((m) => ({ default: m.SleeveScreen })));
+const FieldSystemsPanel = lazy(() => import('./components/FieldSystemsPanel').then((m) => ({ default: m.FieldSystemsPanel })));
 import { sceneForQuest, type StoryScene as StorySceneDef } from './game/storyScenes';
 import { createCheatSession } from './game/ranksCheats';
+import {
+  BINDINGS_CHANGED_EVENT, loadBindings, translateKeyboardCode,
+} from './game/bindings';
+import {
+  loadDevCodeState, redeemDevCode, saveDevCodeState,
+} from './game/devcodes';
 import type { BossRushResultsView } from './components/BossRush';
 import type { RaidResultsView, RaidStartChoice } from './components/Raid';
 import { StyleRankPlaque, PhotoModeOverlay } from './components/StyleBestsPhoto';
@@ -87,6 +95,7 @@ import {
 } from './game/prestige';
 import { StartupOverlay } from './components/StartupOverlay';
 import { cipherAvailable, routeForModeChange, transitionPlan } from './game/handoverSystems';
+import { signatureFor } from './game/combatDepth';
 import { I18nProvider, useI18n } from './i18n/i18n';
 import { formatNumber, translate, type LocaleCode, type MessageKey } from './i18n/locales';
 import { AnnouncerProvider, useAnnounce } from './components/accessibility';
@@ -204,11 +213,12 @@ const INITIAL_STATS: PlayerStats = {
   zoneId: 'sanctuary',
   weather: 'clear',
   dashCooldown: 0,
+  signatureCooldown: 0,
   kickCooldown: 0,
   slamCooldown: 0,
   overdriveCooldown: 0,
   coverCooldown: 0,
-  ownedUpgrades: [],
+  ownedUpgrades: [], devGrantedItems: [], devPermissions: [],
   pylonsActivated: [],
   defeatedCount: 0,
   bossDefeated: false,
@@ -435,10 +445,21 @@ export function App() {
   const [autoWeather, setAutoWeather] = useState(true);
   const [musicTrack, setMusicTrack] = useState<MusicTrackId>('off');
   const [panelTab, setPanelTab] = useState<PanelTab | null>(null);
+  const [fieldOpen, setFieldOpen] = useState(false);
   // Achievement-unlocked cheats (ranksCheats.ts, mirrored with the 3D
   // game). Session is cheat-assisted (sticky) once any cheat is used:
   // achievements freeze at activation and leaderboards/bests pause.
   const cheatSessionRef = useRef(createCheatSession({ mode: 'free-roam' }));
+  const bindingsRef = useRef(loadBindings(
+    typeof localStorage !== 'undefined' ? localStorage : null));
+  useEffect(() => {
+    const reload = () => {
+      bindingsRef.current = loadBindings(
+        typeof localStorage !== 'undefined' ? localStorage : null);
+    };
+    window.addEventListener(BINDINGS_CHANGED_EVENT, reload);
+    return () => window.removeEventListener(BINDINGS_CHANGED_EVENT, reload);
+  }, []);
   const [cheatSnapshot, setCheatSnapshot] = useState(() => cheatSessionRef.current.snapshot());
   const [frozenAchievementIds, setFrozenAchievementIds] = useState<string[] | null>(null);
   const [bests, setBests] = useState<PersonalBests>(() => loadBests());
@@ -882,9 +903,18 @@ export function App() {
       });
       engineRef.current = engine;
       engine.setCameraSensitivity(settingsRef.current.cameraSensitivity);
+      engine.setCameraPrefs({
+        distance: settingsRef.current.cameraDistance, fov: settingsRef.current.cameraFov,
+      });
       engine.setScreenShakeEnabled(effectiveScreenShake(settingsRef.current));
       engine.setAtmospherePrefs({ reducedMotion: effectiveReducedMotion(settingsRef.current) });
       engine.setDifficulty(settingsRef.current.difficulty);
+      engine.setFpsSettings({
+        fpsCap: settingsRef.current.fpsCap,
+        showFpsCounter: settingsRef.current.showFpsCounter,
+        quality: settingsRef.current.quality,
+        renderScale: settingsRef.current.renderScale,
+      });
       engine.setWardrobeVisual(wardrobeVisualRef.current);
       engine.setSelectedMount(selectedMountRef.current, effectiveReducedMotion(settingsRef.current));
       engine.setArmourState(armouryRef.current);
@@ -956,15 +986,31 @@ export function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || (e.target instanceof HTMLElement && e.target.isContentEditable)) return;
+      // Player remaps for menu/map/mount: translate to canonical codes
+      // (Escape/KeyM/Comma); a canonical key rebound away goes inert here.
+      // Non-rebindable shortcuts (P/B/T/Slash/Period) pass through.
+      // Home / Guide opens Quick Settings (FPS/audio/controls + exit
+      // actions); toggles shut when already open. Tablist Home keeps
+      // its tab-navigation meaning.
+      if (e.code === 'Home' && !(e.target instanceof HTMLElement
+        && e.target.closest('[role="tablist"]'))) {
+        e.preventDefault();
+        if (panelTab === 'settings') { setPanelTab(null); return; }
+        if (mode === 'story' || mode === 'fighting' || mode === 'customizer') openPause();
+        setPanelTab('settings');
+        return;
+      }
+      const translated = translateKeyboardCode(bindingsRef.current, e.code);
+      const code = translated ?? '__rebound-away__';
       // While a modal dialog is open, game shortcuts must not fire behind
       // it (Escape still closes; the dialog's focus trap handles the rest).
       if (activeStoryScene) return; // scene owns keyboard/gamepad until closed
-      if ((pauseOpen || sleeveOpen || panelTab || recordsOpen || prestigeOpen || wardrobeOpen || guildOpen || marketplaceOpen || homeBaseOpen || armouryOpen || mountsOpen || minigamesOpen || battlePassOpen || tutorialOpen || npcStoryOpen) && e.code !== 'Escape') return;
-      if ((mode === 'story' || mode === 'fighting') && e.code === 'KeyP') {
+      if ((pauseOpen || sleeveOpen || panelTab || recordsOpen || prestigeOpen || wardrobeOpen || guildOpen || marketplaceOpen || homeBaseOpen || armouryOpen || mountsOpen || minigamesOpen || battlePassOpen || tutorialOpen || npcStoryOpen || fieldOpen) && code !== 'Escape') return;
+      if ((mode === 'story' || mode === 'fighting') && code === 'KeyP') {
         setPhoto((v) => ({ ...v, open: !v.open }));
-      } else if (e.code === 'Period' && !panelTab && !wardrobeOpen && !recordsOpen && !prestigeOpen && !guildOpen && !marketplaceOpen && !homeBaseOpen && !armouryOpen && !mountsOpen && !minigamesOpen && !battlePassOpen) {
+      } else if (code === 'Period' && !panelTab && !wardrobeOpen && !recordsOpen && !prestigeOpen && !guildOpen && !marketplaceOpen && !homeBaseOpen && !armouryOpen && !mountsOpen && !minigamesOpen && !battlePassOpen) {
         setEmoteOpen((v) => !v);
-      } else if (e.code === 'Escape') {
+      } else if (code === 'Escape') {
         // Panels stacked above pause close back to pause first.
         if (pauseOpen && (panelTab || tutorialOpen || sleeveOpen)) {
           setPanelTab(null); setTutorialOpen(false); setSleeveOpen(false);
@@ -973,7 +1019,7 @@ export function App() {
         if (pauseOpen) { closePause(); return; }
         const anyModal = sleeveOpen || panelTab || recordsOpen || prestigeOpen || wardrobeOpen
           || guildOpen || marketplaceOpen || homeBaseOpen || armouryOpen || mountsOpen || minigamesOpen
-          || battlePassOpen || tutorialOpen || npcStoryOpen || shopOpen || mapOpen || skillsOpen
+          || battlePassOpen || tutorialOpen || npcStoryOpen || fieldOpen || shopOpen || mapOpen || skillsOpen
           || emoteOpen || photo.open;
         if (!anyModal && (mode === 'story' || mode === 'fighting' || mode === 'customizer')) {
           openPause();
@@ -991,26 +1037,27 @@ export function App() {
         setMinigamesOpen(false);
         setBattlePassOpen(false);
         setGuildOpen(false);
+        setFieldOpen(false);
         setNpcStoryOpen(false);
         setEmoteOpen(false);
         setPhoto((v) => (v.open ? { ...v, open: false } : v));
         setShopOpen(false); setMapOpen(false); setSkillsOpen(false); setSleeveOpen(false);
-      } else if (mode === 'story' && e.code === 'Slash' && !e.repeat) {
+      } else if (mode === 'story' && code === 'Slash' && !e.repeat) {
         setSleeveOpen((v) => !v); setShopOpen(false); setMapOpen(false); setSkillsOpen(false);
       } else if (mode === 'story') {
-        if (e.code === 'KeyB') {
+        if (code === 'KeyB') {
           setShopOpen((v) => !v);
           setMapOpen(false);
           setSkillsOpen(false);
-        } else if (e.code === 'KeyM') {
+        } else if (code === 'KeyM') {
           setMapOpen((v) => !v);
           setShopOpen(false);
           setSkillsOpen(false);
-        } else if (e.code === 'KeyT') {
+        } else if (code === 'KeyT') {
           setSkillsOpen((v) => !v);
           setShopOpen(false);
           setMapOpen(false);
-        } else if (e.code === 'Comma' && !e.repeat) {
+        } else if (code === 'Comma' && !e.repeat) {
           // Summon/dismount the selected mount (all letters are taken;
           // comma sits beside the emote period key).
           handleToggleMount();
@@ -1019,7 +1066,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mode, titleOpen, pauseOpen, openPause, closePause, sleeveOpen, panelTab, wardrobeOpen, recordsOpen, prestigeOpen, guildOpen, marketplaceOpen, homeBaseOpen, armouryOpen, mountsOpen, minigamesOpen, battlePassOpen, tutorialOpen, npcStoryOpen, shopOpen, mapOpen, skillsOpen, emoteOpen, photo.open, activeStoryScene, handleToggleMount]);
+  }, [mode, titleOpen, pauseOpen, openPause, closePause, sleeveOpen, panelTab, wardrobeOpen, recordsOpen, prestigeOpen, guildOpen, marketplaceOpen, homeBaseOpen, armouryOpen, mountsOpen, minigamesOpen, battlePassOpen, tutorialOpen, npcStoryOpen, fieldOpen, shopOpen, mapOpen, skillsOpen, emoteOpen, photo.open, activeStoryScene, handleToggleMount]);
 
   useEffect(() => {
     if (cheatSessionRef.current.leaderboardsPaused) return;
@@ -1068,9 +1115,16 @@ export function App() {
     soundFX.setSfxVolume(settings.sfxVolume);
     soundFX.setMuted(settings.muted);
     engineRef.current?.setCameraSensitivity(settings.cameraSensitivity);
+    engineRef.current?.setCameraPrefs({
+      distance: settings.cameraDistance, fov: settings.cameraFov,
+    });
     engineRef.current?.setScreenShakeEnabled(effectiveScreenShake(settings));
     engineRef.current?.setAtmospherePrefs({ reducedMotion: effectiveReducedMotion(settings) });
     engineRef.current?.setDifficulty(settings.difficulty);
+    engineRef.current?.setFpsSettings({
+      fpsCap: settings.fpsCap, showFpsCounter: settings.showFpsCounter,
+      quality: settings.quality, renderScale: settings.renderScale,
+    });
     const root = document.documentElement;
     root.style.fontSize = settings.textSize === 'extra-large' ? '125%' : settings.textSize === 'large' ? '112.5%' : '';
     root.classList.toggle('sleeves-high-contrast-root', settings.highContrast);
@@ -1120,6 +1174,28 @@ export function App() {
     engineRef.current?.setMode(nextMode === 'arena' || nextMode === 'boss-rush' || nextMode === 'raid' ? 'fighting' : nextMode);
     if (nextMode === 'raid') engineRef.current?.getParty();
   };
+
+  // Universal exit actions: save story progress before leaving, always.
+  const saveBeforeExit = useCallback(() => {
+    engineRef.current?.saveStoryProgress();
+  }, []);
+  const exitToTitle = useCallback(() => {
+    saveBeforeExit();
+    setPanelTab(null);
+    closePause();
+    setTitleOpen(true);
+    handleSelectMode('menu');
+  }, [saveBeforeExit, closePause, settings]);
+  const exitToMenu = useCallback(() => {
+    saveBeforeExit();
+    setPanelTab(null);
+    closePause();
+    handleSelectMode('menu');
+  }, [saveBeforeExit, closePause, settings]);
+  const returnToGuild = useCallback(() => {
+    saveBeforeExit();
+    requestGuildExit();
+  }, [saveBeforeExit]);
 
   const handleToggleMute = () => {
     setSettings((prev) => ({ ...prev, muted: !prev.muted }));
@@ -1710,6 +1786,41 @@ export function App() {
     }
   }, [mode, stats, fightState, prestige, frozenAchievementIds]);
 
+  /** Dev-code redemption (devcodes.ts): exactly-once, audit-logged,
+   * latches cheat-assisted (achievements/leaderboards pause), grants via
+   * the engine's real XP/credit/item paths. Credits are in-game scrap
+   * only — never a paid/unified balance. */
+  const handleRedeemDevCode = useCallback((raw: string): string => {
+    const result = redeemDevCode(loadDevCodeState(), raw);
+    saveDevCodeState(result.state);
+    if (!result.ok || !result.effect) return result.message;
+    const session = cheatSessionRef.current;
+    if (!session.cheatAssisted && !frozenAchievementIds) {
+      setFrozenAchievementIds([...new Set([
+        ...prestige.carriedAchievementIds,
+        ...unlockedAchievements(stats, fightState),
+      ])]);
+    }
+    session.markCheatAssisted();
+    setCheatSnapshot(session.snapshot());
+    const granted = engineRef.current?.applyDevCodeEffect(result.effect)
+      ?? 'Engine not ready — code recorded, grant pending next session.';
+    appendCipherLog('REBIND', `Dev code redeemed (cheat-assisted): ${granted}`);
+    return `${result.message} ${granted} Cheat-assisted: achievements/leaderboards paused.`;
+  }, [appendCipherLog, fightState, frozenAchievementIds, prestige, stats]);
+
+  /** Cipher scan (scanReadout.ts via engine): returns player-facing text. */
+  const handleScanNearest = useCallback((): string => {
+    const engine = engineRef.current;
+    if (!engine) return 'Engine not ready yet.';
+    const result = engine.scanNearestEnemy();
+    if (!result.ok) return result.message;
+    const r = result.readout;
+    return `Scan: ${r.name} · threat Lv${r.level} · ${r.hp}/${r.maxHp} HP (${r.healthBand})`
+      + ` · ${r.state} · ${r.distanceMetres ?? '?'}m · ${r.confidence}.`
+      + ` Abilities: ${r.abilities.join(', ')}. ${r.weaknesses[0] ?? ''} ${r.note}`;
+  }, []);
+
   const handleClaimDailyLogin = useCallback(() => {
     // Re-read the slot so a claim in another tab/window is honoured and
     // today can still only ever be claimed once.
@@ -1857,6 +1968,7 @@ export function App() {
           onResume={() => handleSelectMode('story')}
           onHowToPlay={() => setTutorialOpen(true)}
           onSettings={() => setPanelTab('settings')}
+          onReturnToGuild={returnToGuild}
         />
       )}
 
@@ -1918,6 +2030,7 @@ export function App() {
           onOpenMinigames={() => setMinigamesOpen(true)}
           battlePassSummary={battlePassSummaryText(battlePass, battlePassWindow, battlePassRecords)}
           onOpenBattlePass={() => setBattlePassOpen(true)}
+          onOpenFieldSystems={() => setFieldOpen(true)}
           dailySummary={dailyLoginSummary(dailyLogin)}
           heroSummary={`${activeHeroName} · Lv.${bests.highestLevel} · Best Combo ${bests.bestCombo}`}
           seasonalSummary={battlePassWindow.active
@@ -2218,6 +2331,7 @@ export function App() {
           opacity={settings.touchOpacity}
           leftHanded={settings.touchLeftHanded}
           allowMouseTest={settings.touchControls === 'on'}
+          signatureLabel={signatureFor(stats.activeDomain)?.shortLabel ?? 'Sleeve'}
           onMove={handleTouchMove}
           onHeld={handleTouchHeld}
           onAction={(action: TouchAction) => {
@@ -2230,16 +2344,18 @@ export function App() {
         />
       )}
 
-      {pauseOpen && !panelTab && !tutorialOpen && !sleeveOpen && (
+      {pauseOpen && !panelTab && !tutorialOpen && !sleeveOpen && !fieldOpen && (
         <PauseMenu
           mode={mode}
           onResume={closePause}
           onSettings={() => setPanelTab('settings')}
           onHowToPlay={() => setTutorialOpen(true)}
-          onQuitToMenu={() => { closePause(); handleSelectMode('menu'); }}
-          onQuitToTitle={() => { closePause(); setTitleOpen(true); handleSelectMode('menu'); }}
+          onQuitToMenu={exitToMenu}
+          onQuitToTitle={exitToTitle}
+          onReturnToGuild={returnToGuild}
           onSleeveScreen={mode === 'story' ? () => setSleeveOpen(true) : undefined}
           onArmoury={mode === 'story' ? () => { closePause(); setArmouryOpen(true); } : undefined}
+          onFieldSystems={mode === 'story' ? () => setFieldOpen(true) : undefined}
           onStoryScene={mode === 'story' ? () => {
             closePause();
             setActiveStoryScene(sceneForQuest(missions.find((m) => m.status === 'active')?.id ?? null));
@@ -2269,6 +2385,30 @@ export function App() {
           frozenAchievementIds={frozenAchievementIds}
           onToggleCheat={handleToggleCheat}
           mode={mode}
+          onExitGame={exitToTitle}
+          onReturnToGuild={returnToGuild}
+        />
+      )}
+
+      {fieldOpen && (
+        <FieldSystemsPanel
+          stats={stats}
+          reducedMotion={effectiveReducedMotion(settings)}
+          onClose={() => setFieldOpen(false)}
+          onCheckpoint={mode === 'story' ? () => engineRef.current?.saveStoryProgress() : undefined}
+          onRedeemDevCode={handleRedeemDevCode}
+          onScanNearest={mode === 'story' ? handleScanNearest : undefined}
+          onLoadSlotState={() => {
+            setFieldOpen(false);
+            if (mode === 'story') {
+              closePause();
+              engineRef.current?.loadStoryProgress();
+            } else {
+              handleSelectMode('story');
+            }
+          }}
+          onOpenMinigames={mode === 'menu' ? () => { setFieldOpen(false); setMinigamesOpen(true); } : undefined}
+          onOpenStudio={mode === 'menu' ? () => { setFieldOpen(false); handleSelectMode('customizer'); } : undefined}
         />
       )}
 
@@ -2303,6 +2443,13 @@ export function App() {
             setSkillsOpen(false);
           }}
           onOpenMarketplace={() => setMarketplaceOpen(true)}
+          fastTravel={engineRef.current?.fastTravelView()}
+          onFastTravel={(destinationId) => {
+            const result = engineRef.current?.executeFastTravel(destinationId)
+              ?? { ok: false, message: 'Engine not ready.' };
+            if (result.ok) setMapOpen(false);
+            return result;
+          }}
           onToggleMap={() => {
             setMapOpen((v) => !v);
             setShopOpen(false);

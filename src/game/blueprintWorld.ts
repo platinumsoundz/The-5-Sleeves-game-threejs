@@ -28,10 +28,11 @@ import type { PlatformBox } from './controller';
  * Host wiring prep, gated as before (Ashley + Valerie for merge /
  * publish / enabling travel): everything here is scene + data.
  * Dungeons/camps are enterable geometry with loot, guardian and
- * puzzle data, but nothing grants currency/items/XP (`grants: false`),
- * no guardian is a live hostile (`spawns: false`), shops list the
- * existing canon catalogue without purchase wiring, and safe zones are
- * query data (`safeZoneAt`) for the host to enforce. Canon: domains
+ * puzzle data; caches grant their canon items exactly once via
+ * liveStations.ts (`grants: true`, puzzle/hostile gates judged there),
+ * no guardian marker is a live hostile (`spawns: false`), shop keepers
+ * sell canon stock in hours via liveStations, and safe zones heal +
+ * block aggro through the engine/AI (`safeZoneAt`). Canon: domains
  * are Wind/Water/Earth/Fire only; Dark is a Darkness-spirit region
  * (`domain: null` everywhere), Cipher has no place here.
  */
@@ -60,7 +61,9 @@ export const WORLD_POLISH = Object.freeze({
   shore: Object.freeze({ beachWidth: 4.2, foamWidth: 1.5 }),
 });
 export type WorldMarkerKind = 'settlement' | 'tower' | 'shop' | 'safe-zone'
-  | 'inn' | 'forge' | 'cave' | 'dungeon' | 'enemy-camp' | 'enemy-base';
+  | 'inn' | 'forge' | 'infirmary' | 'archive' | 'lodge' | 'atelier'
+  | 'stable' | 'house'
+  | 'cave' | 'dungeon' | 'enemy-camp' | 'enemy-base';
 export const BLUEPRINT_MARKER_LEGEND: Readonly<Record<WorldMarkerKind,
   { glyph: string; priority: number; label: string }>> = Object.freeze({
   settlement: Object.freeze({ glyph: '●', priority: 1, label: 'Settlement' }),
@@ -69,6 +72,12 @@ export const BLUEPRINT_MARKER_LEGEND: Readonly<Record<WorldMarkerKind,
   'safe-zone': Object.freeze({ glyph: '◎', priority: 3, label: 'Safe zone' }),
   inn: Object.freeze({ glyph: '⌂', priority: 2, label: 'Enterable inn (hearth + shelter)' }),
   forge: Object.freeze({ glyph: '⚒', priority: 2, label: 'Enterable forge (workbench + shelter)' }),
+  infirmary: Object.freeze({ glyph: '✚', priority: 2, label: 'Enterable infirmary (treatment + shelter)' }),
+  archive: Object.freeze({ glyph: '▤', priority: 2, label: 'Enterable archive (codex + shelter)' }),
+  lodge: Object.freeze({ glyph: '⚑', priority: 2, label: 'Enterable guild lodge (notices + shelter)' }),
+  atelier: Object.freeze({ glyph: '✂', priority: 2, label: 'Enterable sleeve atelier (fitting + shelter)' }),
+  stable: Object.freeze({ glyph: '♞', priority: 2, label: 'Enterable stable (mounts + shelter)' }),
+  house: Object.freeze({ glyph: '⌂', priority: 2, label: 'Enterable house (home base + shelter)' }),
   cave: Object.freeze({ glyph: '◐', priority: 2, label: 'Cave' }),
   dungeon: Object.freeze({ glyph: '⬢', priority: 2, label: 'Dungeon' }),
   'enemy-camp': Object.freeze({ glyph: '▲', priority: 2, label: 'Enemy camp' }),
@@ -100,10 +109,10 @@ const polar = dioramaPolar;
 export interface LootCache {
   id: string;
   label: string;
-  /** Canon SHOP_ITEMS ids the host may grant later; nothing grants yet. */
+  /** Canon SHOP_ITEMS ids granted exactly once via liveStations. */
   itemIds: readonly string[];
   position: THREE.Vector3;
-  grants: false;
+  grants: true;
 }
 
 export interface GuardianMarker {
@@ -196,7 +205,7 @@ export interface SafeZone {
   domain: AtlasDomainId | null;
   centre: AtlasPoint;
   radius: number;
-  /** Host-enforced rules; data only until wired. */
+  /** Host-enforced rules; engine/AI consume these (liveStations). */
   rules: { noCombat: true; healOverTime: true; enemyAggroBlocked: true };
 }
 
@@ -208,9 +217,9 @@ export interface ShopHandle {
   keeperName: string;
   keeperSpriteUri: string;
   position: THREE.Vector3;
-  /** Canon catalogue ids on sale; purchase wiring is host work. */
+  /** Canon catalogue ids on sale; keeper purchase wired via liveStations. */
   stockItemIds: readonly string[];
-  purchasesWired: false;
+  purchasesWired: true;
   hours: { opens: number; closes: number };
   signLabel: string;
 }
@@ -230,29 +239,151 @@ export interface ShopHandle {
  * (`wind-forge-2`) is the sixth, first non-inn: same hollow shell at
  * forge scale (4.2x3.8x2.9m), furnished as a workshop whose workbench
  * fronts the existing crafting recipes (shop/workbench [B]) and
- * grants nothing. The other 44 buildings and 5 tower shafts stay
- * honestly solid scenery.
+ * grants nothing. The Wind Infirmary (`wind-infirmary-3`, the next
+ * Wind placement after the forge) is the seventh: same hollow shell
+ * at infirmary scale (4.2x3.8x2.9m), furnished as a treatment room
+ * whose station fronts the existing carried-treatment systems
+ * (med pack [H] / trauma kit [6] / antidote [N] via the engine's
+ * useConsumable) and grants no free heal. The Wind Archive
+ * (`wind-archive-4`, the next Wind placement after the infirmary)
+ * is the eighth: same hollow shell at archive scale (4.2x3.8x3.6m),
+ * furnished as a reading room whose desk fronts the existing Codex
+ * (presentation.CODEX, already readable on the menu chips) and
+ * grants/unlocks nothing. The Wind Guild Lodge (`wind-lodge-5`,
+ * the next Wind placement after the archive) is the ninth: same
+ * hollow shell at lodge scale (4.2x3.8x2.9m), furnished as a lodge
+ * hall whose notice board fronts the existing bundled developer
+ * notices (socialDaily.DEVELOPER_NOTICES, live: false) and
+ * grants/sends nothing. The Wind Sleeve Atelier (`wind-atelier-6`,
+ * the next Wind placement after the lodge) is the tenth: same
+ * hollow shell at atelier scale (4.2x3.8x2.9m), furnished as a
+ * fitting room whose stand fronts the existing armour/accessories
+ * summary (armourAccessories.armourSummary) and grants/equips/
+ * buys nothing. The Wind Stable (`wind-stable-8`, the next Wind
+ * placement after the inn in ring order) is the eleventh: same
+ * hollow shell at stable scale (5.2x3.8x2.9m, the wider shared
+ * stable footprint), furnished as a stable whose tack rack fronts
+ * the existing mounts system (mounts.ts catalogue/unlocks, engine
+ * [,] summon) and grants/unlocks/selects/summons nothing. The Wind
+ * House (`wind-house-9`, the next Wind placement after the stable)
+ * is the twelfth: same hollow shell at house scale (4.2x3.8x2.9m),
+ * furnished as a dwelling whose household ledger fronts the
+ * existing home-base/base-building state (homeBase.ts +
+ * baseBuilding.baseSummary) and claims/builds/stores/grants
+ * nothing — it is a settlement house, not the player's claimed
+ * plot. The second Wind House (`wind-house-0`, the last Wind ring
+ * placement) is the thirteenth: same house shell/ledger, with its
+ * own id/label/station so the two Wind houses never collide. The
+ * Wind Shop (`wind-shop-1`, completing the Wind ring) is the
+ * fourteenth and first shop: same hollow shell at shop scale
+ * (4.2x3.8x2.9m), furnished as a shop whose counter fronts the
+ * existing canon catalogue (canon.SHOP_ITEMS, bought/sold for
+ * Shards in the shop [B]) and buys/sells/grants nothing itself —
+ * the keeper stall outside sells via liveStations (purchasesWired: true). The Water
+ * Forge (`water-forge-2`) and Water Infirmary (`water-infirmary-3`)
+ * are the fifteenth and sixteenth, starting the Water ring in the
+ * same order as Wind: same forge/infirmary shells, furniture and
+ * grant-free stations fronting the existing crafting recipes and
+ * carried-treatment consumables, no smith/medic NPC or new
+ * currency/loot. The Water Archive (`water-archive-4`) and Water
+ * Guild Lodge (`water-lodge-5`) are the seventeenth and eighteenth,
+ * continuing the Water ring in the same order: same archive/lodge
+ * shells, furniture and grant-free stations fronting the existing
+ * Codex and bundled developer notices, no archivist/lodgekeeper
+ * NPC or new currency/loot. The Water Sleeve Atelier
+ * (`water-atelier-6`) and Water Stable (`water-stable-8`; -7 is the
+ * Water Inn, already enterable) are the nineteenth and twentieth,
+ * continuing the Water ring: same atelier/stable shells, furniture
+ * and grant-free stations fronting the existing armour/accessories
+ * summary and mounts system, no tailor/stablehand NPC or new
+ * currency/loot. The Water Houses (`water-house-9`/`water-house-0`)
+ * and Water Shop (`water-shop-1`) complete the Water ring (23/50).
+ * The Earth ring (`earth-forge-2` … `earth-shop-1`, the inn already
+ * enterable) follows in the same order with the same furnished
+ * shells and grant-free stations (grants: false; the keeper stall
+ * outside sells via liveStations), completing the Earth ring at
+ * 32/50. The Fire ring (`fire-forge-2` … `fire-shop-1`) and the
+ * Dark-region ring (`dark-forge-2` … `dark-shop-1`; Dark is a
+ * Darkness-spirit region, `domain: null`, never selectable/a domain)
+ * then followed in the same order with the same furnished shells
+ * and grant-free stations, completing all five rings at 50/50 —
+ * no settlement building remains solid scenery. Each tower shaft
+ * also gained an enterable ground-floor staging room in place
+ * (segmented ring wall, real doorway facing the road, furnished
+ * plinth/benches, grant-free staging prompt, disaster shelter).
+ * The upper shaft is now hollow too (2026-12-15): a continuous
+ * central spiral stair (42 instanced treads, 0.236m rise — inside
+ * the controller's 0.45m step-up) climbs past three furnished
+ * annulus landings per tower (harmonic / watch / crown), each
+ * with a grant-free prompt-wired station (`grants: false`) and
+ * disaster shelter. The crown hatch above the top landing stays
+ * sealed: the crystal is story-gated (warden / host approval),
+ * so no stabilisation, loot or Cipher access is granted or
+ * claimed here — Rebind stabilises, it never fixes. Dark tower
+ * landings carry `domain: null` (Darkness-spirit region, never
+ * selectable/a domain).
  */
 export const ENTERABLE_BUILDING_PLACEMENT_IDS: readonly string[] =
   Object.freeze([
     'wind-inn-7', 'water-inn-7', 'earth-inn-7', 'fire-inn-7', 'dark-inn-7',
-    'wind-forge-2',
+    'wind-forge-2', 'wind-infirmary-3', 'wind-archive-4',
+    'wind-lodge-5', 'wind-atelier-6', 'wind-stable-8', 'wind-house-9',
+    'wind-house-0', 'wind-shop-1', 'water-forge-2', 'water-infirmary-3',
+    'water-archive-4', 'water-lodge-5', 'water-atelier-6',
+    'water-stable-8', 'water-house-9', 'water-house-0', 'water-shop-1',
+    'earth-forge-2', 'earth-infirmary-3', 'earth-archive-4',
+    'earth-lodge-5', 'earth-atelier-6', 'earth-stable-8',
+    'earth-house-9', 'earth-house-0', 'earth-shop-1',
+    'fire-forge-2', 'fire-infirmary-3', 'fire-archive-4',
+    'fire-lodge-5', 'fire-atelier-6', 'fire-stable-8',
+    'fire-house-9', 'fire-house-0', 'fire-shop-1',
+    'dark-forge-2', 'dark-infirmary-3', 'dark-archive-4',
+    'dark-lodge-5', 'dark-atelier-6', 'dark-stable-8',
+    'dark-house-9', 'dark-house-0', 'dark-shop-1',
   ]);
 /** First converted building; kept for existing references. */
 export const ENTERABLE_BUILDING_PLACEMENT_ID = ENTERABLE_BUILDING_PLACEMENT_IDS[0];
 export const BUILDING_ENTERABILITY_AUDIT = Object.freeze({
   settlementBuildings: 50,
-  enterableInPlace: 6,
-  solidSceneryBuildings: 44,
-  towerShaftsSolid: 5,
+  enterableInPlace: 50,
+  solidSceneryBuildings: 0,
+  towerShaftsSolid: 0,
+  towerGroundFloorsEnterable: 5,
+  /** 3 furnished landings x 5 towers, reached by the spiral stair. */
+  towerUpperFloorsEnterable: 15,
+  /** Crystal hatch above each crown landing: story-gated, sealed. */
+  towerCrownHatchesSealed: 5,
   annexInteriors: 12,
+});
+
+/**
+ * Tower vertical ascent design (one design, all five towers).
+ * Floor-to-floor 3.3m; 14 treads per turn of the central spiral,
+ * rise 3.3/14 ≈ 0.236m — walkable with the controller's 0.45m
+ * step-up, no jump/climb/glide needed and none claimed. Treads,
+ * annulus floor segments and upper ring-wall segments are
+ * InstancedMeshes (one draw call per part per tower, interior
+ * parts cast no shadow) with individual AABB colliders.
+ */
+export const TOWER_ASCENT = Object.freeze({
+  upperFloors: 3,
+  treadsPerFloor: 14,
+  treadCount: 42,
+  floorHeight: 3.3,
+  rise: 3.3 / 14,
+  /** First landing floor top above the tower base; then +3.3 each. */
+  firstFloorTop: 3.6,
+  roofTop: 13.15,
+  crownHatchSealed: true,
+  crystalAccess: false,
 });
 
 export interface EnterableBuildingHandle {
   id: string;
   placementId: string;
   label: string;
-  kind: 'inn' | 'forge';
+  kind: 'inn' | 'forge' | 'infirmary' | 'archive' | 'lodge' | 'atelier'
+    | 'stable' | 'house' | 'shop';
   region: SpokeId;
   domain: AtlasDomainId | null;
   centre: THREE.Vector3;
@@ -298,6 +429,106 @@ export interface EnterableBuildingHandle {
     interactRadius: number;
     reuses: 'crafting.CRAFT_RECIPES'; grants: false; promptWired: true;
   } | null;
+  /**
+   * Infirmary treatment station (infirmary kind only; null otherwise).
+   * Treatment itself already exists end-to-end as carried consumables
+   * (med pack [H] +55 HP, trauma kit [6] full heal, antidote [N],
+   * bought/crafted via the shop/workbench [B] and consumed by the
+   * engine's useConsumable); the proximity prompt + [E]
+   * (infirmaryTreatment.ts) is the in-world front end: it uses one
+   * carried med pack when hurt, otherwise guides to the carried
+   * trauma kit/antidote or [B]. It grants no free heal, waives no
+   * item cost, and never touches credits/paid balance.
+   */
+  treatmentStation: {
+    id: string; label: string; position: THREE.Vector3;
+    interactRadius: number;
+    reuses: 'engine.useConsumable'; grants: false; promptWired: true;
+  } | null;
+  /**
+   * Archive reading desk (archive kind only; null otherwise). The
+   * Codex itself already exists end-to-end (presentation.CODEX,
+   * readable on the menu chips); the proximity prompt + [E]
+   * (archiveReading.ts) reads its entries in place, in order. It
+   * grants/unlocks nothing and never touches credits/paid balance.
+   */
+  readingStation: {
+    id: string; label: string; position: THREE.Vector3;
+    interactRadius: number;
+    reuses: 'presentation.CODEX'; grants: false; promptWired: true;
+  } | null;
+  /**
+   * Lodge notice board (lodge kind only; null otherwise). The
+   * notices themselves already exist end-to-end (socialDaily
+   * DEVELOPER_NOTICES, bundled with the build, live: false,
+   * displayOnly, also readable in the social panel); the proximity
+   * prompt + [E] (lodgeNotices.ts) reads them in place, in order.
+   * It grants/sends nothing and never touches credits/paid balance.
+   */
+  noticeStation: {
+    id: string; label: string; position: THREE.Vector3;
+    interactRadius: number;
+    reuses: 'socialDaily.DEVELOPER_NOTICES'; grants: false; promptWired: true;
+  } | null;
+  /**
+   * Atelier fitting stand (atelier kind only; null otherwise).
+   * Armour/accessories already exist end-to-end
+   * (armourAccessories.ts catalogue/state/bonuses, managed in the
+   * Armoury panel); the proximity prompt + [E] (atelierFitting.ts)
+   * reports the existing owned/worn summary and points at that
+   * panel. It grants/equips/buys/sells nothing and never touches
+   * credits/paid balance.
+   */
+  fittingStation: {
+    id: string; label: string; position: THREE.Vector3;
+    interactRadius: number;
+    reuses: 'armourAccessories.armourSummary'; grants: false; promptWired: true;
+  } | null;
+  /**
+   * Stable tack rack (stable kind only; null otherwise). Mounts
+   * already exist end-to-end (mounts.ts catalogue/milestone
+   * unlocks/selection, engine [,] summon in story mode); the
+   * proximity prompt + [E] (stableMounts.ts) reports the existing
+   * selected mount/stamina or first unlock requirement and points
+   * at the Mounts panel. It grants/unlocks/selects/summons nothing
+   * and never touches credits/paid balance.
+   */
+  mountStation: {
+    id: string; label: string; position: THREE.Vector3;
+    interactRadius: number;
+    reuses: 'mounts.MOUNTS'; grants: false; promptWired: true;
+  } | null;
+  /**
+   * House household ledger (house kind only; null otherwise).
+   * Housing already exists end-to-end (homeBase.ts display plot +
+   * baseBuilding.ts claimed house plot, managed in the Home Base
+   * panel); the proximity prompt + [E] (houseLedger.ts) reports
+   * the existing placed/claimed summary. This settlement house is
+   * not the player's claimed plot: it claims/builds/stores/grants
+   * nothing and never touches credits/paid balance.
+   */
+  householdStation: {
+    id: string; label: string; position: THREE.Vector3;
+    interactRadius: number;
+    reuses: 'homeBase.sanitizeHomeBase+baseBuilding.baseSummary';
+    grants: false; promptWired: true;
+  } | null;
+  /**
+   * Shop counter (shop kind only; null otherwise). Buying/selling
+   * already exists end-to-end (canon.SHOP_ITEMS priced in Shards,
+   * engine.buyShopItem, chosen in the shop/workbench [B] alongside
+   * field-tool/gathering sales); the proximity prompt + [E]
+   * (shopCounter.ts) reports the carried Shard balance and what the
+   * existing catalogue offers for it, and points at [B]. The
+   * counter buys/sells/grants nothing, invents no currency or
+   * inventory, and Shards never convert to credits/paid balance.
+   * The keeper stall outside sells via liveStations (purchasesWired: true).
+   */
+  counterStation: {
+    id: string; label: string; position: THREE.Vector3;
+    interactRadius: number;
+    reuses: 'canon.SHOP_ITEMS'; grants: false; promptWired: true;
+  } | null;
   enterable: true;
 }
 
@@ -337,6 +568,34 @@ export interface SettlementHandle {
   hallInteriorId: string;
 }
 
+/** Grant-free tower station (staging plinth / landing lectern). */
+export interface TowerStation {
+  id: string;
+  label: string;
+  /** Anchor; y is the floor top the player stands on. */
+  position: THREE.Vector3;
+  interactRadius: number;
+  grants: false;
+  promptWired: true;
+}
+
+/** One furnished upper landing of a tower (annulus floor + station). */
+export interface TowerLanding {
+  /** 1 = harmonic, 2 = watch, 3 = crown (sealed hatch above). */
+  level: 1 | 2 | 3;
+  id: string;
+  label: string;
+  /** Floor top height above the tower base (centre.y). */
+  floorTop: number;
+  /** Inner wall radius at this level (tapered shaft). */
+  innerRadius: number;
+  /** Clear standing point on the annulus, door side. */
+  spawn: THREE.Vector3;
+  furnitureIds: readonly string[];
+  station: TowerStation;
+  enterable: true;
+}
+
 export interface TowerHandle {
   atlasId: string;
   label: string;
@@ -346,6 +605,107 @@ export interface TowerHandle {
   crystal: THREE.Mesh;
   beam: THREE.Mesh;
   chamberInteriorId: string;
+  /**
+   * Enterable ground-floor staging room inside the shaft itself
+   * (segmented ring wall + real doorway facing the road), opening
+   * onto the central spiral stair to the upper landings. The
+   * staging plinth prompt (engine) grants/stabilises nothing;
+   * indoors counts as disaster shelter. Dark tower: domain null.
+   */
+  groundFloor: {
+    enterable: true;
+    radius: number;
+    door: { width: number; height: number };
+    doorPosition: THREE.Vector3;
+    entry: THREE.Vector3;
+    interiorSpawn: THREE.Vector3;
+    exit: THREE.Vector3;
+    furnitureIds: readonly string[];
+    stagingStation: TowerStation;
+    upperShaftSealed: false;
+  };
+  /** Three furnished landings above the staging room. */
+  upperFloors: readonly TowerLanding[];
+  ascent: {
+    enterable: true;
+    treadCount: number;
+    rise: number;
+    /** Tread centres bottom -> top (y = tread top), for checks/NPCs. */
+    treadWaypoints: readonly THREE.Vector3[];
+    /** Crown hatch above level 3: story-gated, sealed, no crystal access. */
+    crownHatchSealed: true;
+    crystalAccess: false;
+  };
+}
+
+/**
+ * Tower station the player can use right now (staging plinth or a
+ * landing lectern), or null. Height-gated: a station only fires
+ * while the player stands on its own floor, never through a slab
+ * from the floor above/below or from outside the shaft.
+ */
+export function usableTowerStation(
+  towers: readonly TowerHandle[],
+  pos: { x: number; y: number; z: number },
+): { tower: TowerHandle; station: TowerStation; level: 0 | 1 | 2 | 3 } | null {
+  for (const tower of towers) {
+    if (Math.hypot(pos.x - tower.centre.x, pos.z - tower.centre.z)
+      > tower.groundFloor.radius) continue;
+    const rows: { station: TowerStation; level: 0 | 1 | 2 | 3 }[] = [
+      { station: tower.groundFloor.stagingStation, level: 0 },
+      ...tower.upperFloors.map((floor) => ({
+        station: floor.station, level: floor.level as 1 | 2 | 3,
+      })),
+    ];
+    for (const row of rows) {
+      if (Math.abs(pos.y - row.station.position.y) > 1.4) continue;
+      if (Math.hypot(pos.x - row.station.position.x,
+        pos.z - row.station.position.z) <= row.station.interactRadius) {
+        return { tower, station: row.station, level: row.level };
+      }
+    }
+  }
+  return null;
+}
+
+/** Universal HUD prompt label for a tower station ([E] -> Tap/glyph). */
+export function towerStationPromptLabel(
+  tower: TowerHandle, level: 0 | 1 | 2 | 3,
+): string {
+  if (level === 0) {
+    return `[E] ${tower.label} Staging Plinth — spiral stair to 3 landings, shelter (grants nothing)`;
+  }
+  const floor = tower.upperFloors[level - 1];
+  return level === 3
+    ? `[E] ${floor.label} — sealed crown hatch, shelter (grants nothing)`
+    : `[E] ${floor.label} — shelter, stair continues up (grants nothing)`;
+}
+
+/** Canon-safe station readout; grants/stabilises/summons nothing. */
+export function towerStationMessage(
+  tower: TowerHandle, level: 0 | 1 | 2 | 3,
+): string {
+  const dark = tower.region === 'dark'
+    ? ' Dark is a Darkness-spirit region, never a domain you select.' : '';
+  if (level === 0) {
+    return `${tower.label} staging room: shelter and a staging plinth, `
+      + 'with the spiral stair climbing to three landings. Nothing is '
+      + `granted or stabilised here.${dark}`;
+  }
+  const floor = tower.upperFloors[level - 1];
+  if (level === 1) {
+    return `${floor.label}: maintenance lectern and shelter. Rebind `
+      + 'stabilises the world; it does not fix it — and nothing is '
+      + `granted here. The stair continues up.${dark}`;
+  }
+  if (level === 2) {
+    return `${floor.label}: view slits over the spoke road and shelter. `
+      + 'Spirits consent to the link; no module is taken or granted '
+      + `here. The stair continues to the crown landing.${dark}`;
+  }
+  return `${floor.label}: the crown hatch above is sealed — the crystal `
+    + 'is story-gated and no stabilisation happens from this landing. '
+    + `Shelter only; nothing is granted.${dark}`;
 }
 
 export interface RoadHandle {
@@ -550,6 +910,7 @@ function addBox(
   ctx: Ctx, parent: THREE.Object3D, x: number, y: number, z: number,
   w: number, h: number, d: number, material: THREE.Material,
   name: string, collides = false, rotY = 0, climbable = true,
+  castShadow?: boolean,
 ): THREE.Mesh {
   const mesh = new THREE.Mesh(boxGeometry(w, h, d), material);
   mesh.position.set(x, y, z);
@@ -557,36 +918,96 @@ function addBox(
   mesh.name = name;
   // Only substantial geometry casts: hundreds of lamp posts, rails
   // and fence stakes in the shadow map cost more than they show.
-  mesh.castShadow = collides && h >= 1.4 && w * d >= 0.8;
+  // Interior walls/furniture pass castShadow=false: under a roof
+  // they only bloat the shadow map (50 interiors made that matter).
+  mesh.castShadow = castShadow ?? (collides && h >= 1.4 && w * d >= 0.8);
   mesh.receiveShadow = true;
   parent.add(mesh);
-  if (collides) {
-    // Long rotated boxes (dungeon walls, gates) get segmented
-    // colliders whose AABBs hug the box; one ballooned AABB would
-    // seal doorways and block paths beside the visible geometry.
-    const cos = Math.cos(rotY);
-    const sin = Math.sin(rotY);
-    const long = Math.max(w, d);
-    const segments = long > 2.6 && Math.abs(sin) > 0.05 && Math.abs(cos) > 0.05
-      ? Math.ceil(long / 1.4)
-      : 1;
-    for (let i = 0; i < segments; i++) {
-      const t = segments === 1 ? 0 : (i / (segments - 1) - 0.5) * (long - long / segments);
-      const localX = w >= d ? t : 0;
-      const localZ = w >= d ? 0 : t;
-      const segW = w >= d ? w / segments : w;
-      const segD = w >= d ? d : d / segments;
-      const hx = (segW * Math.abs(cos) + segD * Math.abs(sin)) / 2;
-      const hz = (segW * Math.abs(sin) + segD * Math.abs(cos)) / 2;
-      const cx = x + localX * cos + localZ * sin;
-      const cz = z - localX * sin + localZ * cos;
-      ctx.colliders.push({
-        minX: cx - hx, maxX: cx + hx, minY: y - h / 2, maxY: y + h / 2,
-        minZ: cz - hz, maxZ: cz + hz,
-        ...(climbable ? {} : { climbable: false }),
-      });
-    }
+  if (collides) pushBoxCollider(ctx, x, y, z, w, h, d, rotY, climbable);
+  return mesh;
+}
+
+/** AABB collider(s) for a (possibly rotated) box; see addBox. */
+function pushBoxCollider(
+  ctx: Ctx, x: number, y: number, z: number,
+  w: number, h: number, d: number, rotY = 0, climbable = true,
+): void {
+  // Long rotated boxes (dungeon walls, gates) get segmented
+  // colliders whose AABBs hug the box; one ballooned AABB would
+  // seal doorways and block paths beside the visible geometry.
+  const cos = Math.cos(rotY);
+  const sin = Math.sin(rotY);
+  const long = Math.max(w, d);
+  const segments = long > 2.6 && Math.abs(sin) > 0.05 && Math.abs(cos) > 0.05
+    ? Math.ceil(long / 1.4)
+    : 1;
+  for (let i = 0; i < segments; i++) {
+    const t = segments === 1 ? 0 : (i / (segments - 1) - 0.5) * (long - long / segments);
+    const localX = w >= d ? t : 0;
+    const localZ = w >= d ? 0 : t;
+    const segW = w >= d ? w / segments : w;
+    const segD = w >= d ? d : d / segments;
+    const hx = (segW * Math.abs(cos) + segD * Math.abs(sin)) / 2;
+    const hz = (segW * Math.abs(sin) + segD * Math.abs(cos)) / 2;
+    const cx = x + localX * cos + localZ * sin;
+    const cz = z - localX * sin + localZ * cos;
+    ctx.colliders.push({
+      minX: cx - hx, maxX: cx + hx, minY: y - h / 2, maxY: y + h / 2,
+      minZ: cz - hz, maxZ: cz + hz,
+      ...(climbable ? {} : { climbable: false }),
+    });
   }
+}
+
+interface InstancedBoxSpec {
+  x: number; y: number; z: number;
+  w: number; h: number; d: number; rotY: number;
+  collides?: boolean; climbable?: boolean;
+  /** Collider footprint when it must hug tighter than the mesh
+   * (spiral treads: full-size rotated AABBs overlap the tread
+   * three steps up and block the ascent). */
+  cw?: number; cd?: number;
+  /** Collider centre offset along the box's local +z (radial for
+   * landing floors: pushes the AABB out of the stairwell). */
+  coff?: number;
+}
+
+/**
+ * Many same-material boxes as ONE InstancedMesh (tower treads,
+ * landing floor/wall segments): one draw call per part per tower
+ * instead of ~150 meshes, interior parts cast no shadow. Each
+ * spec still pushes its own AABB collider when it collides.
+ */
+function addInstancedBoxes(
+  ctx: Ctx, specs: readonly InstancedBoxSpec[],
+  material: THREE.Material, name: string, castShadow = false,
+): THREE.InstancedMesh {
+  const geometry = sharedGeometry('box|1|1|1', () => new THREE.BoxGeometry(1, 1, 1));
+  const mesh = new THREE.InstancedMesh(geometry, material, specs.length);
+  const matrix = new THREE.Matrix4();
+  const quat = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  specs.forEach((spec, i) => {
+    euler.set(0, spec.rotY, 0);
+    quat.setFromEuler(euler);
+    matrix.compose(
+      new THREE.Vector3(spec.x, spec.y, spec.z), quat,
+      new THREE.Vector3(spec.w, spec.h, spec.d));
+    mesh.setMatrixAt(i, matrix);
+    if (spec.collides) {
+      const coff = spec.coff ?? 0;
+      pushBoxCollider(ctx,
+        spec.x + Math.sin(spec.rotY) * coff, spec.y,
+        spec.z + Math.cos(spec.rotY) * coff,
+        spec.cw ?? spec.w, spec.h, spec.cd ?? spec.d,
+        spec.rotY, spec.climbable ?? true);
+    }
+  });
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.castShadow = castShadow;
+  mesh.receiveShadow = true;
+  mesh.name = name;
+  ctx.group.add(mesh);
   return mesh;
 }
 
@@ -1039,8 +1460,18 @@ function buildBuilding(
     // furnished interior and a ceiling under the existing roof. The
     // centre corridor (local |lx| <= 0.7) stays furniture-free so
     // entry -> interior -> exit is a straight walk, no trigger.
+    // The infirmary, archive, atelier, stable, house and shop sit
+    // diagonally: rotated AABB wall colliders narrow a 1.4m doorway
+    // below player clearance on the swept path, so they get a 1.6m
+    // double doorway (stretcher / book-cart / garment-rail / tack /
+    // goods access), which the swept check verifies clear. The lodge
+    // (180deg) is axis-aligned, so its 1.4m doorway clears as the
+    // inns' do.
     const wall = mat(style.wall);
-    const doorW = 1.4;
+    const doorW = item === 'infirmary' || item === 'archive'
+      || item === 'atelier' || item === 'stable' || item === 'house'
+      || item === 'shop'
+      ? 1.6 : 1.4;
     const doorH = 2.2;
     const seg = (w - doorW) / 2;
     // Floor slab carries the placement id itself (centred on the
@@ -1050,18 +1481,18 @@ function buildBuilding(
       mat(0x6b4a30), name, false, rotY);
     const back = at(0, -d / 2 + 0.15);
     addBox(ctx, ctx.group, back.x, y + h / 2, back.z, w, h, 0.3,
-      wall, `${name}-wall-back`, true, rotY, false);
+      wall, `${name}-wall-back`, true, rotY, false, false);
     for (const side of [-1, 1]) {
       const sideAt = at(side * (w / 2 - 0.15), 0);
       addBox(ctx, ctx.group, sideAt.x, y + h / 2, sideAt.z, 0.3, h, d,
-        wall, `${name}-wall-${side < 0 ? 'west' : 'east'}`, true, rotY, false);
+        wall, `${name}-wall-${side < 0 ? 'west' : 'east'}`, true, rotY, false, false);
       const frontAt = at(side * (doorW / 2 + seg / 2), d / 2 - 0.15);
       addBox(ctx, ctx.group, frontAt.x, y + h / 2, frontAt.z, seg, h, 0.3,
-        wall, `${name}-wall-front-${side < 0 ? 'west' : 'east'}`, true, rotY, false);
+        wall, `${name}-wall-front-${side < 0 ? 'west' : 'east'}`, true, rotY, false, false);
     }
     const lintel = at(0, d / 2 - 0.15);
     addBox(ctx, ctx.group, lintel.x, y + doorH + (h - doorH) / 2, lintel.z,
-      doorW, h - doorH, 0.3, wall, `${name}-door-lintel`, true, rotY, false);
+      doorW, h - doorH, 0.3, wall, `${name}-door-lintel`, true, rotY, false, false);
     // Threshold step + open door leaf flat against the inside front
     // wall (visual only; a colliding leaf would narrow the doorway).
     const step = at(0, d / 2 + 0.35);
@@ -1083,11 +1514,80 @@ function buildBuilding(
     // at building scale. All colliding rows sit outside the doorway
     // corridor. Inns: hearth/table/bed/shelf/lamp/rug. Forge:
     // anvil (same back-corner anchor as the inn hearth) / workbench /
-    // quench barrel / tool rack / lamp / rug.
+    // quench barrel / tool rack / lamp / rug. Infirmary: treatment
+    // bed (same back-corner anchor) / medicine cabinet / cot /
+    // supply shelf / lamp / rug, same anchors as the other kinds.
+    // Archive: reading desk (same back-corner anchor) / bookshelf /
+    // scroll rack / archive shelf / lamp / rug, same anchors.
+    // Lodge: notice board (same back-corner anchor) / long table /
+    // bench row / trophy shelf / lamp / rug, same anchors.
+    // Atelier: fitting stand (same back-corner anchor) / armour
+    // rack / cloth rack / dye shelf / lamp / rug, same anchors
+    // (cloth rack a touch narrower/shallower: at the atelier's
+    // 126deg rotation its AABB collider would otherwise balloon
+    // into the doorway corridor and block the swept path).
+    // Stable (wider 5.2m footprint, same anchors so the corridor
+    // and station probe stay shared): tack rack (back-corner
+    // anchor) / stall divider / hay bale (narrower, as the cloth
+    // rack, for its diagonal AABB) / feed shelf / lamp / straw
+    // mat. House: household ledger (back-corner anchor) / dining
+    // table / bed / pantry shelf / lamp / rug, same anchors.
+    // Shop: counter (back-corner anchor) / goods shelf / crate
+    // stack (narrower, as the house bed, for its diagonal AABB) /
+    // stock shelf / lamp / rug, same anchors.
     const furniture: readonly {
       id: string; lx: number; lz: number; fw: number; fd: number;
       fh: number; color: number; emissive?: number; collides: boolean;
-    }[] = item === 'forge' ? [
+    }[] = item === 'shop' ? [
+      { id: 'counter', lx: -1.15, lz: -1.28, fw: 1.1, fd: 0.62, fh: 1.05, color: 0x0e7490, emissive: 0x155e75, collides: true },
+      { id: 'goods-shelf', lx: 1.08, lz: -0.55, fw: 1.3, fd: 0.8, fh: 1.9, color: 0x6b4a30, collides: true },
+      { id: 'crate-stack', lx: 1.42, lz: 0.98, fw: 0.7, fd: 0.95, fh: 1.1, color: 0x8a6a48, collides: true },
+      { id: 'stock-shelf', lx: -1.48, lz: 0.35, fw: 0.55, fd: 1.6, fh: 1.9, color: 0x4a3225, collides: true },
+      { id: 'lamp', lx: 1.55, lz: -1.32, fw: 0.35, fd: 0.35, fh: 1.5, color: 0xf7ebd2, emissive: 0xd9a441, collides: true },
+      { id: 'rug', lx: 0, lz: 0.15, fw: 1.5, fd: 2.3, fh: 0.05, color: 0x0e7490, collides: false },
+    ] : item === 'stable' ? [
+      { id: 'tack-rack', lx: -1.15, lz: -1.28, fw: 1.1, fd: 0.62, fh: 1.6, color: 0x5c3f2e, emissive: 0xb08968, collides: true },
+      { id: 'stall-divider', lx: 1.08, lz: -0.55, fw: 1.3, fd: 0.8, fh: 1.4, color: 0x8a6a48, collides: true },
+      { id: 'hay-bale', lx: 1.42, lz: 0.98, fw: 0.7, fd: 0.95, fh: 0.8, color: 0xd9a441, collides: true },
+      { id: 'feed-shelf', lx: -1.48, lz: 0.35, fw: 0.55, fd: 1.6, fh: 1.9, color: 0x6b4a30, collides: true },
+      { id: 'lamp', lx: 1.55, lz: -1.32, fw: 0.35, fd: 0.35, fh: 1.5, color: 0xf7ebd2, emissive: 0xd9a441, collides: true },
+      { id: 'rug', lx: 0, lz: 0.15, fw: 1.5, fd: 2.3, fh: 0.05, color: 0xb08968, collides: false },
+    ] : item === 'house' ? [
+      { id: 'household-ledger', lx: -1.15, lz: -1.28, fw: 1.1, fd: 0.62, fh: 1.1, color: 0x8e3b2e, emissive: 0xd9a441, collides: true },
+      { id: 'dining-table', lx: 1.08, lz: -0.55, fw: 1.3, fd: 0.8, fh: 0.85, color: 0x5c3f2e, collides: true },
+      { id: 'bed', lx: 1.42, lz: 0.98, fw: 0.7, fd: 0.95, fh: 0.65, color: 0x7a5b6e, collides: true },
+      { id: 'pantry-shelf', lx: -1.48, lz: 0.35, fw: 0.55, fd: 1.6, fh: 1.9, color: 0x4a3225, collides: true },
+      { id: 'lamp', lx: 1.55, lz: -1.32, fw: 0.35, fd: 0.35, fh: 1.5, color: 0xf7ebd2, emissive: 0xd9a441, collides: true },
+      { id: 'rug', lx: 0, lz: 0.15, fw: 1.5, fd: 2.3, fh: 0.05, color: 0x2f7d4f, collides: false },
+    ] : item === 'atelier' ? [
+      { id: 'fitting-stand', lx: -1.15, lz: -1.28, fw: 1.1, fd: 0.62, fh: 1.7, color: 0x7e22ce, emissive: 0xa855f7, collides: true },
+      { id: 'armour-rack', lx: 1.08, lz: -0.55, fw: 1.3, fd: 0.8, fh: 1.9, color: 0x44403c, collides: true },
+      { id: 'cloth-rack', lx: 1.42, lz: 0.98, fw: 0.7, fd: 0.95, fh: 1.5, color: 0xe9d5ff, collides: true },
+      { id: 'dye-shelf', lx: -1.48, lz: 0.35, fw: 0.55, fd: 1.6, fh: 1.9, color: 0x5c3f2e, collides: true },
+      { id: 'lamp', lx: 1.55, lz: -1.32, fw: 0.35, fd: 0.35, fh: 1.5, color: 0xf7ebd2, emissive: 0xd9a441, collides: true },
+      { id: 'rug', lx: 0, lz: 0.15, fw: 1.5, fd: 2.3, fh: 0.05, color: 0x7e22ce, collides: false },
+    ] : item === 'lodge' ? [
+      { id: 'notice-board', lx: -1.15, lz: -1.28, fw: 1.1, fd: 0.62, fh: 1.6, color: 0x6b4a30, emissive: 0xb99b68, collides: true },
+      { id: 'long-table', lx: 1.08, lz: -0.55, fw: 1.3, fd: 0.8, fh: 0.85, color: 0x5c3f2e, collides: true },
+      { id: 'bench-row', lx: 1.3, lz: 0.85, fw: 0.7, fd: 1.2, fh: 0.55, color: 0x8a6a48, collides: true },
+      { id: 'trophy-shelf', lx: -1.48, lz: 0.35, fw: 0.55, fd: 1.6, fh: 1.9, color: 0x4a3225, collides: true },
+      { id: 'lamp', lx: 1.55, lz: -1.32, fw: 0.35, fd: 0.35, fh: 1.5, color: 0xf7ebd2, emissive: 0xd9a441, collides: true },
+      { id: 'rug', lx: 0, lz: 0.15, fw: 1.5, fd: 2.3, fh: 0.05, color: 0x2f7d4f, collides: false },
+    ] : item === 'archive' ? [
+      { id: 'reading-desk', lx: -1.15, lz: -1.28, fw: 1.1, fd: 0.62, fh: 0.95, color: 0x4c1d95, emissive: 0x7e22ce, collides: true },
+      { id: 'bookshelf', lx: 1.08, lz: -0.55, fw: 1.3, fd: 0.8, fh: 1.9, color: 0x4a3225, collides: true },
+      { id: 'scroll-rack', lx: 1.3, lz: 0.85, fw: 0.7, fd: 1.2, fh: 1.3, color: 0xd6c9a8, collides: true },
+      { id: 'archive-shelf', lx: -1.48, lz: 0.35, fw: 0.55, fd: 1.6, fh: 1.9, color: 0x5c3f2e, collides: true },
+      { id: 'lamp', lx: 1.55, lz: -1.32, fw: 0.35, fd: 0.35, fh: 1.5, color: 0xf7ebd2, emissive: 0xd9a441, collides: true },
+      { id: 'rug', lx: 0, lz: 0.15, fw: 1.5, fd: 2.3, fh: 0.05, color: 0x4c1d95, collides: false },
+    ] : item === 'infirmary' ? [
+      { id: 'treatment-bed', lx: -1.15, lz: -1.28, fw: 1.1, fd: 0.62, fh: 0.85, color: 0xf1f5f9, emissive: 0x16a34a, collides: true },
+      { id: 'medicine-cabinet', lx: 1.08, lz: -0.55, fw: 1.3, fd: 0.8, fh: 1.4, color: 0xe2e8f0, collides: true },
+      { id: 'cot', lx: 1.3, lz: 0.85, fw: 0.7, fd: 1.2, fh: 0.65, color: 0x99f6e4, collides: true },
+      { id: 'supply-shelf', lx: -1.48, lz: 0.35, fw: 0.55, fd: 1.6, fh: 1.9, color: 0x5c3f2e, collides: true },
+      { id: 'lamp', lx: 1.55, lz: -1.32, fw: 0.35, fd: 0.35, fh: 1.5, color: 0xf7ebd2, emissive: 0xd9a441, collides: true },
+      { id: 'rug', lx: 0, lz: 0.15, fw: 1.5, fd: 2.3, fh: 0.05, color: 0x0f766e, collides: false },
+    ] : item === 'forge' ? [
       { id: 'anvil', lx: -1.15, lz: -1.28, fw: 1.1, fd: 0.62, fh: 1.05, color: 0x374151, emissive: 0x8e3b12, collides: true },
       { id: 'workbench', lx: 1.08, lz: -0.55, fw: 1.3, fd: 0.8, fh: 0.95, color: 0x5c3f2e, collides: true },
       { id: 'quench', lx: 1.18, lz: 0.85, fw: 0.8, fd: 0.8, fh: 0.9, color: 0x155e75, collides: true },
@@ -1109,15 +1609,20 @@ function buildBuilding(
       addBox(ctx, ctx.group, pos.x, y + row.fh / 2, pos.z, row.fw, row.fh, row.fd,
         mat(row.color, row.emissive
           ? { emissive: row.emissive, emissiveIntensity: 0.75 } : {}),
-        id, row.collides, rotY, false);
+        id, row.collides, rotY, false, false);
     }
     // Fire glow at the hearth mouth (inn cooking anchor) / forge
     // coals beside the anvil (workbench anchor is the bench itself).
-    const fire = at(-1.15, -0.92);
-    addBox(ctx, ctx.group, fire.x, y + 0.42, fire.z, 0.62, 0.7, 0.16,
-      mat(0xff9a3d, { emissive: 0xea580c, emissiveIntensity: 1.5 }),
-      item === 'forge' ? `${name}-forge-coals` : `${name}-hearth-fire`,
-      false, rotY);
+    // The infirmary/archive/lodge/atelier/stable/house have no
+    // fire: treatment bed / reading desk / notice board / fitting
+    // stand / tack rack / household ledger / shop counter anchor them.
+    if (item === 'inn' || item === 'forge') {
+      const fire = at(-1.15, -0.92);
+      addBox(ctx, ctx.group, fire.x, y + 0.42, fire.z, 0.62, 0.7, 0.16,
+        mat(0xff9a3d, { emissive: 0xea580c, emissiveIntensity: 1.5 }),
+        item === 'forge' ? `${name}-forge-coals` : `${name}-hearth-fire`,
+        false, rotY);
+    }
   }
   const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.hypot(w, d) / 2 + 0.35, 1.7, 4), mat(style.roof));
   roof.position.set(x, y + h + 0.85, z);
@@ -1161,29 +1666,75 @@ function buildBuilding(
   };
   const spokeLabel = `${spoke[0].toUpperCase()}${spoke.slice(1)}`;
   const isForge = item === 'forge';
+  const isInfirmary = item === 'infirmary';
+  const isArchive = item === 'archive';
+  const isLodge = item === 'lodge';
+  const isAtelier = item === 'atelier';
+  const isStable = item === 'stable';
+  const isHouse = item === 'house';
+  const isShop = item === 'shop';
+  // Two houses share a spoke ring (…-house-0 and …-house-9): the
+  // first converted keeps the bare `${spoke}-house` id/label/station;
+  // any other house carries its placement suffix so ids, map
+  // markers and prompt targets never collide.
+  const houseSuffix = isHouse ? name.match(/-(\d+)$/)?.[1] ?? '' : '';
+  const houseId = houseSuffix === '9' ? `${spoke}-house` : name;
   return {
-    id: isForge ? `${spoke}-forge` : `${spoke}-inn`,
+    id: isForge ? `${spoke}-forge`
+      : isInfirmary ? `${spoke}-infirmary`
+        : isArchive ? `${spoke}-archive`
+          : isLodge ? `${spoke}-lodge`
+            : isAtelier ? `${spoke}-atelier`
+              : isStable ? `${spoke}-stable`
+                : isHouse ? houseId
+                  : isShop ? `${spoke}-shop` : `${spoke}-inn`,
     placementId: name,
     // Dark label spells out canon: a Darkness-spirit region inn,
     // never a fifth domain (domain stays null below).
-    label: isForge
+    label: spoke === 'dark' && !isForge && !isInfirmary && !isArchive
+      && !isLodge && !isAtelier && !isStable && !isHouse && !isShop
+      ? 'Dark Settlement Inn (Darkness-spirit region — not a domain)'
+      : (isForge
       ? `${spokeLabel} Settlement Forge`
-      : spoke === 'dark'
-        ? 'Dark Settlement Inn (Darkness-spirit region — not a domain)'
-        : `${spokeLabel} Settlement Inn`,
-    kind: isForge ? 'forge' : 'inn',
+      : isInfirmary
+        ? `${spokeLabel} Settlement Infirmary`
+        : isArchive
+          ? `${spokeLabel} Settlement Archive`
+          : isLodge
+            ? `${spokeLabel} Settlement Guild Lodge`
+            : isAtelier
+              ? `${spokeLabel} Settlement Sleeve Atelier`
+              : isStable
+                ? `${spokeLabel} Settlement Stable`
+                : isHouse
+                  ? houseSuffix === '9'
+                    ? `${spokeLabel} Settlement House`
+                    : `${spokeLabel} Settlement House ${houseSuffix}`
+                  : isShop
+                    ? `${spokeLabel} Settlement Shop`
+          : `${spokeLabel} Settlement Inn`)
+        + (spoke === 'dark' && (isForge || isInfirmary || isArchive
+          || isLodge || isAtelier || isStable || isHouse || isShop)
+          ? ' (Darkness-spirit region — not a domain)' : ''),
+    kind: isForge ? 'forge' : isInfirmary ? 'infirmary' : isArchive ? 'archive'
+      : isLodge ? 'lodge' : isAtelier ? 'atelier'
+        : isStable ? 'stable' : isHouse ? 'house'
+        : isShop ? 'shop' : 'inn',
     region: spoke,
     domain: spoke === 'dark' ? null : spoke,
     centre: new THREE.Vector3(x, y, z),
     rotationY: rotY,
     footprint: { width: w, depth: d, wallHeight: h },
-    door: { width: 1.4, height: 2.2 },
+    door: { width: item === 'infirmary' || item === 'archive'
+      || item === 'atelier' || item === 'stable' || item === 'house'
+      || item === 'shop'
+      ? 1.6 : 1.4, height: 2.2 },
     doorPosition: vec(0, d / 2),
     entry: vec(0, d / 2 + 1.5),
     interiorSpawn: vec(0, 0.9),
     exit: vec(0, d / 2 + 1.5),
     furnitureIds,
-    cookingStation: isForge ? null : {
+    cookingStation: isForge || isInfirmary || isArchive || isLodge || isAtelier || isStable || isHouse || isShop ? null : {
       id: `${spoke}-inn-hearth`,
       label: 'Inn Hearth',
       position: vec(-1.15, -0.92),
@@ -1198,6 +1749,69 @@ function buildBuilding(
       position: vec(1.08, -0.55),
       interactRadius: 2.6,
       reuses: 'crafting.CRAFT_RECIPES',
+      grants: false,
+      promptWired: true,
+    } : null,
+    treatmentStation: isInfirmary ? {
+      id: `${spoke}-infirmary-treatment`,
+      label: 'Treatment Bed',
+      position: vec(-1.15, -0.92),
+      interactRadius: 2.6,
+      reuses: 'engine.useConsumable',
+      grants: false,
+      promptWired: true,
+    } : null,
+    readingStation: isArchive ? {
+      id: `${spoke}-archive-reading-desk`,
+      label: 'Reading Desk',
+      position: vec(-1.15, -0.92),
+      interactRadius: 2.6,
+      reuses: 'presentation.CODEX',
+      grants: false,
+      promptWired: true,
+    } : null,
+    noticeStation: isLodge ? {
+      id: `${spoke}-lodge-notice-board`,
+      label: 'Lodge Notice Board',
+      position: vec(-1.15, -0.92),
+      interactRadius: 2.6,
+      reuses: 'socialDaily.DEVELOPER_NOTICES',
+      grants: false,
+      promptWired: true,
+    } : null,
+    fittingStation: isAtelier ? {
+      id: `${spoke}-atelier-fitting-stand`,
+      label: 'Fitting Stand',
+      position: vec(-1.15, -0.92),
+      interactRadius: 2.6,
+      reuses: 'armourAccessories.armourSummary',
+      grants: false,
+      promptWired: true,
+    } : null,
+    mountStation: isStable ? {
+      id: `${spoke}-stable-tack-rack`,
+      label: 'Tack Rack',
+      position: vec(-1.15, -0.92),
+      interactRadius: 2.6,
+      reuses: 'mounts.MOUNTS',
+      grants: false,
+      promptWired: true,
+    } : null,
+    householdStation: isHouse ? {
+      id: `${houseId}-household-ledger`,
+      label: 'Household Ledger',
+      position: vec(-1.15, -0.92),
+      interactRadius: 2.6,
+      reuses: 'homeBase.sanitizeHomeBase+baseBuilding.baseSummary',
+      grants: false,
+      promptWired: true,
+    } : null,
+    counterStation: isShop ? {
+      id: `${spoke}-shop-counter`,
+      label: 'Shop Counter',
+      position: vec(-1.15, -0.92),
+      interactRadius: 2.6,
+      reuses: 'canon.SHOP_ITEMS',
       grants: false,
       promptWired: true,
     } : null,
@@ -1635,8 +2249,240 @@ function buildSettlementsAndTowers(
     const colour = SPOKE_PALETTE[spoke];
     addCylinder(ctx, ctx.group, centre.x, y - 0.8, centre.z, 7.4, 8.4, 1.6,
       mat(0x4b5563), `tower-${spoke}-terrace`, 24);
-    addCylinder(ctx, ctx.group, centre.x, y + 6.4, centre.z, 2.7, 3.7, 13.5,
-      mat(0x374151, { roughness: 0.55, metalness: 0.3 }), `tower-${spoke}`, 12, true);
+    // Enterable tower in place of the old solid shaft: ground-floor
+    // staging room (12-segment ring wall, doorway facing the road)
+    // plus a hollow upper shaft — central spiral stair past three
+    // furnished annulus landings to a sealed crown hatch (crystal
+    // story-gated). Tapered silhouette kept (wall centre r3.25 ->
+    // r2.92, roof top y+13.15); treads/floors/walls are instanced.
+    const toCentre = Math.atan2(-centre.x, -centre.z);
+    const doorDir = { x: Math.sin(toCentre), z: Math.cos(toCentre) };
+    const tangent = { x: doorDir.z, z: -doorDir.x };
+    const shaftMat = mat(0x374151, { roughness: 0.55, metalness: 0.3 });
+    // Local frame: angle 0 = door side, +angle toward tangent.
+    const polarAt = (angle: number, radius: number, height: number) => ({
+      x: centre.x + doorDir.x * Math.cos(angle) * radius
+        + tangent.x * Math.sin(angle) * radius,
+      y: y + height,
+      z: centre.z + doorDir.z * Math.cos(angle) * radius
+        + tangent.z * Math.sin(angle) * radius,
+    });
+    const landingDefs = [
+      { level: 1 as const, name: 'Harmonic Landing', floorTop: 3.6, wallR: 3.25 },
+      { level: 2 as const, name: 'Watch Landing', floorTop: 6.9, wallR: 3.08 },
+      { level: 3 as const, name: 'Crown Landing', floorTop: 10.2, wallR: 2.92 },
+    ];
+    const wallSpecs: InstancedBoxSpec[] = [];
+    const floorSpecs: InstancedBoxSpec[] = [];
+    const upperFloors: TowerLanding[] = [];
+    for (const def of landingDefs) {
+      const innerR = def.wallR - 0.275;
+      const wallTop = def.level === 3
+        ? TOWER_ASCENT.roofTop : def.floorTop + TOWER_ASCENT.floorHeight;
+      // 32 segments: at diagonal spoke bearings a 16-segment box's
+      // AABB intrudes ~0.7m past the inner face and eats the
+      // annulus walkway; half-width segments hug the ring.
+      for (let i = 0; i < 32; i++) {
+        const angle = (i / 32) * Math.PI * 2;
+        const at = polarAt(angle, def.wallR, (def.floorTop + wallTop) / 2);
+        wallSpecs.push({
+          ...at, w: (2 * Math.PI * def.wallR) / 32 + 0.08,
+          h: wallTop - def.floorTop, d: 0.55, rotY: toCentre + angle,
+          collides: true, climbable: false,
+        });
+      }
+      // Annulus floor: stairwell opening r<1.72 stays clear so the
+      // spiral (outer edge r1.67) passes with headroom.
+      const floorCentreR = (1.72 + innerR) / 2;
+      for (let i = 0; i < 36; i++) {
+        const angle = (i / 36) * Math.PI * 2;
+        const at = polarAt(angle, floorCentreR, def.floorTop - 0.09);
+        floorSpecs.push({
+          ...at, w: (2 * Math.PI * floorCentreR) / 36 + 0.06,
+          h: 0.18, d: innerR - 1.72 + 0.1, rotY: toCentre + angle,
+          // Tighter collider: full-depth rotated AABBs intrude over
+          // the stairwell and block headroom on the treads below.
+          collides: true, climbable: false, cw: 0.42, cd: 0.8, coff: def.level === 3 ? 0.2 : 0.12,
+        });
+      }
+      const label = spoke === 'dark'
+        ? `Dark Tower (Darkness-spirit region) ${def.name}`
+        : `${tower.label} ${def.name}`;
+      const furnitureIds: readonly string[] = [
+        `tower-${spoke}-landing-${def.level}-lectern`,
+        `tower-${spoke}-landing-${def.level}-bench`,
+        `tower-${spoke}-landing-${def.level}-shelf`,
+        `tower-${spoke}-landing-${def.level}-lamp`,
+        `tower-${spoke}-landing-${def.level}-rug`,
+      ];
+      const furnish = (
+        angle: number, radius: number, lift: number,
+        w: number, h: number, d: number,
+        material: THREE.Material, name: string, collides = true,
+      ) => {
+        const at = polarAt(angle, radius, def.floorTop + lift);
+        addBox(ctx, ctx.group, at.x, at.y, at.z, w, h, d, material,
+          name, collides, toCentre + angle, false, false);
+      };
+      furnish(Math.PI, innerR - 0.32, 0.575, 0.9, 1.15, 0.45,
+        mat(0x4b5563, { emissive: colour, emissiveIntensity: 0.35 }),
+        furnitureIds[0]);
+      furnish(2.4, innerR - 0.3, 0.25, 1.3, 0.5, 0.45,
+        mat(0x5c3f2e), furnitureIds[1]);
+      furnish(-2.4, innerR - 0.3, 0.75, 1.0, 1.5, 0.4,
+        mat(0x6b4a30), furnitureIds[2]);
+      furnish(Math.PI + 0.85, innerR - 0.28, 0.75, 0.32, 1.5, 0.32,
+        mat(0xf7ebd2, { emissive: 0xd9a441, emissiveIntensity: 0.75 }),
+        furnitureIds[3]);
+      furnish(0, floorCentreR, 0.025, 1.1, 0.05, 0.8,
+        mat(colour), furnitureIds[4], false);
+      // Spawn pulled in from the wall: diagonal ring-wall segment
+      // AABBs intrude past the inner face, so innerR-0.55 is not
+      // clear of them at every spoke bearing.
+      const spawnAt = polarAt(0, Math.min(innerR - 0.55, 1.85), def.floorTop);
+      const stationAt = polarAt(Math.PI, innerR - 0.85, def.floorTop);
+      upperFloors.push({
+        level: def.level,
+        id: `${spoke}-tower-landing-${def.level}`,
+        label,
+        floorTop: def.floorTop,
+        innerRadius: innerR,
+        spawn: new THREE.Vector3(spawnAt.x, spawnAt.y, spawnAt.z),
+        furnitureIds,
+        station: {
+          id: `${spoke}-tower-landing-${def.level}-station`,
+          label: `${label} Lectern`,
+          position: new THREE.Vector3(stationAt.x, stationAt.y, stationAt.z),
+          interactRadius: 2.4,
+          grants: false,
+          promptWired: true,
+        },
+        enterable: true,
+      });
+    }
+    // Roof annulus + sealed crown hatch over the stair core: the
+    // crystal above stays story-gated, nothing opens from inside.
+    const roofInnerR = landingDefs[2].wallR - 0.275;
+    const roofCentreR = (1.0 + roofInnerR) / 2;
+    for (let i = 0; i < 36; i++) {
+      const angle = (i / 36) * Math.PI * 2;
+      const at = polarAt(angle, roofCentreR, TOWER_ASCENT.roofTop - 0.09);
+      floorSpecs.push({
+        ...at, w: (2 * Math.PI * roofCentreR) / 36 + 0.06,
+        h: 0.18, d: roofInnerR - 1.0 + 0.1, rotY: toCentre + angle,
+        collides: true, climbable: false, cw: 0.42, cd: 0.9, coff: 0.2,
+      });
+    }
+    addInstancedBoxes(ctx, wallSpecs, shaftMat, `tower-${spoke}`, true);
+    addInstancedBoxes(ctx, floorSpecs, mat(0x4b5563),
+      `tower-${spoke}-landing-floors`);
+    const hatch = addCylinder(ctx, ctx.group, centre.x,
+      y + TOWER_ASCENT.roofTop - 0.09, centre.z, 1.05, 1.05, 0.18,
+      mat(0x1f2937, { emissive: colour, emissiveIntensity: 0.3 }),
+      `tower-${spoke}-crown-hatch-sealed`, 20, true, false);
+    hatch.castShadow = false;
+    const hatchRim = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.07, 6, 28),
+      mat(colour, { emissive: colour, emissiveIntensity: 0.9 }));
+    hatchRim.rotation.x = Math.PI / 2;
+    hatchRim.position.set(centre.x, y + TOWER_ASCENT.roofTop - 0.2, centre.z);
+    hatchRim.name = `tower-${spoke}-crown-hatch-rim`;
+    ctx.group.add(hatchRim);
+    // Central spiral stair: 42 treads around a core column, first
+    // tread on the tangent side so the doorway path stays clear.
+    const core = addCylinder(ctx, ctx.group, centre.x,
+      y + TOWER_ASCENT.roofTop / 2, centre.z, 0.55, 0.55,
+      TOWER_ASCENT.roofTop, shaftMat, `tower-${spoke}-stair-core`,
+      14, false, false);
+    core.castShadow = false;
+    // Tighter than the cylinder's square AABB (half 0.55, corners
+    // at r0.78): those corners snag the walking chord between
+    // treads at diagonal spoke bearings.
+    ctx.colliders.push({
+      minX: centre.x - 0.38, maxX: centre.x + 0.38,
+      minY: y, maxY: y + TOWER_ASCENT.roofTop,
+      minZ: centre.z - 0.38, maxZ: centre.z + 0.38,
+      climbable: false,
+    });
+    const treadSpecs: InstancedBoxSpec[] = [];
+    const treadEdgeSpecs: InstancedBoxSpec[] = [];
+    const treadWaypoints: THREE.Vector3[] = [];
+    for (let i = 0; i < TOWER_ASCENT.treadCount; i++) {
+      const angle = Math.PI / 2
+        + (i * Math.PI * 2) / TOWER_ASCENT.treadsPerFloor;
+      const top = (i + 1) * TOWER_ASCENT.rise;
+      const at = polarAt(angle, 1.12, top - 0.09);
+      treadSpecs.push({
+        ...at, w: 0.62, h: 0.18, d: 1.1, rotY: toCentre + angle,
+        collides: true, climbable: false, cw: 0.5, cd: 0.8,
+      });
+      const edge = polarAt(angle, 1.62, top + 0.025);
+      treadEdgeSpecs.push({
+        ...edge, w: 0.62, h: 0.05, d: 0.08, rotY: toCentre + angle,
+      });
+      const wp = polarAt(angle, 1.12, top);
+      treadWaypoints.push(new THREE.Vector3(wp.x, wp.y, wp.z));
+    }
+    addInstancedBoxes(ctx, treadSpecs, mat(0x57534e),
+      `tower-${spoke}-stair-treads`);
+    addInstancedBoxes(ctx, treadEdgeSpecs,
+      mat(colour, { emissive: colour, emissiveIntensity: 0.85 }),
+      `tower-${spoke}-stair-edge`);
+    for (let i = 1; i < 12; i++) {
+      const angle = toCentre + (i / 12) * Math.PI * 2;
+      addBox(ctx, ctx.group,
+        centre.x + Math.sin(angle) * 3.32, y + 1.625,
+        centre.z + Math.cos(angle) * 3.32,
+        1.85, 3.95, 0.55, shaftMat, `tower-${spoke}-wall-${i}`, true, angle, false);
+    }
+    // Door lintel (collider base y+2.4 clears the 1.7m player),
+    // threshold step and an open leaf flat inside beside the gap.
+    addBox(ctx, ctx.group,
+      centre.x + doorDir.x * 3.32, y + 3.0, centre.z + doorDir.z * 3.32,
+      1.5, 1.2, 0.55, shaftMat, `tower-${spoke}-door-lintel`, true, toCentre, false);
+    addBox(ctx, ctx.group,
+      centre.x + doorDir.x * 3.85, y + 0.03, centre.z + doorDir.z * 3.85,
+      1.8, 0.1, 0.9, mat(0x78716c), `tower-${spoke}-threshold`, false, toCentre);
+    addBox(ctx, ctx.group,
+      centre.x + doorDir.x * 2.95 - tangent.x * 1.15, y + 1.2,
+      centre.z + doorDir.z * 2.95 - tangent.z * 1.15,
+      1.3, 2.4, 0.08, mat(0x1f2937, { emissive: colour, emissiveIntensity: 0.22 }),
+      `tower-${spoke}-door-open`, false, toCentre + Math.PI / 2);
+    // Ground floor disc (the level-1 annulus above is its ceiling,
+    // stairwell opening over the spiral) and furnished staging:
+    // plinth opposite the door (staging station anchor), benches, lamp, rug.
+    addCylinder(ctx, ctx.group, centre.x, y - 0.04, centre.z, 3.35, 3.35, 0.12,
+      mat(0x57534e), `tower-${spoke}-ground-floor`, 20);
+    const towerFurniture: readonly string[] = [
+      `tower-${spoke}-staging-plinth`, `tower-${spoke}-bench-west`,
+      `tower-${spoke}-bench-east`, `tower-${spoke}-lamp`,
+      `tower-${spoke}-rug`,
+    ];
+    addBox(ctx, ctx.group,
+      centre.x - doorDir.x * 2.2, y + 0.55, centre.z - doorDir.z * 2.2,
+      1.2, 1.1, 0.7, mat(0x4b5563, { emissive: colour, emissiveIntensity: 0.35 }),
+      towerFurniture[0], true, toCentre, false);
+    const plinthShard = new THREE.Mesh(new THREE.OctahedronGeometry(0.34, 0),
+      mat(colour, { emissive: colour, emissiveIntensity: 1.1, roughness: 0.25 }));
+    plinthShard.position.set(
+      centre.x - doorDir.x * 2.2, y + 1.55, centre.z - doorDir.z * 2.2);
+    plinthShard.name = `tower-${spoke}-staging-shard`;
+    ctx.group.add(plinthShard);
+    ctx.animated.push({ obj: plinthShard, kind: 'crystal', phase: tower.bearingDeg, baseY: y + 1.55 });
+    for (const side of [-1, 1]) {
+      addBox(ctx, ctx.group,
+        centre.x + tangent.x * side * 2.35, y + 0.28,
+        centre.z + tangent.z * side * 2.35,
+        0.55, 0.55, 1.7, mat(0x5c3f2e),
+        side < 0 ? towerFurniture[1] : towerFurniture[2], true, toCentre, false);
+    }
+    addBox(ctx, ctx.group,
+      centre.x - doorDir.x * 1.4 + tangent.x * 2.2, y + 0.75,
+      centre.z - doorDir.z * 1.4 + tangent.z * 2.2,
+      0.35, 1.5, 0.35, mat(0xf7ebd2, { emissive: 0xd9a441, emissiveIntensity: 0.75 }),
+      towerFurniture[3], true, toCentre, false);
+    addBox(ctx, ctx.group,
+      centre.x + doorDir.x * 2.35, y + 0.03, centre.z + doorDir.z * 2.35,
+      1.4, 0.05, 1.6, mat(colour), towerFurniture[4], false, toCentre);
     // Battlements + circuit trim rings.
     for (let i = 0; i < 8; i++) {
       const at = {
@@ -1646,7 +2492,7 @@ function buildSettlementsAndTowers(
       addBox(ctx, ctx.group, at.x, y + 13.7, at.z, 0.85, 1.15, 0.6,
         mat(0x4b5563), `tower-${spoke}-battlement-${i}`, false, (i / 8) * Math.PI * 2);
     }
-    for (const [ringY, ringR] of [[4.2, 3.55], [8.6, 3.15], [12.4, 2.85]] as const) {
+    for (const [ringY, ringR] of [[4.2, 3.6], [8.6, 3.32], [12.4, 3.08]] as const) {
       const trim = new THREE.Mesh(new THREE.TorusGeometry(ringR, 0.11, 6, 32),
         mat(colour, { emissive: colour, emissiveIntensity: 0.95 }));
       trim.rotation.x = Math.PI / 2;
@@ -1654,16 +2500,15 @@ function buildSettlementsAndTowers(
       trim.name = `tower-${spoke}-trim-${ringY}`;
       ctx.group.add(trim);
     }
-    // Door facing the road (toward centre) + approach steps.
-    const toCentre = Math.atan2(-centre.x, -centre.z);
-    addBox(ctx, ctx.group,
-      centre.x + Math.sin(toCentre) * 3.55, y + 1.65, centre.z + Math.cos(toCentre) * 3.55,
-      1.5, 3.3, 0.35, mat(0x1f2937, { emissive: colour, emissiveIntensity: 0.22 }),
-      `tower-${spoke}-door`, false, toCentre);
-    // Lit window slits spiralling up the tower toward the crystal.
+    // (Doorway is the real gap in the ring wall above, facing the
+    // road toward the centre; no painted door decal remains.)
+    // Lit window slits spiralling up the tower toward the crystal,
+    // hugging the tapered ring-wall outer face at each height.
     for (let w = 0; w < 6; w++) {
       const angle = w * 1.05;
-      const tierR = 3.7 - (w / 6) * 1.0;
+      const slitY = 2.6 + w * 1.8;
+      const tierR = slitY < 3.6 ? 3.62
+        : slitY < 6.9 ? 3.55 : slitY < 10.2 ? 3.38 : 3.22;
       addBox(ctx, ctx.group,
         centre.x + Math.sin(angle) * tierR, y + 2.6 + w * 1.8,
         centre.z + Math.cos(angle) * tierR,
@@ -1692,10 +2537,41 @@ function buildSettlementsAndTowers(
     orbit.name = `tower-${spoke}-orbit-ring`;
     ctx.group.add(orbit);
     ctx.animated.push({ obj: orbit, kind: 'ring', phase: tower.bearingDeg, baseY: y + 15.6 });
+    const gfVec = (along: number, across = 0) => new THREE.Vector3(
+      centre.x + doorDir.x * along + tangent.x * across, y,
+      centre.z + doorDir.z * along + tangent.z * across);
     towers.push({
       atlasId: tower.id, label: tower.label, region: spoke, domain: tower.domain,
       centre: new THREE.Vector3(centre.x, y, centre.z),
       crystal, beam, chamberInteriorId: `${spoke}-tower-chamber`,
+      groundFloor: {
+        enterable: true,
+        radius: 3.32,
+        door: { width: 1.6, height: 2.4 },
+        doorPosition: gfVec(3.32),
+        entry: gfVec(5.2),
+        interiorSpawn: gfVec(1.2),
+        exit: gfVec(5.2),
+        furnitureIds: towerFurniture,
+        stagingStation: {
+          id: `${spoke}-tower-staging`,
+          label: 'Tower Staging Plinth',
+          position: gfVec(-1.85),
+          interactRadius: 2.6,
+          grants: false,
+          promptWired: true,
+        },
+        upperShaftSealed: false,
+      },
+      upperFloors,
+      ascent: {
+        enterable: true,
+        treadCount: TOWER_ASCENT.treadCount,
+        rise: TOWER_ASCENT.rise,
+        treadWaypoints,
+        crownHatchSealed: true,
+        crystalAccess: false,
+      },
     });
   }
 
@@ -1776,7 +2652,7 @@ function buildSettlementsAndTowers(
 
     if (placement.item === 'shop') {
       // NPC shop: keeper + stall in front of the shop door, on the
-      // plaza side, stocking canon items (no purchase wiring).
+      // plaza side, stocking canon items (keeper purchase wired via liveStations.ts).
       const doorDir = { x: Math.sin(rotY), z: Math.cos(rotY) };
       const sideDir = { x: doorDir.z, z: -doorDir.x };
       const keeperAt = { x: at.x + doorDir.x * 3.6, z: at.z + doorDir.z * 3.6 };
@@ -1808,7 +2684,7 @@ function buildSettlementsAndTowers(
         position: new THREE.Vector3(keeperAt.x, ctx.ground(keeperAt.x, keeperAt.z), keeperAt.z),
         stockItemIds: SHOP_ITEMS.filter((_, i) => i % SPOKE_ORDER.length === order || i < 2)
           .map((itemDef) => itemDef.id),
-        purchasesWired: false,
+        purchasesWired: true,
         hours: { ...WORLD_POLISH.shopHours },
         signLabel: `${spoke[0].toUpperCase()}${spoke.slice(1)} Shop`,
       });
@@ -1862,7 +2738,7 @@ function lootChest(
   glow.position.set(x, y + 0.12, z);
   glow.name = `${id}-glow-ring`;
   ctx.group.add(glow);
-  return { id, label, itemIds, position: new THREE.Vector3(x, y, z), grants: false };
+  return { id, label, itemIds, position: new THREE.Vector3(x, y, z), grants: true };
 }
 
 function buildDungeons(ctx: Ctx): DungeonHandle[] {
@@ -2451,10 +3327,105 @@ export function validateBlueprintWorld(world: BlueprintWorldHandle): string[] {
     if (Math.abs(r - DIORAMA_DISC_RADIUS * (3700 / ATLAS_DISC.radius)) > 0.6) {
       problems.push(`${tower.atlasId}: tower off diorama tower ring (${r.toFixed(1)})`);
     }
+    // Ground-floor staging room: enterable in place, furnished,
+    // grant-free station, open spiral ascent, swept doorway path
+    // clear at the 0.42m player radius, ring wall opposite the
+    // door blocks, interior spawn clear.
+    const gf = tower.groundFloor;
+    if (!gf.enterable || gf.upperShaftSealed !== false
+      || gf.furnitureIds.length < 5
+      || gf.stagingStation.grants !== false
+      || gf.stagingStation.promptWired !== true
+      || gf.door.width < 0.84 + 0.4 || gf.door.height < 2.0) {
+      problems.push(`${tower.atlasId}: ground floor must be enterable, furnished, grant-free, ascent open`);
+    }
+    // Upper landings: 3 furnished floors, grant-free stations,
+    // walkable rise, sealed crown hatch, clear spawns, lectern
+    // blocks, station height-gated to its own floor.
+    if (tower.upperFloors.length !== TOWER_ASCENT.upperFloors
+      || tower.ascent.treadCount !== TOWER_ASCENT.treadCount
+      || tower.ascent.treadWaypoints.length !== TOWER_ASCENT.treadCount
+      || tower.ascent.rise > 0.45
+      || tower.ascent.crownHatchSealed !== true
+      || tower.ascent.crystalAccess !== false) {
+      problems.push(`${tower.atlasId}: ascent must be 3 landings, 42 walkable treads, crown hatch sealed`);
+    }
+    for (const floor of tower.upperFloors) {
+      if (!floor.enterable || floor.furnitureIds.length < 5
+        || floor.station.grants !== false
+        || floor.station.promptWired !== true
+        || Math.abs(floor.spawn.y - (tower.centre.y + floor.floorTop)) > 0.01
+        || Math.abs(floor.station.position.y
+          - (tower.centre.y + floor.floorTop)) > 0.01) {
+        problems.push(`${floor.id}: landing must be enterable, furnished, grant-free`);
+      }
+      if (colliderBlocksPoint(world.colliders,
+        floor.spawn.x, floor.spawn.z, floor.spawn.y + 0.05)) {
+        problems.push(`${floor.id}: landing spawn must be clear`);
+      }
+      const lectern = {
+        x: tower.centre.x + (floor.station.position.x - tower.centre.x) * 1.3,
+        z: tower.centre.z + (floor.station.position.z - tower.centre.z) * 1.3,
+      };
+      if (!colliderBlocksPoint(world.colliders,
+        lectern.x, lectern.z, floor.spawn.y + 0.05, 0)) {
+        problems.push(`${floor.id}: lectern/wall must block`);
+      }
+      const here = usableTowerStation(world.towers, {
+        x: floor.station.position.x, y: floor.spawn.y,
+        z: floor.station.position.z,
+      });
+      const above = usableTowerStation(world.towers, {
+        x: floor.station.position.x,
+        y: floor.spawn.y + TOWER_ASCENT.floorHeight,
+        z: floor.station.position.z,
+      });
+      if (here?.station.id !== floor.station.id
+        || above?.station.id === floor.station.id) {
+        problems.push(`${floor.id}: station must fire on its floor only`);
+      }
+    }
+    // Tread tops climb monotonically by one rise each.
+    for (let i = 1; i < tower.ascent.treadWaypoints.length; i++) {
+      const step = tower.ascent.treadWaypoints[i].y
+        - tower.ascent.treadWaypoints[i - 1].y;
+      if (Math.abs(step - TOWER_ASCENT.rise) > 0.001) {
+        problems.push(`${tower.atlasId}: tread ${i} rise ${step.toFixed(3)}`);
+        break;
+      }
+    }
+    const feetY = tower.centre.y + 0.05;
+    for (let i = 0; i <= 40; i++) {
+      const t = i / 40;
+      const x = gf.entry.x + (gf.interiorSpawn.x - gf.entry.x) * t;
+      const z = gf.entry.z + (gf.interiorSpawn.z - gf.entry.z) * t;
+      if (colliderBlocksPoint(world.colliders, x, z, feetY)) {
+        problems.push(`${tower.atlasId}: ground-floor entry path blocked`);
+        break;
+      }
+    }
+    const backWall = {
+      x: tower.centre.x - (gf.doorPosition.x - tower.centre.x),
+      z: tower.centre.z - (gf.doorPosition.z - tower.centre.z),
+    };
+    if (!colliderBlocksPoint(world.colliders, backWall.x, backWall.z, feetY, 0)) {
+      problems.push(`${tower.atlasId}: ground-floor ring wall must block`);
+    }
+    if (colliderBlocksPoint(
+      world.colliders, gf.interiorSpawn.x, gf.interiorSpawn.z, feetY)) {
+      problems.push(`${tower.atlasId}: ground-floor interior spawn must be clear`);
+    }
+  }
+  if (BUILDING_ENTERABILITY_AUDIT.towerGroundFloorsEnterable !== world.towers.length
+    || BUILDING_ENTERABILITY_AUDIT.towerUpperFloorsEnterable
+      !== world.towers.length * TOWER_ASCENT.upperFloors
+    || BUILDING_ENTERABILITY_AUDIT.towerCrownHatchesSealed !== world.towers.length
+    || BUILDING_ENTERABILITY_AUDIT.solidSceneryBuildings !== 0) {
+    problems.push('audit: tower ground floors + 15 landings enterable, crown hatches sealed, no solid scenery');
   }
   for (const dungeon of world.dungeons) {
     if (!dungeon.enterable) problems.push(`${dungeon.id}: must be enterable`);
-    if (dungeon.loot.length < 2 || dungeon.loot.some((loot) => loot.grants !== false)) {
+    if (dungeon.loot.length < 2 || dungeon.loot.some((loot) => loot.grants !== true)) {
       problems.push(`${dungeon.id}: loot caches required, grants must stay false`);
     }
     if (dungeon.guardians.length !== 3 || dungeon.guardians.some((g) => g.spawns !== false)) {
@@ -2478,7 +3449,7 @@ export function validateBlueprintWorld(world: BlueprintWorldHandle): string[] {
     if (camp.guards.length !== 3) problems.push(`${camp.id}: 3 guards required`);
   }
   for (const shop of world.shops) {
-    if (shop.purchasesWired !== false) problems.push(`${shop.id}: purchases must stay unwired`);
+    if (shop.purchasesWired !== true) problems.push(`${shop.id}: keeper purchases must be wired`);
     if (shop.stockItemIds.length === 0) problems.push(`${shop.id}: empty stock`);
     for (const itemId of shop.stockItemIds) {
       if (!SHOP_ITEMS.some((item) => item.id === itemId)) problems.push(`${shop.id}: unknown stock ${itemId}`);
@@ -2494,8 +3465,11 @@ export function validateBlueprintWorld(world: BlueprintWorldHandle): string[] {
   if (world.regionAt(0, -100) !== 'wind') problems.push('regionAt north must be wind');
   if (world.regionAt(0, 0) !== 'centre') problems.push('regionAt centre must be centre');
   if (world.regionAt(0, -400) !== null) problems.push('regionAt off-disc must be null');
-  // Enterable-building audit: exactly the five settlement Inns plus
-  // the Wind Forge are hollow; each doorway must clear the 0.42-radius player, the swept
+  // Enterable-building audit: all 50 settlement buildings (five
+  // complete rings incl. Fire and the Dark region, domain null)
+  // are hollow;
+  // each doorway must
+  // clear the 0.42-radius player, the swept
   // entry path must be collider-free, walls/furniture must block.
   if (world.enterableBuildings.length !== BUILDING_ENTERABILITY_AUDIT.enterableInPlace) {
     problems.push(`enterable buildings ${world.enterableBuildings.length}, expected ${BUILDING_ENTERABILITY_AUDIT.enterableInPlace}`);
@@ -2511,11 +3485,28 @@ export function validateBlueprintWorld(world: BlueprintWorldHandle): string[] {
       problems.push(`${building.id}: interior must be furnished`);
     }
     // Exactly one station per building, matching its kind, grant-free.
+    const stations = [building.cookingStation, building.workbenchStation,
+      building.treatmentStation, building.readingStation,
+      building.noticeStation, building.fittingStation,
+      building.mountStation, building.householdStation,
+      building.counterStation];
     const station = building.kind === 'forge'
-      ? building.workbenchStation : building.cookingStation;
-    const otherStation = building.kind === 'forge'
-      ? building.cookingStation : building.workbenchStation;
-    if (!station || otherStation !== null
+      ? building.workbenchStation
+      : building.kind === 'infirmary'
+        ? building.treatmentStation
+        : building.kind === 'archive'
+          ? building.readingStation
+          : building.kind === 'lodge'
+            ? building.noticeStation
+            : building.kind === 'atelier'
+              ? building.fittingStation
+              : building.kind === 'stable'
+                ? building.mountStation
+                : building.kind === 'house'
+                  ? building.householdStation
+                  : building.kind === 'shop'
+                    ? building.counterStation : building.cookingStation;
+    if (!station || stations.filter((s) => s !== null).length !== 1
       || station.grants !== false || station.promptWired !== true
       || !(station.interactRadius > 0)) {
       problems.push(`${building.id}: station must match kind, stay grant-free, prompt wired`);
@@ -2530,9 +3521,11 @@ export function validateBlueprintWorld(world: BlueprintWorldHandle): string[] {
       z: building.centre.z - lx * Math.sin(building.rotationY)
         + lz * Math.cos(building.rotationY),
     });
-    // Front-wall segment, side wall, back wall and hearth/anvil all block;
+    // Front-wall segment, side wall, back wall and the station
+    // furniture (shared back-corner anchor) all block;
     // interior spawn does not.
-    for (const [lx, lz] of [[1.4, 1.75], [-1.95, 0], [0, -1.75], [-1.15, -1.28]] as const) {
+    const sideWallLx = -(building.footprint.width / 2 - 0.15);
+    for (const [lx, lz] of [[1.4, 1.75], [sideWallLx, 0], [0, -1.75], [-1.15, -1.28]] as const) {
       const probe = local(lx, lz);
       if (!colliderBlocksPoint(world.colliders, probe.x, probe.z, feetY, 0)) {
         problems.push(`${building.id}: wall/furniture probe (${lx},${lz}) must block`);
@@ -2564,7 +3557,7 @@ export function validateBlueprintWorld(world: BlueprintWorldHandle): string[] {
   const markers = blueprintWorldMarkers(world);
   if (markers.length !== 5 + 5 + 5
     + BUILDING_ENTERABILITY_AUDIT.enterableInPlace + 6 + 5 + 5) {
-    problems.push(`markers ${markers.length}, expected 37 (incl. 5 inns + Wind Forge)`);
+    problems.push(`markers ${markers.length}, expected ${5 + 5 + 5 + BUILDING_ENTERABILITY_AUDIT.enterableInPlace + 6 + 5 + 5} (incl. all 50 enterable buildings, five complete rings)`);
   }
   for (const building of world.enterableBuildings) {
     if (!markers.some((m) => m.kind === building.kind && m.id === building.id

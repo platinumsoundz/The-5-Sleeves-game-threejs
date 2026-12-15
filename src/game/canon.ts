@@ -31,8 +31,8 @@ export const DOMAINS: Record<ElementDomain, DomainInfo> = {
     color: '#22c55e',
     hex: 0x22c55e,
     emissiveHex: 0x16a34a,
-    abilityName: 'Gale Sleeve Arc',
-    description: 'Ajaye’s signature green Sleeve current — high-speed gale projectiles and agile bursts.',
+    abilityName: 'Gale Push',
+    description: 'Ajaye’s signature green Sleeve current — Gale Push shoves threats back and rattles their guard [K].',
   },
   water: {
     id: 'water',
@@ -41,8 +41,8 @@ export const DOMAINS: Record<ElementDomain, DomainInfo> = {
     color: '#38bdf8',
     hex: 0x38bdf8,
     emissiveHex: 0x0284c7,
-    abilityName: 'Tidal Surge',
-    description: 'Focused hydro wave that slows corrupted threats and restores Sleeve flow.',
+    abilityName: 'Tide Snare',
+    description: 'Tide Snare binds a corrupted threat in dragging water, near-stopping it [K].',
   },
   earth: {
     id: 'earth',
@@ -51,8 +51,8 @@ export const DOMAINS: Record<ElementDomain, DomainInfo> = {
     color: '#f59e0b',
     hex: 0xf59e0b,
     emissiveHex: 0xd97706,
-    abilityName: 'Basalt Shockwave',
-    description: 'Heavy kinetic impact that shatters armour and fortifies stance.',
+    abilityName: 'Bulwark',
+    description: 'Bulwark shockwave breaks guards around you and raises a basalt shield [K].',
   },
   fire: {
     id: 'fire',
@@ -62,7 +62,7 @@ export const DOMAINS: Record<ElementDomain, DomainInfo> = {
     hex: 0xf97316,
     emissiveHex: 0xea580c,
     abilityName: 'Ember Lance',
-    description: 'High-damage thermal bolt forged from post-collapse forge coils.',
+    description: 'Ember Lance pierces through threats and leaves embers burning [K].',
   },
   cipher: {
     id: 'cipher',

@@ -1,8 +1,9 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { soundFX } from '../game/audio';
 import { iconPath, regionBgm } from '../game/animIconsAudio';
 import {
-  applyModToSettings, claimCaravanAid, exportProgressionBundle,
+  applyModToSettings, claimCaravanAid, clearModOverlay,
+  exportProgressionBundle, modOverlayActive,
   exportSettingsMod, importProgressionBundle, loadCrossGameProgression,
   progressionFromRecords, saveCrossGameProgression, todaysCaravans,
 } from '../game/hostLinks';
@@ -52,6 +53,18 @@ export const HostLinksPanel: React.FC<Props> = ({
     : stats.zoneId === 'ashlands' ? 'fire'
       : stats.zoneId === 'tower-sector' ? 'tower' : 'centre';
   const bgm = regionBgm(zoneRegion);
+
+  // Gate closes (leaving menu/story for fighting/arena/raid/…): the
+  // transient mod overlay restores the player's own settings exactly.
+  // It is also stripped before persistence, so it never survives reload.
+  useEffect(() => {
+    if (modOverlayActive(settings) && mode !== 'menu' && mode !== 'story') {
+      onSettingsChange(clearModOverlay(settings));
+      setNotice('Offline mod overlay removed — your own settings are restored.');
+    }
+    // Deps are mode-only on purpose: settings/onSettingsChange are read
+    // at gate-close time, not tracked (react-hooks plugin not installed).
+  }, [mode]);
 
   const say = (message: string, ok: boolean) => {
     setNotice(message);
@@ -175,9 +188,11 @@ export const HostLinksPanel: React.FC<Props> = ({
         <h2 id="host-mods" className="sleeves-heading">Offline Personal Mods</h2>
         <p className="sleeves-note mt-2">
           Declarative settings tweaks only (.platinum-mod.json), offline and
-          owner-matched — never online, ranked or multiplayer, and never
-          stats or currency. No Sanctuary account is wired into this build
-          yet, so type the same owner id the mod file carries.
+          owner-matched — never online, ranked or multiplayer, never for
+          guests or another account, and never stats or currency. Applied
+          tweaks are a temporary overlay: never saved, and removed when
+          you leave menu/story play. No Sanctuary account is wired into
+          this build yet, so type the same owner id the mod file carries.
         </p>
         <label className="mt-3 flex items-center gap-2 text-xs">
           Owner id
@@ -227,11 +242,24 @@ export const HostLinksPanel: React.FC<Props> = ({
                 const result = applyModToSettings({
                   modText: text, ownerAccountId: ownerId, mode, settings,
                 });
-                if (result.ok) onSettingsChange(result.settings);
+                if (result.ok && result.transient) onSettingsChange(result.settings);
                 say(result.message, result.ok);
               });
             }}
           />
+          {modOverlayActive(settings) && (
+            <button
+              type="button"
+              className="sleeves-chip"
+              style={{ minHeight: 44 }}
+              onClick={() => {
+                onSettingsChange(clearModOverlay(settings));
+                say('Mod overlay removed — your own settings are restored.', true);
+              }}
+            >
+              Remove mod overlay ({settings.modOverlay?.appliedTweaks.length ?? 0} tweaks)
+            </button>
+          )}
         </div>
       </section>
 

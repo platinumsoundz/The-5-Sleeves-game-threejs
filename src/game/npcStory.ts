@@ -4,8 +4,8 @@
 // This extends the incumbents rather than replacing them:
 //   - the five friendly NPCs built in worldBuilder.ts (Scout, Dr. Sera,
 //     Armorer Kael, two Sentries) keep their ids, roles and meshes;
-//   - questChain.ts still owns the playable Book One chain (Chapters
-//     I–VI) and its one-line quest guidance (questDialogueLine), which
+//   - questChain.ts still owns the playable sector chain (Chapters
+//     I–X) and its one-line quest guidance (questDialogueLine), which
 //     aiHandler.getStoryDialogue still uses for ambient comms;
 //   - atlasMirror.ts still owns Blueprint A geometry. Chapters here only
 //     reference its ids (training-yard, sector-*, settlement-*, tower-*).
@@ -14,10 +14,10 @@
 // the Training Yard, (2) a deterministic daily schedule per NPC that
 // aiHandler follows for free-duty movement (no Math.random), and
 // (3) one story chapter per region — the Training Yard centre and the
-// Wind/Water/Earth/Fire/Dark sectors. Only the Wind chapter is playable
-// today (it is the existing quest chain); the other sector chapters are
-// honestly labelled previews, because sector travel is still gated
-// (see docs/BLUEPRINT-A-ATLAS.md). Nothing here moves the player,
+// Wind/Water/Earth/Fire/Dark sectors. Wind (I–VI), Water (VII), Earth
+// (VIII), Fire (IX) and the Dark region (X) are playable quest chapters
+// deriving from liveStations counters; this panel only reads their
+// completion. Nothing here moves the player,
 // unlocks travel or grants currency/items/XP/stats: every reward is a
 // display-only commendation label.
 //
@@ -544,15 +544,15 @@ export const REGION_CHAPTERS: readonly RegionChapter[] = [
     settlementId: 'settlement-water',
     towerId: 'tower-water',
     domain: 'water',
-    title: 'Preview · The Water Sector',
-    summary: 'East along the 72° spoke: the Water Settlement and its tower, where storm-water and Sleeve flow are the same problem. Preview only — sector travel is still gated.',
+    title: 'VII · The Tide Road (Water Sector)',
+    summary: 'East along the 72° spoke: reach the Water Settlement, solve the Tideworn Grotto, recover station caches and ride the Rebind line home. Playable once Tower 01 is stabilised.',
     beats: [
       'The Water pylon already hums in the settlement; its home sector is another matter.',
       'Cipher reads the harmonics but stays an ally, never a selectable domain.',
       'Stabilise, do not fix: a held tide, not a drained sea.',
     ],
-    questIds: [],
-    rewardLabel: 'Commendation: Tide Reader (display only, preview)',
+    questIds: ['water-arrive', 'water-grotto', 'water-caches', 'water-return'],
+    rewardLabel: 'Commendation: Tide Road Complete (display only)',
   },
   {
     id: 'chapter-earth',
@@ -560,15 +560,15 @@ export const REGION_CHAPTERS: readonly RegionChapter[] = [
     settlementId: 'settlement-earth',
     towerId: 'tower-earth',
     domain: 'earth',
-    title: 'Preview · The Earth Sector',
-    summary: 'South-east along the 144° spoke: basalt, ash and the Earth Settlement, where holding ground is literal. Preview only — sector travel is still gated.',
+    title: 'VIII · The Basalt Road (Earth Sector)',
+    summary: 'South-east along the 144° spoke: reach the Earth Settlement where Oscar, the Earth ally, debuts in-world; solve the Basalt Deep Cave, recover Earth caches and ride the line onward. Playable after the Tide Road.',
     beats: [
-      'Earth pylons fortify stance; Earth settlements fortify each other.',
+      'Oscar debuts at the Earth Settlement — orders in Field Systems, damage nonlethal.',
       'Sensei’s rule travels: first-to-3, nonlethal, even far from the yard.',
       'Stabilise, do not fix: shored walls, not a rebuilt world.',
     ],
-    questIds: [],
-    rewardLabel: 'Commendation: Basalt Holder (display only, preview)',
+    questIds: ['earth-arrive', 'earth-cave', 'earth-caches', 'earth-return'],
+    rewardLabel: 'Commendation: Basalt Road Complete (display only)',
   },
   {
     id: 'chapter-fire',
@@ -576,15 +576,15 @@ export const REGION_CHAPTERS: readonly RegionChapter[] = [
     settlementId: 'settlement-fire',
     towerId: 'tower-fire',
     domain: 'fire',
-    title: 'Preview · The Fire Sector',
-    summary: 'South-west along the 216° spoke: forge coils and the Fire Settlement, where every held line is tempered. Preview only — sector travel is still gated.',
+    title: 'IX · The Ember Road (Fire Sector)',
+    summary: 'South-west along the 216° spoke: reach the Fire Settlement where Reegan, the Fire ally, debuts in-world; solve the Embervein Dungeon, recover Fire caches and ride the line onward. Playable after the Basalt Road.',
     beats: [
-      'Fire is a domain; the forge is a craft. Neither is a shortcut.',
+      'Reegan debuts at the Fire Settlement — trust earned on the road, damage nonlethal.',
       'Ajaye’s green Sleeve stays on his left forearm in every sector.',
       'Stabilise, do not fix: a banked fire, not a burned-out one.',
     ],
-    questIds: [],
-    rewardLabel: 'Commendation: Ember Keeper (display only, preview)',
+    questIds: ['fire-arrive', 'fire-dungeon', 'fire-caches', 'fire-return'],
+    rewardLabel: 'Commendation: Ember Road Complete (display only)',
   },
   {
     id: 'chapter-dark',
@@ -592,15 +592,15 @@ export const REGION_CHAPTERS: readonly RegionChapter[] = [
     settlementId: 'settlement-dark',
     towerId: 'tower-dark',
     domain: null,
-    title: 'Preview · The Dark Sector',
-    summary: 'North-west along the 288° spoke: the Dark Settlement and Dark Tower. Dark is a Darkness-spirit identity and a region on the disc — never a domain, never selectable. Preview only.',
+    title: 'X · The Mist Road (Dark Region)',
+    summary: 'North-west along the 288° spoke: reach the Dark Settlement, solve the Mistbound Hollow, recover Dark-region caches and ride the line home. Dark is a Darkness-spirit identity and a region — never a domain, never selectable. Lex guides by comms/panel only. Playable after the Ember Road.',
     beats: [
-      'Dark has a sector, settlement, road and tower — and domain: null on every one.',
-      'The Cipher scanner stays locked until the story bond is earned; Dark is not a way around that.',
+      'Dark has a region, settlement, road and tower — and domain: null on every one.',
+      'Lex is panel/voice only here; Cipher stays non-playable, present only after the first tower.',
       'Stabilise, do not fix: some shadows are held, not banished.',
     ],
-    questIds: [],
-    rewardLabel: 'Commendation: Shadow Holder (display only, preview)',
+    questIds: ['dark-arrive', 'dark-hollow', 'dark-caches', 'dark-return'],
+    rewardLabel: 'Commendation: Mist Road Complete (display only)',
   },
 ];
 
@@ -612,15 +612,20 @@ export interface ChapterProgress {
 export type ChapterStatus = 'complete' | 'active' | 'preview' | 'locked-preview';
 
 /**
- * Derived chapter status — no new save fields. The Wind chapter tracks
- * the existing quest chain; preview chapters open for reading once
- * Tower 01 is stabilised (they are readable before, just locked in
- * story terms) and never claim to be playable.
+ * Derived chapter status — no new save fields. Playable sector
+ * chapters track questChain completion; roads beyond Wind read as
+ * locked until Tower 01 is stabilised.
  */
 export function chapterStatus(chapter: RegionChapter, progress: ChapterProgress): ChapterStatus {
   if (chapter.questIds.length > 0) {
     const done = chapter.questIds.filter((id) => progress.completedQuestIds.includes(id)).length;
-    return done >= chapter.questIds.length ? 'complete' : 'active';
+    if (done >= chapter.questIds.length) return 'complete';
+    // Sector roads beyond Wind open after Tower 01; before that they
+    // read as locked (banked progress still counts later).
+    if (chapter.id !== 'chapter-wind' && !progress.towerStabilized) {
+      return 'locked-preview';
+    }
+    return 'active';
   }
   if (chapter.id === 'chapter-training-yard') return 'active';
   return progress.towerStabilized ? 'preview' : 'locked-preview';
@@ -630,8 +635,8 @@ export function chapterStatusLabel(status: ChapterStatus): string {
   switch (status) {
     case 'complete': return 'Complete';
     case 'active': return 'Active';
-    case 'preview': return 'Preview — travel gated';
-    case 'locked-preview': return 'Preview — stabilise Tower 01 first';
+    case 'preview': return 'Preview';
+    case 'locked-preview': return 'Locked — stabilise Tower 01 first';
   }
 }
 
