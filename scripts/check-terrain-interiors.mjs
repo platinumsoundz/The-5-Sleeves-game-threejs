@@ -48,16 +48,70 @@ check(field.heights.length === 113 * 113, 'heightfield grid baked 113x113');
 check(Math.abs(mod.sampleHeightfield(field, lake.x, lake.z) - mod.terrainHeightAt(lake.x, lake.z)) < 0.6, 'heightfield sample tracks analytic height');
 
 const surfaces = mod.buildTerrainSurfaces();
-check(surfaces.group.children.length === 4, 'water/lava discs + rims built');
+check(surfaces.group.children.length === 8, 'water/lava discs + rims + wet bands + foam/ember rings built');
+const surfaceNames = surfaces.group.children.map((m) => m.name);
+check(surfaceNames.some((n) => n.endsWith('-shore-foam'))
+  && surfaceNames.some((n) => n.endsWith('-wet-band'))
+  && surfaceNames.some((n) => n.endsWith('-ember-seam')),
+  'shore foam, wet band and ember seam present');
 surfaces.update(1.25);
 check(true, 'surface material time update runs');
+const frozenAt = surfaces.group.children[0].material.uniforms.uTime.value;
+surfaces.update(9.5, true);
+check(surfaces.group.children[0].material.uniforms.uTime.value === frozenAt,
+  'reduced motion freezes water/lava shader clock');
+
+// Warped fBm + ridged detail + moisture (mirrors 3d terrain.js).
+check(JSON.stringify(mod.terrainDetailAt(40, -70))
+  === JSON.stringify(mod.terrainDetailAt(40, -70)), 'terrain detail deterministic');
+let wet = 0, samples = 0;
+for (let x = -140; x <= 140; x += 10) {
+  for (let z = -140; z <= 140; z += 10) {
+    if (Math.hypot(x, z) > 146) continue;
+    const d = mod.terrainDetailAt(x, z);
+    if (!(d.detail >= -1 && d.detail <= 1 && d.ridge >= 0 && d.ridge <= 1
+      && d.moisture >= 0 && d.moisture <= 1)) throw new Error('detail out of range');
+    if (d.moisture > 0.52) wet++;
+    samples++;
+  }
+}
+check(wet / samples > 0.25 && wet / samples < 0.75,
+  `moisture is a real biome axis (wet frac ${(wet / samples).toFixed(2)})`);
+check(mod.terrainHeightAt(0, 0) === 0, 'detail keeps flat centre at 0');
+
+// Vertex colour ecotone: steep != flat, high != low, shore != inland,
+// road verge != wilds; all channels finite tints.
+const flatCol = mod.terrainVertexColorAt(50, -50, 1, 0);
+check(flatCol.every(Number.isFinite), 'vertex colour finite');
+check(JSON.stringify(flatCol) !== JSON.stringify(mod.terrainVertexColorAt(50, -50, 1, 1.6)),
+  'steep ground colours as rock');
+check(JSON.stringify(flatCol) !== JSON.stringify(mod.terrainVertexColorAt(50, -50, 12, 0)),
+  'high ground colours as snow cap');
+check(JSON.stringify(mod.terrainVertexColorAt(lake.x + lake.radius + 2, lake.z, 1, 0))
+  !== JSON.stringify(mod.terrainVertexColorAt(lake.x + lake.radius + 30, lake.z, 1, 0)),
+  'shoreline wet/sand band colours differ from inland');
+check(JSON.stringify(mod.terrainVertexColorAt(2.4, -90, 1, 0))
+  !== JSON.stringify(mod.terrainVertexColorAt(24, -90, 1, 0)),
+  'road verge wear colours differ from wilds');
 
 const interiors = mod.buildInteriors(mod.terrainHeightAt);
-check(interiors.length === 2, 'dojo + lodge built');
+check(interiors.length === 12, 'dojo + lodge + 5 halls + 5 tower chambers built');
 for (const interior of interiors) {
-  check(interior.layout.domain === null, `${interior.layout.id} claims no domain`);
+  check(interior.layout.affiliation === 'dark' || interior.layout.affiliation === 'centre' ? interior.layout.domain === null : interior.layout.domain === interior.layout.affiliation, `${interior.layout.id} domain canon`);
   check(interior.colliders.length >= 8, `${interior.layout.id} colliders merged (${interior.colliders.length})`);
   check(interior.group.children.length >= 15, `${interior.layout.id} dressed meshes (${interior.group.children.length})`);
-  check(Math.abs(interior.spawn.x - interior.layout.origin.x) < 1.2, `${interior.layout.id} spawn aligns with doorway`);
+  // Doorway alignment in room-local space: spawn sits on the
+  // doorway axis inside, exit beyond it on the same axis (rooms
+  // rotate to face their settlement/tower, so world x alone lies).
+  const rot = interior.layout.rotationY ?? 0;
+  const toLocal = (pt) => {
+    const dx = pt.x - interior.layout.origin.x;
+    const dz = pt.z - interior.layout.origin.z;
+    return { x: dx * Math.cos(rot) - dz * Math.sin(rot), z: dx * Math.sin(rot) + dz * Math.cos(rot) };
+  };
+  const spawnLocal = toLocal(interior.spawn);
+  const exitLocal = toLocal(interior.exit);
+  check(Math.abs(spawnLocal.x) < 1.2 && spawnLocal.z > 0 && exitLocal.z > spawnLocal.z,
+    `${interior.layout.id} spawn aligns with doorway`);
 }
 console.log(`\n${passed}/${passed} terrain-interiors checks passed`);

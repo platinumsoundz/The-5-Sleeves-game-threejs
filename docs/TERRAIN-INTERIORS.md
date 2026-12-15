@@ -50,6 +50,18 @@ update and scale movement / apply damage over time / clamp to
 - Flagged, not wired: doorway entry/exit triggers (spawn/exit points
   are on each `BuiltInterior`), NPC placement, any reward — interiors
   grant nothing; rewards stay display-only elsewhere.
+- These 12 rooms are annexes beside their anchors. The settlement
+  buildings themselves were all solid scenery until 2026-12-15, when
+  the Wind Inn became the first enterable in place, followed by the
+  Water Inn, the Earth Inn, the Fire Inn and then the Dark-region
+  Inn, then the Wind Forge workshop (6/50; Dark is a
+  Darkness-spirit region, not a domain, and its inn handle/marker
+  carry `domain: null`; hollow walls, furnished, wired hearth
+  cooking / forge workbench prompts, indoor disaster shelter + map
+  markers; see `docs/BLUEPRINT-WORLD.md` building enterability
+  audit).
+  The other 44 buildings and 5 tower shafts remain solid scenery —
+  do not describe them as enterable.
 
 ## Checks
 

@@ -67,6 +67,7 @@ import { SkillTreeModal } from './SkillTreeModal';
 import { useI18n } from '../i18n/i18n';
 import { useAnnounce, useFocusTrap } from './accessibility';
 import { UnityBackground } from './UnityBackground';
+import { RarityTag } from './RarityTag';
 
 interface StoryHUDProps {
   stats: PlayerStats;
@@ -75,6 +76,7 @@ interface StoryHUDProps {
   bossStatus: BossStatus;
   damageNumbers: DamageNumber[];
   minimap: MinimapSnapshot;
+  homeMarker?: { label: string; x: number; z: number } | null;
   cipherLogs: CipherLogEntry[];
   cipherOpen: boolean;
   shopOpen: boolean;
@@ -86,7 +88,9 @@ interface StoryHUDProps {
   onToggleSkills: () => void;
   onBuyItem: (itemId: string) => void;
   onCraftItem: (recipeId: string) => void;
-  onUseConsumable: (kind: 'med' | 'cell' | 'antidote' | 'trauma' | 'stamina' | 'battery') => void;
+  onFieldToolAction: (action: 'buy-tool' | 'buy-bait' | 'cook' | 'eat' | 'sell', id: string) => void;
+  onGatheringAction: (action: 'buy-tool' | 'buy-seed' | 'craft' | 'eat' | 'sell', id: string) => void;
+  onUseConsumable: (kind: 'med' | 'cell' | 'antidote' | 'trauma' | 'stamina' | 'battery' | 'food' | 'drink' | 'mask') => void;
   onUnlockSkill: (id: SkillId) => void;
   onToggleModule: (id: ModuleId) => void;
   onSelectWeapon: (id?: WeaponId) => void;
@@ -143,6 +147,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
   bossStatus,
   damageNumbers,
   minimap,
+  homeMarker,
   cipherLogs,
   cipherOpen,
   shopOpen,
@@ -154,6 +159,8 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
   onToggleSkills,
   onBuyItem,
   onCraftItem,
+  onFieldToolAction,
+  onGatheringAction,
   onUseConsumable,
   onUnlockSkill,
   onToggleModule,
@@ -293,6 +300,20 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                 {activeZone.name}
               </span>
               <span className="text-sky-300">{weatherMeta.label}</span>
+              {stats.disasterPhase && stats.disasterPhase !== 'none' && (
+                <span
+                  role="alert"
+                  className={`ml-2 rounded border px-1.5 py-0.5 font-bold ${
+                    stats.disasterPhase === 'watch'
+                      ? 'border-amber-400/60 bg-amber-950/70 text-amber-200'
+                      : 'border-red-400/70 bg-red-950/80 text-red-200 animate-pulse'
+                  }`}
+                >
+                  ⚠ {String(stats.disasterKind || 'disaster').replace(/-/g, ' ').toUpperCase()}{' '}
+                  {stats.disasterPhase.toUpperCase()} · {stats.disasterSecondsLeft ?? 0}s
+                  {stats.disasterSheltered ? ' · SHELTERED' : ' · SEEK SHELTER'}
+                </span>
+              )}
             </div>
 
             {/* HP */}
@@ -353,6 +374,31 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
               </div>
             </div>
 
+            {/* Hunger, thirst and scent (game/survival.ts) */}
+            <div className="mt-1.5">
+              <div className="flex justify-between text-[10px] tabular-nums text-zinc-400">
+                <span>Hunger{stats.survivalDebuff ? ` · ${stats.survivalDebuff}` : ''}</span>
+                <span>{Math.round(stats.hunger)} / 100</span>
+              </div>
+              <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800" role="progressbar" aria-label="Hunger" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(stats.hunger)}>
+                <div className={`h-full transition-all duration-150 ${stats.hunger <= 15 ? 'bg-rose-500' : 'bg-orange-400'}`} style={{ width: `${Math.max(0, Math.min(100, stats.hunger))}%` }} />
+              </div>
+              <div className="mt-1 flex justify-between text-[10px] tabular-nums text-zinc-400">
+                <span>Thirst</span>
+                <span>{Math.round(stats.thirst)} / 100</span>
+              </div>
+              <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800" role="progressbar" aria-label="Thirst" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(stats.thirst)}>
+                <div className={`h-full transition-all duration-150 ${stats.thirst <= 15 ? 'bg-rose-500' : 'bg-sky-400'}`} style={{ width: `${Math.max(0, Math.min(100, stats.thirst))}%` }} />
+              </div>
+              <div
+                className="mt-1 text-[10px] font-semibold uppercase tracking-wide text-zinc-300"
+                role="status"
+                aria-label={`${stats.scentLabel}. Hunger ${Math.round(stats.hunger)} percent, thirst ${Math.round(stats.thirst)} percent${stats.survivalDebuff ? `. ${stats.survivalDebuff}` : ''}`}
+              >
+                {stats.scentLabel}
+              </div>
+            </div>
+
             {/* Bio-Status & Contamination */}
             <div className="mt-1.5">
               <div className="flex items-center justify-between text-[10px]">
@@ -395,7 +441,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                 title="Cycle Weapon [Tab]"
               >
                 <Crosshair className="h-2.5 w-2.5" />
-                {activeWeapon.name} [Tab]
+                {activeWeapon.name} <RarityTag rarity={activeWeapon.rarity} /> [Tab]
               </button>
             </div>
 
@@ -547,7 +593,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
               )}
             </div>
 
-            <Minimap snapshot={minimap} />
+            <Minimap snapshot={minimap} homeMarker={homeMarker} />
           </div>
         </div>
 
@@ -579,6 +625,8 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
             stats={stats}
             onBuyItem={onBuyItem}
             onCraftItem={onCraftItem}
+            onFieldToolAction={onFieldToolAction}
+            onGatheringAction={onGatheringAction}
             onUseConsumable={onUseConsumable}
             onOpenMarketplace={onOpenMarketplace}
             onClose={onToggleShop}
@@ -1021,6 +1069,33 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                   >
                     <BatteryCharging className="h-3 w-3" />
                     <span>[I] {Math.round(stats.batteryCharge)}%</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onUseConsumable('food')}
+                    disabled={!Object.entries(stats.survivalItems).some(([id, count]) => count > 0 && ['forage-berries', 'trail-rations', 'hearty-stew'].includes(id))}
+                    title="Eat best carried food [7] — forage or buy more in the shop"
+                    className="flex items-center gap-1 rounded-lg border border-orange-500/40 bg-orange-950/40 px-2 py-1 text-xs font-semibold text-orange-300 hover:border-orange-400 disabled:opacity-40"
+                  >
+                    <span>[7] Eat {(['forage-berries', 'trail-rations', 'hearty-stew'].reduce((sum, id) => sum + (stats.survivalItems[id] || 0), 0))}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onUseConsumable('drink')}
+                    disabled={!Object.entries(stats.survivalItems).some(([id, count]) => count > 0 && ['water-flask', 'spring-water'].includes(id))}
+                    title="Drink best carried water [8] — refill free at wells, ponds and springs"
+                    className="flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-950/40 px-2 py-1 text-xs font-semibold text-sky-300 hover:border-sky-400 disabled:opacity-40"
+                  >
+                    <span>[8] Drink {(['water-flask', 'spring-water'].reduce((sum, id) => sum + (stats.survivalItems[id] || 0), 0))}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onUseConsumable('mask')}
+                    disabled={!(stats.survivalItems['herb-scent-mask'] > 0)}
+                    title="Herb scent mask [9] — masks your scent for 3 minutes"
+                    className="flex items-center gap-1 rounded-lg border border-teal-500/40 bg-teal-950/40 px-2 py-1 text-xs font-semibold text-teal-300 hover:border-teal-400 disabled:opacity-40"
+                  >
+                    <span>[9] Mask {stats.survivalItems['herb-scent-mask'] || 0}</span>
                   </button>
                   <button
                     type="button"

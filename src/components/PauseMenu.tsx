@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Camera, GraduationCap, Home, Play, Settings, Tablet, Clapperboard } from 'lucide-react';
+import { Camera, GraduationCap, Home, Play, Settings, Shield, Tablet, Clapperboard } from 'lucide-react';
 import { UnityBackground } from './UnityBackground';
 import { useFocusTrap } from './accessibility';
 import { useI18n } from '../i18n/i18n';
@@ -22,13 +22,14 @@ interface PauseMenuProps {
   onQuitToTitle: () => void;
   /** Story-only extras; omit outside story. */
   onSleeveScreen?: () => void;
+  onArmoury?: () => void;
   onStoryScene?: () => void;
   onPhoto?: () => void;
 }
 
 export const PauseMenu: React.FC<PauseMenuProps> = ({
   mode, onResume, onSettings, onHowToPlay, onQuitToMenu, onQuitToTitle,
-  onSleeveScreen, onStoryScene, onPhoto,
+  onSleeveScreen, onArmoury, onStoryScene, onPhoto,
 }) => {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const resumeRef = useRef<HTMLButtonElement | null>(null);
@@ -86,6 +87,11 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
             {onSleeveScreen && (
               <button type="button" onClick={onSleeveScreen} className="sleeves-title-btn">
                 <Tablet aria-hidden="true" className="h-5 w-5" /> Sleeve Screen
+              </button>
+            )}
+            {onArmoury && (
+              <button type="button" onClick={onArmoury} className="sleeves-title-btn">
+                <Shield aria-hidden="true" className="h-5 w-5" /> Armoury
               </button>
             )}
             {onStoryScene && (

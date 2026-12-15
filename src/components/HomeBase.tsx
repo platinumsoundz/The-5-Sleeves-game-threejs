@@ -24,6 +24,11 @@ import {
   type HomeBaseRotation,
   type HomeBaseState,
 } from '../game/homeBase';
+import {
+  BASE_PIECES, BASE_PLOTS, applyBaseIntent, baseGridForTier, baseHomeMarker,
+  basePieceById, basePieceCells, baseSummary, planFastTravelHome, sanitizeBase,
+  type BaseIntent,
+} from '../game/baseBuilding';
 import { UnityBackground } from './UnityBackground';
 import { useFocusTrap } from './accessibility';
 
@@ -33,6 +38,10 @@ interface HomeBasePanelProps {
   /** Persist + apply a change; returns false if storage refused the write. */
   onChange: (next: HomeBaseState) => boolean;
   onClose: () => void;
+  /** Shard balance for base building (never converts to credits). */
+  shards?: number;
+  /** Apply a judged Shard charge/refund; false refuses the whole change. */
+  onAdjustShards?: (delta: number) => boolean;
 }
 
 /**
@@ -47,7 +56,7 @@ interface HomeBasePanelProps {
  * reduced-motion needs no separate path.
  */
 export const HomeBasePanel: React.FC<HomeBasePanelProps> = ({
-  state, milestones, onChange, onClose,
+  state, milestones, onChange, onClose, shards = 0, onAdjustShards,
 }) => {
   const [category, setCategory] = useState<HomeBaseCategory | 'all'>('all');
   const [affinity, setAffinity] = useState<HomeBaseAffinity | 'all'>('all');
@@ -397,13 +406,272 @@ export const HomeBasePanel: React.FC<HomeBasePanelProps> = ({
         {visible.length === 0 && (
           <p className="sleeves-note mt-4">No pieces match those filters yet.</p>
         )}
+        <BaseBuildingSection
+          state={state}
+          onChange={onChange}
+          shards={shards}
+          onAdjustShards={onAdjustShards}
+        />
         <p className="sleeves-note mt-4">
-          The plot is a display shell on this device: pieces never grant rest,
+          The display plot above is a shell on this device: pieces never grant rest,
           storage, crafting or combat bonuses, and there is no visiting,
           sharing or online housing yet. Unlocks are banked once earned, so a
           story reset or New Game+ loop never re-locks your base.
         </p>
       </div>
     </div>
+  );
+};
+
+const BASE_ACTOR = { id: 'local-player', inParty: false } as const;
+
+/**
+ * Claim a house + base building (baseBuilding.ts, shared seeded design
+ * with the 3D game). Costs Shards — in-game only, never credits. Local/
+ * offline enforcement; online building will need server verification.
+ * The home is marked ⌂ on the minimap disc; fast travel home is judged
+ * by planFastTravelHome (live travel is not approved yet).
+ */
+const BaseBuildingSection: React.FC<{
+  state: HomeBaseState;
+  onChange: (next: HomeBaseState) => boolean;
+  shards: number;
+  onAdjustShards?: (delta: number) => boolean;
+}> = ({ state, onChange, shards, onAdjustShards }) => {
+  const [selectedPieceId, setSelectedPieceId] = useState<string | null>(null);
+  const [confirmAbandon, setConfirmAbandon] = useState(false);
+  const [memberId, setMemberId] = useState('');
+  const [notice, setNotice] = useState('');
+  const base = sanitizeBase(state.base);
+  const marker = baseHomeMarker(base);
+
+  const applyIntent = (intent: BaseIntent, success: string) => {
+    const result = applyBaseIntent(base, { kind: 'shards', balance: shards },
+      BASE_ACTOR, intent, { mode: 'offline', now: Date.now() });
+    if (!result.ok) { setNotice(result.message); return; }
+    const delta = result.refunded - result.charged;
+    if (delta !== 0 && !(onAdjustShards?.(delta) ?? false)) {
+      setNotice('Shard balance could not be updated — nothing was built or charged.');
+      return;
+    }
+    const next: HomeBaseState = { ...state };
+    if (result.state.claim) next.base = result.state;
+    else delete next.base;
+    const persisted = onChange(next);
+    setConfirmAbandon(false);
+    setNotice(persisted ? success
+      : `${success} (Storage unavailable, so this may not persist on this device.)`);
+  };
+
+  const grid = baseGridForTier(base.tier);
+  const occupancy = new Map<string, (typeof base.pieces)[number]>();
+  for (const placed of base.pieces) {
+    for (const cell of basePieceCells(placed) ?? []) {
+      const key = `${cell.x},${cell.y}`;
+      if (basePieceById(placed.pieceId)?.layer === 'object' || !occupancy.has(key)) {
+        occupancy.set(key, placed);
+      }
+    }
+  }
+
+  return (
+    <section aria-label="Claim a house and base building" className="mt-6">
+      <h3 className="text-base font-bold text-white">⌂ Claim a House · Base Building</h3>
+      <p className="sleeves-note mt-1">
+        Claim one house plot at a Blueprint A settlement, then build floors,
+        walls, furniture and nonlethal defences with Shards (in-game only;
+        never converts to credits or any paid balance). Set the lock, visitor
+        access and party access, and name co-owners and guests. Dark is a
+        region, not a domain; Cipher is never a building piece.
+      </p>
+      <p className="mt-2 text-sm text-amber-200" role="status">
+        {baseSummary(base, BASE_ACTOR)} · {shards} Shards
+        {marker ? ` · ⌂ ${marker.label} (${marker.x}, ${marker.z})` : ''}
+      </p>
+      {!base.claim && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {BASE_PLOTS.map((plot) => (
+            <button
+              key={plot.id}
+              type="button"
+              disabled={shards < plot.claimCost.shards}
+              aria-label={`Claim ${plot.label} for ${plot.claimCost.shards} Shards`}
+              onClick={() => applyIntent(
+                { type: 'claim', plotId: plot.id },
+                `${plot.label} claimed. Build floors first, then walls and furniture.`)}
+              className="sleeves-chip"
+            >
+              Claim {plot.label} · {plot.claimCost.shards} Shards
+            </button>
+          ))}
+        </div>
+      )}
+      {base.claim && (
+        <>
+          <div
+            role="group"
+            aria-label={`House plot grid, ${grid.cols} columns by ${grid.rows} rows. Each cell is a button.`}
+            className="mt-3 grid gap-1"
+            style={{ gridTemplateColumns: `repeat(${grid.cols}, minmax(44px, 1fr))` }}
+          >
+            {Array.from({ length: grid.rows }, (_, y) =>
+              Array.from({ length: grid.cols }, (_, x) => {
+                const placed = occupancy.get(`${x},${y}`);
+                const def = placed ? basePieceById(placed.pieceId) : null;
+                return (
+                  <button
+                    key={`${x},${y}`}
+                    type="button"
+                    aria-label={placed && def
+                      ? `Row ${y + 1}, column ${x + 1}: ${def.name} tier ${placed.tier}. Activate to upgrade it.`
+                      : `Row ${y + 1}, column ${x + 1}: empty. Activate to build the selected piece here.`}
+                    onClick={() => {
+                      if (placed && def) {
+                        applyIntent({ type: 'upgrade-piece', uid: placed.uid },
+                          `${def.name} upgraded to tier ${placed.tier + 1}.`);
+                      } else if (selectedPieceId) {
+                        applyIntent(
+                          { type: 'place', pieceId: selectedPieceId, x, y, rotation: 0 },
+                          `${basePieceById(selectedPieceId)?.name ?? 'Piece'} built.`);
+                      } else {
+                        setNotice('Choose a piece below, then choose a plot cell to build it.');
+                      }
+                    }}
+                    className="min-h-[44px] rounded border border-cyan-300/30 bg-zinc-900/80 text-lg text-cyan-100"
+                  >
+                    {def ? def.glyph : '·'}
+                  </button>
+                );
+              }))}
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Building pieces">
+            {BASE_PIECES.map((piece) => {
+              const tierLocked = piece.minTier > base.tier;
+              return (
+                <button
+                  key={piece.id}
+                  type="button"
+                  disabled={tierLocked || shards < piece.cost.shards}
+                  aria-pressed={selectedPieceId === piece.id}
+                  aria-label={tierLocked
+                    ? `${piece.name} needs plot tier ${piece.minTier}`
+                    : `Select ${piece.name} (${piece.category}) for ${piece.cost.shards} Shards. ${piece.desc}`}
+                  onClick={() => {
+                    setSelectedPieceId(piece.id);
+                    setNotice(`${piece.name} selected — choose a plot cell to build it.`);
+                  }}
+                  className={`sleeves-chip ${selectedPieceId === piece.id ? 'sleeves-chip-active' : ''}`}
+                >
+                  {piece.glyph} {piece.name} · {piece.cost.shards}
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" className="sleeves-chip"
+              aria-label={base.locked
+                ? 'Unlock the house door for guests and visitors'
+                : 'Lock the house door so only owner and co-owners may enter'}
+              onClick={() => applyIntent({ type: 'set-lock', locked: !base.locked },
+                base.locked ? 'Door unlocked.' : 'Door locked.')}>
+              {base.locked ? 'Unlock door' : 'Lock door'}
+            </button>
+            <button type="button" className="sleeves-chip"
+              aria-label="Cycle visitor access: private, party, public"
+              onClick={() => {
+                const order = ['private', 'party', 'public'] as const;
+                const next = order[(order.indexOf(base.access) + 1) % order.length];
+                applyIntent({ type: 'set-access', access: next }, `Visitor access: ${next}.`);
+              }}>
+              Access: {base.access}
+            </button>
+            <button type="button" className="sleeves-chip"
+              aria-label="Cycle party access: none, guest, co-owner"
+              onClick={() => {
+                const order = ['none', 'guest', 'co-owner'] as const;
+                const next = order[(order.indexOf(base.partyAccess) + 1) % order.length];
+                applyIntent({ type: 'set-party-access', partyAccess: next },
+                  `Party members join as: ${next}.`);
+              }}>
+              Party: {base.partyAccess}
+            </button>
+            <button type="button" className="sleeves-chip" disabled={base.tier >= 3}
+              aria-label="Upgrade the plot tier to expand the building grid"
+              onClick={() => applyIntent({ type: 'upgrade-plot' },
+                `Plot upgraded to tier ${base.tier + 1}.`)}>
+              {base.tier >= 3 ? 'Plot tier 3 (max)' : `Upgrade plot to tier ${base.tier + 1}`}
+            </button>
+            <button type="button" className="sleeves-chip"
+              disabled={base.pieces.length === 0}
+              aria-label="Demolish the most recently built piece for a half refund"
+              onClick={() => {
+                const top = base.pieces[base.pieces.length - 1];
+                if (top) {
+                  applyIntent({ type: 'demolish', uid: top.uid },
+                    `${basePieceById(top.pieceId)?.name ?? 'Piece'} demolished; half its cost refunded.`);
+                }
+              }}>
+              Demolish last built
+            </button>
+            <button type="button" className="sleeves-chip"
+              aria-label="Check fast travel to your claimed home"
+              onClick={() => {
+                const plan = planFastTravelHome(base, BASE_ACTOR, { mode: 'offline' });
+                setNotice(plan.ok
+                  ? `Home is ${plan.marker?.label} at (${plan.destination?.x}, ${plan.destination?.z}) — marked ⌂ on the minimap. Live fast travel is not approved yet, so walk the road home for now.`
+                  : plan.message);
+              }}>
+              Travel home
+            </button>
+            <button type="button" className="sleeves-chip"
+              aria-label="Abandon the claimed house plot and everything built on it, with no refund"
+              onClick={() => {
+                if (!confirmAbandon) {
+                  setConfirmAbandon(true);
+                  setNotice('Abandon this house? Everything built is lost with no refund. Activate Confirm abandon.');
+                  return;
+                }
+                applyIntent({ type: 'abandon' },
+                  'House abandoned. The plot is free to claim again.');
+              }}>
+              {confirmAbandon ? 'Confirm abandon house' : 'Abandon house'}
+            </button>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={memberId}
+              onChange={(e) => setMemberId(e.target.value)}
+              placeholder="Player id for co-owner/guest"
+              aria-label="Player id to add as co-owner or guest"
+              className="min-h-[44px] rounded border border-zinc-700 bg-zinc-900 px-3 text-sm text-white"
+            />
+            <button type="button" className="sleeves-chip"
+              aria-label="Add the named player as co-owner (can build and upgrade)"
+              onClick={() => applyIntent(
+                { type: 'set-member', memberId: memberId.trim(), role: 'co-owner' },
+                `${memberId.trim()} is now a co-owner.`)}>
+              Add co-owner
+            </button>
+            <button type="button" className="sleeves-chip"
+              aria-label="Add the named player as guest (can enter when unlocked)"
+              onClick={() => applyIntent(
+                { type: 'set-member', memberId: memberId.trim(), role: 'guest' },
+                `${memberId.trim()} is now a guest.`)}>
+              Add guest
+            </button>
+            {Object.entries(base.members).map(([id, role]) => (
+              <button key={id} type="button" className="sleeves-chip"
+                aria-label={`Remove ${id} from the house permissions`}
+                onClick={() => applyIntent({ type: 'remove-member', memberId: id },
+                  `${id} removed.`)}>
+                Remove {id} ({role})
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      <p className="sleeves-note mt-3" role="status" aria-live="polite">{notice}</p>
+    </section>
   );
 };

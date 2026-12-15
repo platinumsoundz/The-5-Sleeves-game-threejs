@@ -1,9 +1,9 @@
-// Region dressing — Water -> Earth -> Fire -> Dark (Blueprint A).
+// Region dressing — Wind -> Water -> Earth -> Fire -> Dark (Blueprint A).
 //
 // Display-only dressing layer on top of the locked atlas
 // (game/atlasMirror.ts) and the shared world catalogue/placements
 // (game/sharedWorldDesign.ts): extra scenery placements, enemy markers and
-// quest previews for the four spokes after Wind, in roadmap order.
+// quest previews for all five spokes, in roadmap order.
 //
 // Nothing here spawns, unlocks, grants, saves or moves anything: enemy
 // entries are map markers (no live hostiles), quests are locked previews
@@ -12,7 +12,7 @@
 // gameplay stays gated (Ashley + Valerie, docs/BLUEPRINT-A-ATLAS.md).
 //
 // Geometry is Blueprint A exactly: disc r4600, settlements r2300, towers
-// r3700, bearings Water 72 / Earth 144 / Fire 216 / Dark 288 (clockwise
+// r3700, bearings Wind 0 / Water 72 / Earth 144 / Fire 216 / Dark 288 (clockwise
 // from north, north = -z). Dressing points sit inside their sector wedge
 // (bearing +/-36) and inside the disc. Dark is a Darkness-spirit identity,
 // NOT a domain: its domain is null everywhere below, and Cipher (not a
@@ -35,10 +35,11 @@ import {
 import { catalogueById, placementsForRegion } from './sharedWorldDesign';
 import { spriteFor } from './spriteCatalogue';
 
-export type DressingRegionId = 'water' | 'earth' | 'fire' | 'dark';
+export type DressingRegionId = 'wind' | 'water' | 'earth' | 'fire' | 'dark';
 
-/** Roadmap order for this slice: Water, then Earth, then Fire, then Dark. */
+/** Roadmap order: Wind, then Water, Earth, Fire, Dark. */
 export const REGION_DRESSING_ORDER: readonly DressingRegionId[] = Object.freeze([
+  'wind',
   'water',
   'earth',
   'fire',
@@ -92,7 +93,7 @@ export interface DressingQuestPreview {
   readonly description: string;
   readonly atlasId: AtlasId;
   readonly position: AtlasPoint;
-  /** Previous preview in the Water -> Earth -> Fire -> Dark chain. */
+  /** Previous preview in the Wind -> Water -> Earth -> Fire -> Dark chain. */
   readonly prerequisiteQuestId: string | null;
   readonly prerequisiteLabel: string;
   readonly spriteUri: string;
@@ -163,6 +164,29 @@ interface RegionSpec {
 }
 
 const SPECS: readonly RegionSpec[] = [
+  {
+    region: 'wind',
+    label: 'Wind',
+    tagline: 'Cliffs, windmill and gale pines along the 0° spoke.',
+    bearingDeg: 0,
+    palette: '#4ade80',
+    environment: ['windmill', 'cliff', 'cloud-bank', 'sky-arch', 'gale-pines'],
+    settlementProp: 'garden',
+    wildsProp: 'bench',
+    enemyLabel: 'Gale-corrupted hostile',
+    enemyTelegraphs: [
+      'Crouches before a gust dash — sidestep the green streak.',
+      'Spins up a cyclone column; leave the marked circle.',
+      'Tower approach guard: gust dash chained into a cyclone column.',
+    ],
+    levelBands: ['Lv 1–3 (display)', 'Lv 3–5 (display)', 'Lv 5–7 (display)'],
+    questTitles: ['Reach the Wind Settlement', 'Patrol the Wind Road', 'Scout the Wind Tower Approach'],
+    questDescriptions: [
+      'Follow the Wind Road from the Training Yard to the r2300 settlement and meet its villagers.',
+      'Clear the gale-corrupted markers troubling the road between settlement and tower.',
+      'Reach the Wind Tower gate at r3700 and read its approach before any stabilisation attempt.',
+    ],
+  },
   {
     region: 'water',
     label: 'Water',
@@ -257,7 +281,7 @@ const SPECS: readonly RegionSpec[] = [
   },
 ];
 
-// Dressing pattern shared by all four spokes: [item slot, bearing offset
+// Dressing pattern shared by all five spokes: [item slot, bearing offset
 // from the spoke, radius, scale]. Offsets stay within the +/-36 sector
 // wedge and radii within the r4600 disc; slots resolve per region above.
 type Slot = 'env0' | 'env1' | 'env2' | 'env3' | 'env4' | 'settlementProp' | 'wildsProp' | 'lamp-post' | 'notice-board' | 'gate' | 'campfire';
@@ -344,7 +368,7 @@ function buildRegion(spec: RegionSpec, previousTowerQuestId: string | null): Reg
   });
 
   const questAnchors: readonly (readonly [AtlasId, AtlasPoint, string, string])[] = [
-    [settlement.id, settlement.position, villager?.spriteUri ?? `assets/sprites25d/${villagerSpriteId}.png`, previousTowerQuestId ?? 'Wind Tower stabilised (Book One chain)'],
+    [settlement.id, settlement.position, villager?.spriteUri ?? `assets/sprites25d/${villagerSpriteId}.png`, previousTowerQuestId ?? 'Training Yard orientation complete'],
     [road.id, road.position, enemy?.spriteUri ?? `assets/sprites25d/${enemySpriteId}.png`, `${spec.label} settlement reached`],
     [tower.id, tower.position, towerSpriteUri, `${spec.label} road patrolled`],
   ];
@@ -425,14 +449,14 @@ const angularDiff = (a: number, b: number): number => {
  * order and bearings match Blueprint A, every point is inside the r4600
  * disc and its +/-36 sector wedge, catalogue items are region-legal,
  * enemy/villager sprites match the region (Dark domain null), quest
- * atlasIds resolve and chain Water -> Earth -> Fire -> Dark, and nothing
+ * atlasIds resolve and chain Wind -> Water -> Earth -> Fire -> Dark, and nothing
  * claims to spawn or reward.
  */
 export function validateRegionDressing(): { ok: boolean; errors: string[] } {
   const errors: string[] = [];
-  const expectedBearings: Record<DressingRegionId, number> = { water: 72, earth: 144, fire: 216, dark: 288 };
+  const expectedBearings: Record<DressingRegionId, number> = { wind: 0, water: 72, earth: 144, fire: 216, dark: 288 };
   if (REGION_DRESSING.map((d) => d.region).join(',') !== REGION_DRESSING_ORDER.join(',')) {
-    errors.push('region order is not water,earth,fire,dark');
+    errors.push('region order is not wind,water,earth,fire,dark');
   }
   const ids = new Set<string>();
   const claimId = (id: string) => {

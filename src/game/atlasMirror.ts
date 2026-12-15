@@ -176,6 +176,42 @@ export const ATLAS_BOUNDS = deepFreeze({
 /** The centre of the disc: the Training Yard at (0, 0). */
 export const ATLAS_CENTRE: AtlasPoint = deepFreeze({ x: 0, z: 0 });
 
+/**
+ * Playable diorama projection of the locked disc: the story world is a
+ * 420-unit terrain, so the r4600 disc is built at r150 (settlements
+ * r75, towers r~121). One scale for every consumer (scene builder,
+ * interiors, dungeons) so nothing re-derives it. Atlas coordinates stay
+ * authoritative; this only projects them into scene space.
+ */
+export const DIORAMA_DISC_RADIUS = 150;
+export const DIORAMA_SCALE = DIORAMA_DISC_RADIUS / ATLAS_DISC.radius;
+
+export function atlasToDiorama(point: AtlasPoint): AtlasPoint {
+  return { x: point.x * DIORAMA_SCALE, z: point.z * DIORAMA_SCALE };
+}
+
+export function dioramaToAtlas(point: AtlasPoint): AtlasPoint {
+  return { x: point.x / DIORAMA_SCALE, z: point.z / DIORAMA_SCALE };
+}
+
+/** Sector affiliation at a diorama point, or 'centre' inside r12 / null off-disc. */
+export function dioramaRegionAt(x: number, z: number): AtlasAffiliation | null {
+  const r = Math.hypot(x, z);
+  if (r > DIORAMA_DISC_RADIUS) return null;
+  if (r <= 12) return 'centre';
+  const bearing = ((Math.atan2(x, -z) * 180) / Math.PI + 360) % 360;
+  const spokes: readonly (readonly [number, AtlasAffiliation])[] = [
+    [0, 'wind'], [72, 'water'], [144, 'earth'], [216, 'fire'], [288, 'dark'],
+  ];
+  let best: AtlasAffiliation = 'wind';
+  let bestDiff = 361;
+  for (const [deg, affiliation] of spokes) {
+    const diff = Math.min(Math.abs(bearing - deg), 360 - Math.abs(bearing - deg));
+    if (diff < bestDiff) { bestDiff = diff; best = affiliation; }
+  }
+  return best;
+}
+
 export const ATLAS_REGIONS: readonly AtlasRegion[] = deepFreeze([
   {
     kind: 'region',
@@ -469,6 +505,64 @@ export const ATLAS_TOWERS: readonly AtlasTower[] = deepFreeze([
     position: { x: -3519, z: -1143 },
   },
 ]);
+
+/**
+ * Diorama-space anchors for scene dressing that hangs off the locked
+ * disc (settlement halls, tower chambers, dungeon mouths/chambers,
+ * enemy camps). One definition shared by the scene builder, the
+ * interiors and the terrain grading, so a hall, its terrain pad and
+ * its colliders can never drift apart. These are scene-layout
+ * offsets, not atlas coordinates: the locked settlement/tower
+ * positions above never move. Perpendicular offsets keep annexes
+ * clear of the spoke road and the settlement building ring.
+ */
+export type DioramaSpoke = Exclude<AtlasAffiliation, 'centre'>;
+
+export const dioramaPolar = (bearingDeg: number, radius: number): AtlasPoint => {
+  const rad = (bearingDeg * Math.PI) / 180;
+  return { x: radius * Math.sin(rad), z: -radius * Math.cos(rad) };
+};
+
+export const dioramaBearingOf = (spoke: DioramaSpoke): number =>
+  ATLAS_REGIONS.find((region) => region.affiliation === spoke)?.bearingDeg ?? 0;
+
+/** Unit vectors along (centre -> tower) and across a spoke road. */
+export const dioramaSpokeAxes = (
+  spoke: DioramaSpoke,
+): { along: AtlasPoint; across: AtlasPoint } => {
+  const rad = (dioramaBearingOf(spoke) * Math.PI) / 180;
+  return {
+    along: { x: Math.sin(rad), z: -Math.cos(rad) },
+    across: { x: Math.cos(rad), z: Math.sin(rad) },
+  };
+};
+
+const offsetFrom = (anchor: AtlasPoint, across: AtlasPoint, distance: number): AtlasPoint => ({
+  x: anchor.x + across.x * distance,
+  z: anchor.z + across.z * distance,
+});
+
+/** Settlement hall annex: 25 units across from the settlement centre. */
+export const dioramaHallOrigin = (spoke: DioramaSpoke): AtlasPoint => {
+  const settlement = ATLAS_SETTLEMENTS.find((entry) => entry.affiliation === spoke);
+  const anchor = settlement ? atlasToDiorama(settlement.position) : { x: 0, z: 0 };
+  return offsetFrom(anchor, dioramaSpokeAxes(spoke).across, 25);
+};
+
+/** Tower chamber annex: 22 units across from the tower shaft. */
+export const dioramaTowerChamberOrigin = (spoke: DioramaSpoke): AtlasPoint => {
+  const tower = ATLAS_TOWERS.find((entry) => entry.affiliation === spoke);
+  const anchor = tower ? atlasToDiorama(tower.position) : { x: 0, z: 0 };
+  return offsetFrom(anchor, dioramaSpokeAxes(spoke).across, -22);
+};
+
+/** Dungeon mouth / chamber / camp anchors, off the road centreline. */
+export const dioramaDungeonEntrance = (spoke: DioramaSpoke): AtlasPoint =>
+  dioramaPolar(dioramaBearingOf(spoke) + 18, 101);
+export const dioramaDungeonChamber = (spoke: DioramaSpoke): AtlasPoint =>
+  dioramaPolar(dioramaBearingOf(spoke) + 18, 113);
+export const dioramaCampCentre = (spoke: DioramaSpoke): AtlasPoint =>
+  dioramaPolar(dioramaBearingOf(spoke) - 20, 88);
 
 export const ATLAS_ENTRIES: readonly AtlasEntry[] = deepFreeze([
   ...ATLAS_REGIONS,

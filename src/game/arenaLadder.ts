@@ -32,10 +32,10 @@ export const ARENA_RUNGS: ArenaRung[] = [
   { rung: 2, id: 'ash-contender', title: 'Ash Contender', opponentId: 'orc', stageId: 'rebind-rooftop', modifierLabel: 'Enforcer armour: +10% opponent HP', p2HpMultiplier: 1.1, aiAggroBonus: 0.02, timerSeconds: 60, p1StartEnergy: 40, basePoints: 150 },
   { rung: 3, id: 'circuit-adept', title: 'Circuit Adept', opponentId: 'robot', stageId: 'tower-spire', modifierLabel: 'Spire clock: 55s rounds, sharper AI', p2HpMultiplier: 1.15, aiAggroBonus: 0.04, timerSeconds: 55, p1StartEnergy: 40, basePoints: 200 },
   { rung: 4, id: 'hologram-trial', title: 'Hologram Trial', opponentId: 'cipher', stageId: 'tower-spire', modifierLabel: 'Cipher sparring hologram — a trial, not a domain', p2HpMultiplier: 1.2, aiAggroBonus: 0.06, timerSeconds: 55, p1StartEnergy: 50, basePoints: 300 },
-  { rung: 5, id: 'dojo-challenger', title: 'Dojo Challenger', opponentId: 'sensei', stageId: 'sanctuary-dojo', modifierLabel: 'Sensei sets the pace: 50s rounds', p2HpMultiplier: 1.25, aiAggroBonus: 0.08, timerSeconds: 50, p1StartEnergy: 50, basePoints: 400 },
+  { rung: 5, id: 'dojo-challenger', title: 'Dojo Challenger', opponentId: 'sensei', stageId: 'sanctuary-dojo', modifierLabel: 'Sensei: first to 3 clean touches, nonlethal — stop at the yield (50s rounds)', p2HpMultiplier: 1.25, aiAggroBonus: 0.08, timerSeconds: 50, p1StartEnergy: 50, basePoints: 400 },
   { rung: 6, id: 'wardens-shadow', title: "Warden's Shadow", opponentId: 'orc', stageId: 'tower-spire', modifierLabel: 'Heavy frame: +35% opponent HP', p2HpMultiplier: 1.35, aiAggroBonus: 0.1, timerSeconds: 50, p1StartEnergy: 40, basePoints: 550 },
   { rung: 7, id: 'cipher-prime', title: 'Cipher Prime', opponentId: 'cipher', stageId: 'rebind-rooftop', modifierLabel: 'Prime hologram: 45s rounds, full aggression', p2HpMultiplier: 1.45, aiAggroBonus: 0.12, timerSeconds: 45, p1StartEnergy: 60, basePoints: 700 },
-  { rung: 8, id: 'sleevebound-champion', title: 'Sleevebound Champion', opponentId: 'sensei', stageId: 'sanctuary-dojo', modifierLabel: 'Final examination: +60% HP, 45s rounds', p2HpMultiplier: 1.6, aiAggroBonus: 0.14, timerSeconds: 45, p1StartEnergy: 60, basePoints: 1000 },
+  { rung: 8, id: 'sleevebound-champion', title: 'Sleevebound Champion', opponentId: 'sensei', stageId: 'sanctuary-dojo', modifierLabel: 'Final examination: first to 3 clean touches, nonlethal — stop at the yield (+60% HP, 45s rounds)', p2HpMultiplier: 1.6, aiAggroBonus: 0.14, timerSeconds: 45, p1StartEnergy: 60, basePoints: 1000 },
 ];
 
 export interface ArenaLadderState {
@@ -116,7 +116,7 @@ export interface ArenaOutcome {
   p1Combo: number;
   /** Seconds left on the round timer at match end. */
   timer: number;
-  /** Rounds won by the player (0..2). */
+  /** Rounds won by the player (0..2; 0..3 vs Sensei, first to 3). */
   p1Wins: number;
 }
 
@@ -151,7 +151,7 @@ export function recordArenaResult(
   const firstClear = outcome.won && rung === s.highestCleared + 1;
   const pointsEarned = outcome.won
     ? Math.floor((firstClear ? def.basePoints : def.basePoints / 2) + hpBonus + comboBonus + timeBonus)
-    : 10 + clampInt(outcome.p1Wins, 0, 2) * 15;
+    : 10 + clampInt(outcome.p1Wins, 0, 3) * 15;
   const streak = outcome.won ? s.streak + 1 : 0;
   const next: ArenaLadderState = {
     scope: 'local-device',

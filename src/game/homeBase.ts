@@ -17,12 +17,18 @@
 // saveTransfer.ts); old saves without the slot simply load with an empty
 // plot and the starter pieces unlocked.
 //
+// Base building (claim a house plot, build walls/floors/furniture/
+// defences, permissions) lives in baseBuilding.ts and rides inside this
+// same save slot as `base`, preserved through every display-plot edit;
+// old saves without it load unclaimed.
+//
 // Canon guards: affinities use only the four elemental domains (Wind,
 // Water, Earth, Fire — DOMAIN_LIST in canon.ts) plus 'neutral'. Cipher is
 // a distinct ally, never a domain, and no piece here is a domain
 // selection. "Dark" appears only as Darkness-spirit identity copy
 // (option B) — never as a fifth domain or a power source.
 import { DOMAIN_LIST } from './canon';
+import { sanitizeBase, type BaseState } from './baseBuilding';
 import {
   sanitizeMilestones,
   unlockSourceLabel,
@@ -266,6 +272,8 @@ export interface HomeBaseState {
   unlockedIds: string[];
   /** One copy of each piece, placed at most once. */
   placements: HomeBasePlacement[];
+  /** Claimed house/base (baseBuilding.ts); absent when unclaimed. */
+  base?: BaseState;
 }
 
 export const EMPTY_HOME_BASE: HomeBaseState = {
@@ -363,12 +371,17 @@ export function sanitizeHomeBase(raw: unknown): HomeBaseState {
       placements.push(placement);
     }
   }
-  return {
+  const state: HomeBaseState = {
     scope: 'local-device',
     version: 1,
     unlockedIds: unlockedIds.slice(0, HOME_BASE_ITEMS.length),
     placements,
   };
+  if ('base' in r) {
+    const base = sanitizeBase(r.base);
+    if (base.claim) state.base = base;
+  }
+  return state;
 }
 
 /** Shape check for the save-bundle allowlist; deep sanitising happens here.
@@ -382,6 +395,14 @@ export function isHomeBaseSave(value: unknown): boolean {
     return false;
   }
   if (!value.unlockedIds.every((id) => typeof id === 'string' && id.length <= 64)) return false;
+  if ('base' in value && value.base !== undefined) {
+    if (!isRecord(value.base)) return false;
+    const pieces = value.base.pieces;
+    const members = value.base.members;
+    if (pieces !== undefined && (!Array.isArray(pieces) || pieces.length > 120)) return false;
+    if (members !== undefined
+      && (!isRecord(members) || Object.keys(members).length > 12)) return false;
+  }
   return value.placements.every((p) => isRecord(p)
     && typeof p.itemId === 'string' && p.itemId.length <= 64
     && typeof p.x === 'number' && Number.isFinite(p.x)

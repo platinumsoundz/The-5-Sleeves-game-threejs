@@ -40,10 +40,9 @@ export interface MinigameSlot {
 }
 
 /**
- * Hub catalogue. Sleeve Fishing, Lantern Drift Pairs and Pylon Pulse
- * Rhythm are playable; the rest are original
- * locked shell slots (no game behind them yet) so the hub layout, records
- * and save shape are proven before more games are built.
+ * Hub catalogue. All four slots are playable original games:
+ * Sleeve Fishing, Lantern Drift Pairs, Pylon Pulse Rhythm and
+ * Basalt Breaker Trials. Nothing here is a locked shell.
  */
 export const MINIGAME_SLOTS: readonly MinigameSlot[] = [
   {
@@ -67,9 +66,8 @@ export const MINIGAME_SLOTS: readonly MinigameSlot[] = [
   {
     id: 'basalt-breaker-trials',
     title: 'Basalt Breaker Trials',
-    blurb: 'Crack the ash-zone basalt seams with perfectly timed Sleeve strikes.',
-    status: 'locked',
-    lockHint: 'Locked shell slot — arrives in a future Guild update.',
+    blurb: 'Twelve stepping stones in four crossings of three. Watch each crossing preview, then retrace it from memory; a wrong stone cracks the seam.',
+    status: 'playable',
   },
 ];
 
@@ -322,5 +320,5 @@ export function minigamesSummary(best: MinigamesBest): string {
     return `Best catch: ${fish.name} • ${s.bestScore} display pts (${s.catches}/${s.casts} landed).`;
   }
   if (s.casts > 0) return `${s.casts} cast${s.casts === 1 ? '' : 's'} made — first catch still out there.`;
-  return 'Sleeve Fishing awaits — three locked trials beside it.';
+  return 'Sleeve Fishing awaits — three more playable trials beside it.';
 }

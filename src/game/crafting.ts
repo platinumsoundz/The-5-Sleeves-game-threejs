@@ -1,17 +1,19 @@
 import type { MaterialId, MaterialInventory } from '../types/game';
+import { rollLootEntry, rollRarity, type RarityId } from './rarity';
 
 export interface MaterialDef {
   id: MaterialId;
   name: string;
   description: string;
   glyph: string;
+  rarity: RarityId;
 }
 
 export const MATERIALS: MaterialDef[] = [
-  { id: 'salvage', name: 'Tower Salvage', description: 'Scrap stripped from corrupted machines.', glyph: '⬢' },
-  { id: 'fibre', name: 'Charcoal Fibre', description: 'Woven layering fibre for field dressings.', glyph: '≋' },
-  { id: 'cell-scrap', name: 'Cell Scrap', description: 'Spent capacitor parts that still hold charge.', glyph: 'ϟ' },
-  { id: 'herb', name: 'Sanctuary Herb', description: 'Clean-grown herb that counters blight toxins.', glyph: '❧' },
+  { id: 'salvage', name: 'Tower Salvage', description: 'Scrap stripped from corrupted machines.', glyph: '⬢', rarity: 'common' },
+  { id: 'fibre', name: 'Charcoal Fibre', description: 'Woven layering fibre for field dressings.', glyph: '≋', rarity: 'common' },
+  { id: 'cell-scrap', name: 'Cell Scrap', description: 'Spent capacitor parts that still hold charge.', glyph: 'ϟ', rarity: 'rare' },
+  { id: 'herb', name: 'Sanctuary Herb', description: 'Clean-grown herb that counters blight toxins.', glyph: '❧', rarity: 'uncommon' },
 ];
 
 export type CraftOutput = 'medPacks' | 'energyCells' | 'antidotes' | 'traumaKits' | 'staminaBoosts';
@@ -23,6 +25,8 @@ export interface CraftRecipe {
   output: CraftOutput;
   outputLabel: string;
   cost: Partial<MaterialInventory>;
+  /** Tier of the crafted output, shown on the recipe card. */
+  rarity: RarityId;
 }
 
 export const CRAFT_RECIPES: CraftRecipe[] = [
@@ -33,6 +37,7 @@ export const CRAFT_RECIPES: CraftRecipe[] = [
     output: 'medPacks',
     outputLabel: '+1 Med-Pack',
     cost: { fibre: 2, herb: 1 },
+    rarity: 'common',
   },
   {
     id: 'craft-energy-cell',
@@ -41,6 +46,7 @@ export const CRAFT_RECIPES: CraftRecipe[] = [
     output: 'energyCells',
     outputLabel: '+1 Capacitor',
     cost: { 'cell-scrap': 2, salvage: 1 },
+    rarity: 'common',
   },
   {
     id: 'craft-antidote',
@@ -49,6 +55,7 @@ export const CRAFT_RECIPES: CraftRecipe[] = [
     output: 'antidotes',
     outputLabel: '+1 Antidote',
     cost: { herb: 2 },
+    rarity: 'uncommon',
   },
   {
     id: 'craft-stamina-boost',
@@ -57,6 +64,7 @@ export const CRAFT_RECIPES: CraftRecipe[] = [
     output: 'staminaBoosts',
     outputLabel: '+1 Stamina Surge',
     cost: { herb: 1, fibre: 1, 'cell-scrap': 1 },
+    rarity: 'uncommon',
   },
   {
     id: 'craft-trauma-kit',
@@ -65,6 +73,7 @@ export const CRAFT_RECIPES: CraftRecipe[] = [
     output: 'traumaKits',
     outputLabel: '+1 Trauma Kit',
     cost: { fibre: 3, herb: 2, 'cell-scrap': 1 },
+    rarity: 'epic',
   },
 ];
 
@@ -143,4 +152,70 @@ export function addMaterials(
     next[material.id] += Math.max(0, Math.floor(gained[material.id] ?? 0));
   }
   return next;
+}
+
+// ---------------------------------------------------------------------------
+// Weighted bonus loot (rarity.ts lootWeight table). The authored,
+// deterministic rewards stay exactly as they were — salvageForDefeat's
+// cycle and each crate's fixed lootKind — and these rolls only add a
+// bonus on top, so weighting can never take a guaranteed drop away.
+// ---------------------------------------------------------------------------
+
+/**
+ * Bonus material from a defeated enemy: roll a tier (capped at rare —
+ * materials top out there), then a uniform material of that tier.
+ * Bosses roll with luck so cell-scrap/herb show up more often.
+ */
+export function rollBonusMaterial(
+  rng: () => number = Math.random,
+  { isBoss = false }: { isBoss?: boolean } = {},
+): MaterialDef {
+  const tier = rollRarity(rng, { maxRarity: 'rare', luck: isBoss ? 1 : 0 });
+  const pool = MATERIALS.filter((material) => material.rarity === tier);
+  const index = Math.floor(Math.min(Math.max(rng(), 0), 0.999999999) * pool.length);
+  return pool[Math.min(index, pool.length - 1)] ?? MATERIALS[0];
+}
+
+export type CrateBonusKind =
+  | 'material'
+  | 'bait'
+  | 'stamina-boost'
+  | 'energy-cell'
+  | 'trauma-kit'
+  | 'shards'
+  | 'skill-point';
+
+export interface CrateBonusLoot {
+  id: string;
+  name: string;
+  rarity: RarityId;
+  kind: CrateBonusKind;
+  /** Material id when kind is 'material'. */
+  materialId?: MaterialId;
+  /** Bait id (fieldTools.ts BAIT_ITEMS) when kind is 'bait'. */
+  baitId?: string;
+  amount: number;
+}
+
+/** Supply-crate bonus table: one entry per tier step, weighted by rarity. */
+export const CRATE_BONUS_LOOT: CrateBonusLoot[] = [
+  { id: 'bonus-salvage', name: 'Tower Salvage ×2', rarity: 'common', kind: 'material', materialId: 'salvage', amount: 2 },
+  { id: 'bonus-fibre', name: 'Charcoal Fibre ×2', rarity: 'common', kind: 'material', materialId: 'fibre', amount: 2 },
+  { id: 'bonus-herb', name: 'Sanctuary Herb ×2', rarity: 'uncommon', kind: 'material', materialId: 'herb', amount: 2 },
+  // Field-chain link: bait also drops from crates, not only the shop,
+  // so rod -> bait -> catch -> cook/sell never hard-locks behind cash.
+  // Amounts match the shop pack sizes in fieldTools.ts BAIT_ITEMS.
+  { id: 'bonus-crumb-bait', name: 'Crumb Bait ×5', rarity: 'common', kind: 'bait', baitId: 'crumb-bait', amount: 5 },
+  { id: 'bonus-herb-bait', name: 'Herb Bait ×3', rarity: 'uncommon', kind: 'bait', baitId: 'herb-bait', amount: 3 },
+  { id: 'bonus-stamina', name: 'Adrenaline Stamina Surge', rarity: 'uncommon', kind: 'stamina-boost', amount: 1 },
+  { id: 'bonus-cell-scrap', name: 'Cell Scrap ×2', rarity: 'rare', kind: 'material', materialId: 'cell-scrap', amount: 2 },
+  { id: 'bonus-capacitor', name: 'Sleeve Capacitor', rarity: 'rare', kind: 'energy-cell', amount: 1 },
+  { id: 'bonus-trauma', name: 'Full Trauma Med-Kit', rarity: 'epic', kind: 'trauma-kit', amount: 1 },
+  { id: 'bonus-shards', name: 'Shard Cache (+5 Shards)', rarity: 'legendary', kind: 'shards', amount: 5 },
+  { id: 'bonus-core', name: 'Module Data Core (+1 Skill Point)', rarity: 'mythic', kind: 'skill-point', amount: 1 },
+];
+
+/** Weighted crate bonus roll; every tier incl. mythic is reachable. */
+export function rollCrateBonusLoot(rng: () => number = Math.random): CrateBonusLoot {
+  return rollLootEntry(rng, CRATE_BONUS_LOOT) ?? CRATE_BONUS_LOOT[0];
 }

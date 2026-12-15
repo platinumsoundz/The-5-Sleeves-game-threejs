@@ -282,7 +282,7 @@ export const DIALOGUE_NODES: readonly DialogueNode[] = [
     'Then you land, breathe, and run it again. Sixteen and stubborn beats perfect. Watch the wildlife, too — deer scatter when gunfire breaks out or an ash-storm rolls in.',
     [choice('scout-fall-done', 'Fair enough', null, { commendationId: 'corridor-briefed' })]),
   node('scout-domains', 'scout',
-    'Wind, Water, Earth, Fire — four domains, four pylons. Cipher guides us; she is not a fifth domain and she is not selectable. Dark is a Darkness-spirit beside her, a region on the disc with its own settlement — also not a domain you can pick.',
+    'Wind, Water, Earth, Fire — four domains, four pylons. Cipher is not a fifth domain and she is not selectable; she appears only after the first tower is stabilised. Dark is a Darkness-spirit identity and a region on the disc with its own settlement — also not a domain you can pick.',
     [
       choice('scout-domains-cipher', 'Why does Cipher stay locked?', 'scout-cipher'),
       choice('scout-domains-done', 'Four domains. Understood', null),

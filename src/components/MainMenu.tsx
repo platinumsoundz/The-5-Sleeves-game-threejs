@@ -31,6 +31,8 @@ interface MainMenuProps {
   onOpenMarketplace: () => void;
   homeBaseSummary: string;
   onOpenHomeBase: () => void;
+  armourySummary: string;
+  onOpenArmoury: () => void;
   mountSummary: string;
   onOpenMounts: () => void;
   minigamesSummary: string;
@@ -70,6 +72,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onOpenMarketplace,
   homeBaseSummary,
   onOpenHomeBase,
+  armourySummary,
+  onOpenArmoury,
   mountSummary,
   onOpenMounts,
   minigamesSummary,
@@ -329,6 +333,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               <Home aria-hidden="true" className="h-3.5 w-3.5" /> {t('common.homeBase')}
             </button>
             <span className="text-[11px] text-cyan-200/90">{homeBaseSummary}</span>
+            <button type="button" onClick={onOpenArmoury} className="sleeves-chip inline-flex items-center gap-1.5" title={`Armoury — 12-slot armour & accessories with rarity, stats and enchantments. Worn bonuses apply in Story; hold [;] or touch BLOCK to guard. ${armourySummary}`}>
+              <Shield aria-hidden="true" className="h-3.5 w-3.5" /> Armoury
+            </button>
+            <span className="text-[11px] text-sky-200/90">{armourySummary}</span>
             <button type="button" onClick={onOpenMounts} className="sleeves-chip inline-flex items-center gap-1.5" title={`Mounts & Vehicles — story traversal earned from achievements, Arena, Boss Rush and New Game+. Summon with [,] in Story Mode. ${mountSummary}`}>
               <Car aria-hidden="true" className="h-3.5 w-3.5" /> Mounts
             </button>

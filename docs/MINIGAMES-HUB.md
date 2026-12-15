@@ -1,4 +1,4 @@
-# Minigames hub + Sleeve Fishing + Lantern Drift Pairs + Pylon Pulse Rhythm
+# Minigames hub + Wayline Weave + Sleeve Fishing + Lantern Drift Pairs + Pylon Pulse Rhythm + Basalt Breaker Trials
 
 Original, self-contained hub in the Guild menu, written for this
 project — no third-party minigame code, assets or names are used.
@@ -29,8 +29,34 @@ project — no third-party minigame code, assets or names are used.
   readable 900–1400 ms intervals; strike as each lands. The seed-42
   plan is pinned in `scripts/check-pulse-bell.mjs` and in the 3D
   game's `test/pulse-bell.test.js`.
-- **Locked original shell** — Basalt Breaker Trials is a locked,
-  unselectable slot with no game behind it yet.
+- **Basalt Breaker Trials** (`src/game/stonepathSteps.ts`) — the
+  fourth playable slot, cross-pollinated with the 3D game's
+  Stonepath Steps: both deal the identical seeded path, judge
+  identically (75 per true step, −25 per crack, 900 max; S Stonepath
+  Keeper / A Seam Reader / B Basalt Walker / C First Steps) and share
+  the `five-sleeves.stonepath-steps.v1` record contract. Twelve
+  stepping stones (Basalt, Slate, Quartz, Flint) in four crossings of
+  three; each crossing previews stone by stone (and as text), then
+  the path dims and is retraced from memory. A wrong stone cracks
+  and the step retries. Reduced motion lengthens the preview, never
+  the scoring. The seed-42 path is pinned in
+  `scripts/check-stonepath-steps.mjs` and in the 3D game's
+  `test/stonepath-steps.test.js`. All four hub slots are playable
+  now — no locked shell remains.
+
+
+- **Wayline Weave** (`src/game/waylineWeave.ts) — a Guild survey
+  pastime beside the four domain-tagged slots, carrying no domain tag
+  so the four domains stay Wind, Water, Earth and Fire.
+  Cross-pollinated between both games: identical seeded 5x4 board
+  (start stone, gate stone, three waymarks, four ash seams), identical
+  judging (600 max, -25 per step beyond the exact shortest true route,
+  floor 50; S Wayline Keeper / A Seam Reader / B Route Walker / C
+  First Weave) and the shared `five-sleeves.wayline-weave.v1` record
+  contract. Generation guarantees a solvable board whose shortest
+  route asks for a detour (9-18 steps); the gate finishes only with
+  every waymark gathered. The seed-42 board (waymarks 1/12/13, seams
+  5/14/17/19, shortest 11) is pinned in `scripts/check-wayline-weave.mjs` and the 3D game test, so the boards cannot drift apart.
 
 ## Rewards and persistence
 
@@ -38,10 +64,11 @@ Display-only titles by grade. No XP, cash, items, healing or Sleeve
 power; the campaign save is untouched. Personal bests persist on this
 device only, separate from campaign saves.
 
-Forged-safe: a finished Lantern Drift board or Pulse Rhythm session is recorded
-only after its score is recomputed from the seed and flips/strikes — forged
-claims, illegal flips, unfinished boards and padding after completion
-record nothing. A hand-edited store cannot invent a best: no sessions
+Forged-safe: a finished Lantern Drift board, Pulse Rhythm session,
+Basalt Breaker crossing or Wayline Weave is recorded only after its score is recomputed
+from the seed and flips/strikes/presses/moves — forged claims, illegal
+flips, unfinished boards/paths and padding after completion record
+nothing. A hand-edited store cannot invent a best: no sessions
 means no best, scores cap at each game's maximum, and grade/label are
 always re-derived. Corrupt JSON and quota failures are safe.
 

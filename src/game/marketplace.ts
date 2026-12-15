@@ -26,6 +26,7 @@
 // never a domain or a selectable filter.
 import { DOMAIN_LIST, MODULE_LIST, SHOP_ITEMS, WEAPON_LIST } from './canon';
 import { MATERIALS } from './crafting';
+import { RARITIES, isRarity, type RarityId } from './rarity';
 import type { MaterialId, PlayerStats } from '../types/game';
 
 export const MARKETPLACE_STORAGE_KEY = 'sleeves-threejs.marketplace.v1';
@@ -61,6 +62,8 @@ export interface MarketItem {
   affinity: MarketAffinity;
   /** Display detail already true in-game (stat effect / module label). */
   detail: string;
+  /** Rarity tier carried from the source catalogue (label + colour). */
+  rarity: RarityId;
   /** Only stackable consumables/materials may appear in a barter draft;
    *  upgrades, weapons and modules are bound to the operative. */
   tradable: boolean;
@@ -103,6 +106,7 @@ export const MARKET_CATALOGUE: MarketItem[] = [
     category: item.kind,
     affinity: affinityOf(`shop:${item.id}`),
     detail: item.statEffect,
+    rarity: item.rarity,
     tradable: item.kind === 'consumable',
   })),
   ...MATERIALS.map((material): MarketItem => ({
@@ -112,6 +116,7 @@ export const MARKET_CATALOGUE: MarketItem[] = [
     category: 'material',
     affinity: affinityOf(`material:${material.id}`),
     detail: 'Crafting material',
+    rarity: material.rarity,
     tradable: true,
   })),
   ...WEAPON_LIST.map((weapon): MarketItem => ({
@@ -121,6 +126,7 @@ export const MARKET_CATALOGUE: MarketItem[] = [
     category: 'weapon',
     affinity: affinityOf(`weapon:${weapon.id}`),
     detail: weapon.requiredSkill ? 'Skill-unlocked · bound' : 'Standard issue · bound',
+    rarity: weapon.rarity,
     tradable: false,
   })),
   ...MODULE_LIST.map((mod): MarketItem => ({
@@ -130,6 +136,7 @@ export const MARKET_CATALOGUE: MarketItem[] = [
     category: 'module',
     affinity: affinityOf(`module:${mod.id}`),
     detail: mod.statLabel,
+    rarity: mod.rarity,
     tradable: false,
   })),
 ];
@@ -233,12 +240,13 @@ export function inventorySummary(view: InventoryEntry[]): InventorySummary {
   return { distinctOwned, distinctTotal: view.length, tradableUnits, lowStockCount, byCategory };
 }
 
-export type InventorySort = 'category' | 'name' | 'owned-desc';
+export type InventorySort = 'category' | 'name' | 'owned-desc' | 'rarity-desc';
 
 export interface InventoryFilter {
   query?: string;
   category?: MarketCategory | 'all';
   affinity?: MarketAffinity | 'all';
+  rarity?: RarityId | 'all';
   ownedOnly?: boolean;
   sort?: InventorySort;
 }
@@ -249,8 +257,9 @@ export function filterInventory(view: InventoryEntry[], filter: InventoryFilter 
   const out = view.filter((entry) => {
     if (filter.category && filter.category !== 'all' && entry.category !== filter.category) return false;
     if (filter.affinity && filter.affinity !== 'all' && entry.affinity !== filter.affinity) return false;
+    if (isRarity(filter.rarity) && entry.rarity !== filter.rarity) return false;
     if (filter.ownedOnly && entry.owned <= 0) return false;
-    if (query && !`${entry.name} ${entry.description} ${entry.detail}`.toLowerCase().includes(query)) {
+    if (query && !`${entry.name} ${entry.description} ${entry.detail} ${entry.rarity} ${RARITIES[entry.rarity].label}`.toLowerCase().includes(query)) {
       return false;
     }
     return true;
@@ -259,6 +268,10 @@ export function filterInventory(view: InventoryEntry[], filter: InventoryFilter 
   return out.sort((a, b) => {
     if (sort === 'name') return a.name.localeCompare(b.name);
     if (sort === 'owned-desc') return b.owned - a.owned || a.name.localeCompare(b.name);
+    if (sort === 'rarity-desc') {
+      return RARITIES[b.rarity].order - RARITIES[a.rarity].order
+        || a.name.localeCompare(b.name);
+    }
     return (categoryOrder.get(a.category) ?? 0) - (categoryOrder.get(b.category) ?? 0)
       || a.name.localeCompare(b.name);
   });

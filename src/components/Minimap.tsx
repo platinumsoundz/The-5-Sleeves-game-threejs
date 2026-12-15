@@ -7,19 +7,30 @@ import {
   atlasPointPercent,
 } from '../game/atlasMirror';
 import { handoverMediaUri, navMapSlot } from '../game/presentation';
+import {
+  dioramaDiscPercent, headingDegFromYaw, radarOffset,
+} from '../game/mapProjection';
+import {
+  atlasToDiorama, ATLAS_SETTLEMENTS, dioramaCampCentre,
+  dioramaDungeonEntrance,
+} from '../game/atlasMirror';
+import { BLUEPRINT_MARKER_LEGEND } from '../game/blueprintWorld';
 
 interface MinimapProps {
   snapshot: MinimapSnapshot;
+  /** Claimed-home marker (baseBuilding.ts) at Blueprint A coords, if any. */
+  homeMarker?: { label: string; x: number; z: number } | null;
 }
 
 const RADAR_RADIUS = 56;
 const WORLD_RANGE = 66;
 
 // Locked Blueprint A disc (r4600), resolved from atlasMirror at exact
-// coordinates for the inset below. The radar above stays sector-local
-// gameplay space (roughly +/-66); the player's local position is never
-// plotted as an atlas coordinate. Dark is a Darkness-spirit identity on
-// the disc, not a domain.
+// coordinates for the inset below. The radar above is player-centred
+// diorama space (range 66); the disc inset plots the player with the
+// same diorama scale (disc r150) the settlements/towers use, so the
+// dot sits on a settlement marker when the player stands there.
+// Dark is a Darkness-spirit identity on the disc, not a domain.
 const DISC_SETTLEMENTS = atlasMapMarkers(['settlement']);
 const DISC_TOWERS = atlasMapMarkers(['tower']);
 const DISC_ROAD_ENDS = ATLAS_ROADS.map((road) => ({
@@ -30,31 +41,42 @@ const DISC_ROAD_ENDS = ATLAS_ROADS.map((road) => ({
 const DISC_RING_SETTLEMENTS = (ATLAS_DISC.settlementRingRadius / ATLAS_DISC.radius) * 50;
 const DISC_RING_TOWERS = (ATLAS_DISC.towerRingRadius / ATLAS_DISC.radius) * 50;
 
-function toRadarOffset(dx: number, dz: number): { x: number; y: number; clamped: boolean } {
-  const scale = RADAR_RADIUS / WORLD_RANGE;
-  let rx = dx * scale;
-  let ry = dz * scale;
-  const dist = Math.hypot(rx, ry);
-  let clamped = false;
-  if (dist > RADAR_RADIUS - 6) {
-    const ratio = (RADAR_RADIUS - 6) / dist;
-    rx *= ratio;
-    ry *= ratio;
-    clamped = true;
-  }
-  return { x: RADAR_RADIUS + rx, y: RADAR_RADIUS + ry, clamped };
-}
+// Settlement markers in diorama space, for the radar rim.
+const RADAR_SETTLEMENTS = ATLAS_SETTLEMENTS.filter((entry) => !entry.isCentre).map(
+  (entry) => ({ id: entry.id, label: entry.label, ...atlasToDiorama(entry.position) }),
+);
 
-export const Minimap: React.FC<MinimapProps> = ({ snapshot }) => {
+// Disc-inset service/hostile markers (shared legend with the 3D game):
+// NPC shops + safe zones sit at their settlements, enemy camps and
+// cave/dungeon entrances at their diorama anchors.
+const SPOKES = ['wind', 'water', 'earth', 'fire', 'dark'] as const;
+const DISC_SERVICES = SPOKES.flatMap((spoke) => {
+  const settlement = RADAR_SETTLEMENTS.find(
+    (entry) => entry.id === `settlement-${spoke}`) ?? RADAR_SETTLEMENTS[0];
+  const camp = dioramaCampCentre(spoke);
+  const dungeon = dioramaDungeonEntrance(spoke);
+  return [
+    { id: `shop-${spoke}`, kind: 'shop' as const,
+      label: `${spoke} shop (safe zone)`, ...dioramaDiscPercent(settlement.x, settlement.z) },
+    { id: `camp-${spoke}`, kind: 'enemy-camp' as const,
+      label: `${spoke} enemy camp`, ...dioramaDiscPercent(camp.x, camp.z) },
+    { id: `dungeon-${spoke}`, kind: 'dungeon' as const,
+      label: `${spoke} cave/dungeon`, ...dioramaDiscPercent(dungeon.x, dungeon.z) },
+  ];
+});
+
+export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null }) => {
   // Exact Blueprint A whole-disc navigation image under the drawn disc;
   // on error the drawn SVG remains (never blank).
   const [navFailed, setNavFailed] = useState(false);
   const navUri = handoverMediaUri(navMapSlot('whole'));
-  const headingDeg =
-    (Math.atan2(Math.sin(snapshot.playerYaw), -Math.cos(snapshot.playerYaw)) * 180) / Math.PI;
+  const headingDeg = headingDegFromYaw(snapshot.playerYaw);
+  const playerDisc = dioramaDiscPercent(snapshot.playerX, snapshot.playerZ);
+  const homeDisc = homeMarker
+    ? atlasPointPercent({ x: homeMarker.x, z: homeMarker.z }) : null;
   // Sector-local Tower 01 beacon (0, -20) — gameplay space, not the
   // Blueprint A Wind Tower atlas coordinate (0, -3700).
-  const towerPt = toRadarOffset(0 - snapshot.playerX, -20 - snapshot.playerZ);
+  const towerPt = radarOffset(0 - snapshot.playerX, -20 - snapshot.playerZ, RADAR_RADIUS, WORLD_RANGE);
 
   return (
     <div className="pointer-events-auto flex flex-col items-center rounded-xl border border-zinc-800 bg-zinc-950/90 p-2 shadow-lg">
@@ -83,7 +105,7 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot }) => {
 
         {/* Elemental Pylons */}
         {snapshot.pylons.map((p, idx) => {
-          const pt = toRadarOffset(p.x - snapshot.playerX, p.z - snapshot.playerZ);
+          const pt = radarOffset(p.x - snapshot.playerX, p.z - snapshot.playerZ, RADAR_RADIUS, WORLD_RANGE);
           return (
             <div
               key={`pylon-${idx}`}
@@ -100,7 +122,7 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot }) => {
 
         {/* Shards / Loot */}
         {snapshot.coins.map((c, idx) => {
-          const pt = toRadarOffset(c.x - snapshot.playerX, c.z - snapshot.playerZ);
+          const pt = radarOffset(c.x - snapshot.playerX, c.z - snapshot.playerZ, RADAR_RADIUS, WORLD_RANGE);
           if (pt.clamped) return null;
           return (
             <div
@@ -115,7 +137,7 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot }) => {
         {(snapshot.crates ?? [])
           .filter((cr) => !cr.opened)
           .map((cr, idx) => {
-            const pt = toRadarOffset(cr.x - snapshot.playerX, cr.z - snapshot.playerZ);
+            const pt = radarOffset(cr.x - snapshot.playerX, cr.z - snapshot.playerZ, RADAR_RADIUS, WORLD_RANGE);
             if (pt.clamped) return null;
             return (
               <div
@@ -128,7 +150,7 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot }) => {
 
         {/* Vehicles */}
         {(snapshot.vehicles ?? []).map((veh, idx) => {
-          const pt = toRadarOffset(veh.x - snapshot.playerX, veh.z - snapshot.playerZ);
+          const pt = radarOffset(veh.x - snapshot.playerX, veh.z - snapshot.playerZ, RADAR_RADIUS, WORLD_RANGE);
           return (
             <div
               key={`veh-${idx}`}
@@ -142,7 +164,7 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot }) => {
 
         {/* Friendly NPCs & Wildlife */}
         {(snapshot.npcs ?? []).map((npc, idx) => {
-          const pt = toRadarOffset(npc.x - snapshot.playerX, npc.z - snapshot.playerZ);
+          const pt = radarOffset(npc.x - snapshot.playerX, npc.z - snapshot.playerZ, RADAR_RADIUS, WORLD_RANGE);
           if (pt.clamped) return null;
           return (
             <div
@@ -153,7 +175,7 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot }) => {
           );
         })}
         {(snapshot.wildlife ?? []).map((ani, idx) => {
-          const pt = toRadarOffset(ani.x - snapshot.playerX, ani.z - snapshot.playerZ);
+          const pt = radarOffset(ani.x - snapshot.playerX, ani.z - snapshot.playerZ, RADAR_RADIUS, WORLD_RANGE);
           if (pt.clamped) return null;
           return (
             <div
@@ -164,9 +186,49 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot }) => {
           );
         })}
 
+        {/* Settlements: rim-clamped direction markers when out of range */}
+        {RADAR_SETTLEMENTS.map((settlement) => {
+          const pt = radarOffset(
+            settlement.x - snapshot.playerX, settlement.z - snapshot.playerZ,
+            RADAR_RADIUS, WORLD_RANGE,
+          );
+          return (
+            <div
+              key={settlement.id}
+              className="absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/70 bg-emerald-500"
+              style={{ left: pt.x, top: pt.y, opacity: pt.clamped ? 0.55 : 1 }}
+              title={settlement.label}
+            />
+          );
+        })}
+
+        {/* Med-pods & deployable cover */}
+        {(snapshot.medPods ?? []).map((pod, idx) => {
+          const pt = radarOffset(pod.x - snapshot.playerX, pod.z - snapshot.playerZ, RADAR_RADIUS, WORLD_RANGE);
+          if (pt.clamped) return null;
+          return (
+            <div
+              key={`pod-${idx}`}
+              className={`absolute h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full ${pod.ready ? 'bg-teal-300' : 'bg-zinc-600'}`}
+              style={{ left: pt.x, top: pt.y }}
+            />
+          );
+        })}
+        {(snapshot.covers ?? []).map((cov, idx) => {
+          const pt = radarOffset(cov.x - snapshot.playerX, cov.z - snapshot.playerZ, RADAR_RADIUS, WORLD_RANGE);
+          if (pt.clamped) return null;
+          return (
+            <div
+              key={`cover-${idx}`}
+              className="absolute h-1 w-2 -translate-x-1/2 -translate-y-1/2 rounded-sm bg-emerald-300"
+              style={{ left: pt.x, top: pt.y }}
+            />
+          );
+        })}
+
         {/* Enemies & Boss */}
         {snapshot.enemies.map((e, idx) => {
-          const pt = toRadarOffset(e.x - snapshot.playerX, e.z - snapshot.playerZ);
+          const pt = radarOffset(e.x - snapshot.playerX, e.z - snapshot.playerZ, RADAR_RADIUS, WORLD_RANGE);
           return (
             <div
               key={`enemy-${idx}`}
@@ -256,10 +318,46 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot }) => {
               <title>{`${marker.label} (${marker.position.x}, ${marker.position.z})`}</title>
             </circle>
           ))}
+          {DISC_SERVICES.map((marker) => (
+            <text
+              key={marker.id}
+              x={marker.xPercent}
+              y={marker.yPercent}
+              textAnchor="middle"
+              dominantBaseline="central"
+              fontSize={marker.kind === 'shop' ? 4.6 : 4}
+              className={marker.kind === 'shop'
+                ? 'fill-amber-300'
+                : marker.kind === 'enemy-camp' ? 'fill-rose-400' : 'fill-cyan-300'}
+            >
+              <title>{`${BLUEPRINT_MARKER_LEGEND[marker.kind].label}: ${marker.label}`}</title>
+              {BLUEPRINT_MARKER_LEGEND[marker.kind].glyph}
+            </text>
+          ))}
+          {homeMarker && homeDisc && (
+            <text
+              x={homeDisc.xPercent}
+              y={homeDisc.yPercent}
+              textAnchor="middle"
+              dominantBaseline="central"
+              fontSize={7}
+              className="fill-amber-300 stroke-zinc-900"
+              strokeWidth={0.4}
+            >
+              <title>{`${homeMarker.label} (${homeMarker.x}, ${homeMarker.z})`}</title>
+              ⌂
+            </text>
+          )}
+          {/* Player, projected at diorama scale onto the disc */}
+          <g transform={`translate(${playerDisc.xPercent} ${playerDisc.yPercent}) rotate(${headingDeg})`}>
+            <polygon points="0,-3.4 2.2,2.6 0,1.4 -2.2,2.6" className="fill-white stroke-zinc-900" strokeWidth={0.5}>
+              <title>Your position on the disc</title>
+            </polygon>
+          </g>
         </svg>
         </div>
         <span className="mt-0.5 px-1 text-center text-[9px] leading-tight text-zinc-500">
-          Training Yard centre · Dark ≠ domain · display only
+          Training Yard centre · £ shop/safe · ▲ camp · ⬢ cave · ⌂ home · white arrow = you · Dark ≠ domain
         </span>
       </div>
     </div>

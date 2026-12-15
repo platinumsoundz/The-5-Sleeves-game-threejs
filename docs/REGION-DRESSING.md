@@ -1,4 +1,4 @@
-# Region Dressing — Water → Earth → Fire → Dark
+# Region Dressing — Wind → Water → Earth → Fire → Dark
 
 Status: **local source only, display-only.** Nothing pushed, merged,
 deployed or published; enabling any of this as gameplay (spawning,
@@ -7,8 +7,7 @@ quest progress, rewards, travel) stays gated on Ashley + Valerie
 
 ## What was added
 
-- `src/game/regionDressing.ts` — typed dressing data for the four spokes
-  after Wind, in roadmap order, derived from the locked Blueprint A atlas
+- `src/game/regionDressing.ts` — typed dressing data for all five spokes, in roadmap order, derived from the locked Blueprint A atlas
   (`src/game/atlasMirror.ts`), the shared catalogue/placements
   (`src/game/sharedWorldDesign.ts`) and the sprite catalogue
   (`src/game/spriteCatalogue.ts`, sprites in `public/assets/sprites25d/`).
@@ -17,11 +16,12 @@ quest progress, rewards, travel) stays gated on Ashley + Valerie
   tower/villager/enemy/quest sprites, coordinates, scenery list, enemy
   telegraphs and locked quest previews.
 
-Per region (12 placements, 3 enemy markers, 3 quest previews; 48/12/12
+Per region (12 placements, 3 enemy markers, 3 quest previews; 60/15/15
 in total):
 
 | Region | Bearing | Settlement (r2300) | Tower (r3700) | Domain |
 | --- | ---: | --- | --- | --- |
+| Wind | 0° | (0, -2300) | (0, -3700) | Wind |
 | Water | 72° | (2188, -711) | (3519, -1143) | Water |
 | Earth | 144° | (1352, 1861) | (2175, 2993) | Earth |
 | Fire | 216° | (-1352, 1861) | (-2175, 2993) | Fire |
@@ -40,7 +40,7 @@ in total):
 - **Quests:** three locked previews per region (reach settlement →
   patrol road → scout tower approach), anchored to the real atlas ids
   (`settlement-*`, `road-*`, `tower-*`) and chained
-  Water → Earth → Fire → Dark. They are **not** in the Book One chain,
+  Wind → Water → Earth → Fire → Dark. They are **not** in the Book One chain,
   touch no save, and grant nothing (`rewardLabel` says so).
 
 Dark carries `domain: null` + `affinity: 'darkness-spirit'` everywhere;

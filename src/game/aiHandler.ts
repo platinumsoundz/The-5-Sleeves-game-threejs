@@ -13,6 +13,12 @@ import {
   type PartyCommand,
 } from './party';
 import { difficultyProfile, sanitizeDifficulty, type DifficultyId } from './difficulty';
+import { scentDetection, type ScentPoint, type WindState } from './survival';
+import {
+  createWildlifeAgent, stepWildlifePopulation, wildlifePose,
+  type WildlifeAgent, type WildlifeRegionId, type WildlifeState,
+} from './wildlife';
+import { buildWildlifeModel, type BuiltWildlife } from './wildlifeModels';
 
 export interface WildlifeEntity {
   id: string;
@@ -26,9 +32,14 @@ export interface WildlifeEntity {
   velocity: THREE.Vector3;
   yaw: number;
   speed: number;
-  state: 'roam' | 'graze' | 'flee' | 'circle';
+  state: 'roam' | WildlifeState;
   stateTimer: number;
   altitudeOffset: number;
+  /** Shared wildlife design (wildlife.ts): region variant + behaviour agent. */
+  region?: WildlifeRegionId;
+  variantId?: string;
+  agent?: WildlifeAgent;
+  built?: BuiltWildlife;
 }
 
 export interface FriendlyNpcEntity {
@@ -96,6 +107,17 @@ export interface AIWorldContext {
   /** Player difficulty; missing/corrupt reads as Normal. */
   difficulty?: DifficultyId;
   onPartySupport?: (role: NpcRole) => void;
+  /** Player scent for enemy detection (survival.ts): strength, trail,
+   *  wind and weather. Absent = no scent detection (legacy contexts). */
+  scent?: {
+    strength: number;
+    trail: ScentPoint[];
+    wind: WindState;
+    weather: string;
+  };
+  /** Shared 12-minute day clock hour for wildlife activity (default noon). */
+  hour?: number;
+  reducedMotion?: boolean;
 }
 
 /** Turn `current` yaw toward `target` along the shortest arc (no snapping). */
@@ -106,96 +128,24 @@ function turnToward(current: number, target: number, dt: number, rate = 7): numb
   return current + diff * Math.min(1, dt * rate);
 }
 
-export function createWildlifeMesh(kind: WildlifeKind): {
+/**
+ * Build a creature from the shared primitive spec (wildlife.ts +
+ * wildlifeModels.ts): region variants for centre/wind/water/earth/fire/dark,
+ * no model files. Mounts reuse the centre deer/wolf rigs as before.
+ */
+export function createWildlifeMesh(kind: WildlifeKind, region: WildlifeRegionId = 'centre'): {
   mesh: THREE.Group;
   legs: THREE.Object3D[];
   wings: THREE.Object3D[];
+  head: THREE.Object3D | null;
+  tail: THREE.Object3D | null;
+  built: BuiltWildlife;
 } {
-  const mesh = new THREE.Group();
-  const legs: THREE.Object3D[] = [];
-  const wings: THREE.Object3D[] = [];
-
-  if (kind === 'falcon') {
-    const body = new THREE.Mesh(
-      new THREE.ConeGeometry(0.16, 0.72, 6),
-      new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.7 }),
-    );
-    body.rotation.x = Math.PI / 2;
-    const head = new THREE.Mesh(
-      new THREE.SphereGeometry(0.14, 8, 8),
-      new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.6 }),
-    );
-    head.position.set(0, 0.05, 0.36);
-
-    const wingMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.65 });
-    const leftWing = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.04, 0.28), wingMat);
-    leftWing.position.set(-0.42, 0.04, 0.02);
-    const rightWing = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.04, 0.28), wingMat);
-    rightWing.position.set(0.42, 0.04, 0.02);
-    mesh.add(body, head, leftWing, rightWing);
-    wings.push(leftWing, rightWing);
-    return { mesh, legs, wings };
-  }
-
-  const isDeer = kind === 'deer';
-  const furColor = isDeer ? 0xb45309 : 0x64748b;
-  const accentColor = isDeer ? 0xfef3c7 : 0x334155;
-  const furMat = new THREE.MeshStandardMaterial({ color: furColor, roughness: 0.78 });
-  const accentMat = new THREE.MeshStandardMaterial({ color: accentColor, roughness: 0.72 });
-
-  const body = new THREE.Mesh(
-    new THREE.BoxGeometry(isDeer ? 0.52 : 0.44, isDeer ? 0.48 : 0.4, isDeer ? 1.15 : 0.96),
-    furMat,
-  );
-  body.position.y = isDeer ? 0.85 : 0.62;
-  body.castShadow = true;
-
-  const neck = new THREE.Mesh(
-    new THREE.BoxGeometry(0.24, isDeer ? 0.48 : 0.26, 0.24),
-    furMat,
-  );
-  neck.position.set(0, isDeer ? 1.18 : 0.78, isDeer ? 0.48 : 0.44);
-  neck.rotation.x = 0.28;
-
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.36), accentMat);
-  head.position.set(0, isDeer ? 1.42 : 0.88, isDeer ? 0.62 : 0.6);
-
-  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.32), accentMat);
-  tail.position.set(0, isDeer ? 0.9 : 0.68, isDeer ? -0.62 : -0.58);
-  tail.rotation.x = isDeer ? 0.4 : -0.35;
-
-  mesh.add(body, neck, head, tail);
-
-  if (isDeer) {
-    const antlerMat = new THREE.MeshStandardMaterial({ color: 0xe7e5e4, roughness: 0.6 });
-    const antL = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.42, 6), antlerMat);
-    antL.position.set(-0.1, 1.66, 0.56);
-    antL.rotation.z = 0.35;
-    const antR = antL.clone();
-    antR.position.x = 0.1;
-    antR.rotation.z = -0.35;
-    mesh.add(antL, antR);
-  }
-
-  const legH = isDeer ? 0.64 : 0.46;
-  const legOffsets: [number, number][] = [
-    [-0.17, 0.36],
-    [0.17, 0.36],
-    [-0.17, -0.36],
-    [0.17, -0.36],
-  ];
-  for (const [lx, lz] of legOffsets) {
-    const legPivot = new THREE.Group();
-    legPivot.position.set(lx, legH, lz);
-    const legMesh = new THREE.Mesh(new THREE.BoxGeometry(0.12, legH, 0.12), furMat);
-    legMesh.position.y = -legH / 2;
-    legMesh.castShadow = true;
-    legPivot.add(legMesh);
-    mesh.add(legPivot);
-    legs.push(legPivot);
-  }
-
-  return { mesh, legs, wings };
+  const built = buildWildlifeModel(kind, region);
+  return {
+    mesh: built.root, legs: built.legs, wings: built.wings,
+    head: built.head, tail: built.tail, built,
+  };
 }
 
 export function createVehicleMesh(kind: VehicleKind): {
@@ -282,82 +232,56 @@ const PATROL_ROUTE: [number, number][] = [
 ];
 
 export class WorldAIHandler {
+  /**
+   * Shared wildlife behaviour (wildlife.ts, mirrored with the 3D game):
+   * wander/graze/flee, predator stalk/chase with break-off (never damage),
+   * day/night activity by variant, weather sheltering, herd cohesion.
+   */
   public updateWildlife(wildlife: WildlifeEntity[], ctx: AIWorldContext): void {
-    const isStorm = ctx.weather === 'ash-storm';
     for (const w of wildlife) {
-      w.stateTimer -= ctx.dt;
-
-      if (w.kind === 'falcon') {
-        const angle = ctx.elapsed * 0.45 + w.homePosition.x * 0.1;
-        const radius = isStorm ? 6 : 14;
-        const tx = w.homePosition.x + Math.cos(angle) * radius;
-        const tz = w.homePosition.z + Math.sin(angle) * radius;
-        const dx = tx - w.position.x;
-        const dz = tz - w.position.z;
-        w.yaw = Math.atan2(dx, dz);
-        w.position.x += dx * ctx.dt * 1.4;
-        w.position.z += dz * ctx.dt * 1.4;
-        w.position.y =
-          ctx.groundHeightAt(w.position.x, w.position.z) +
-          (isStorm ? 4.5 : w.altitudeOffset) +
-          Math.sin(ctx.elapsed * 2.2 + w.homePosition.z) * 0.45;
-        w.mesh.position.copy(w.position);
-        w.mesh.rotation.y = w.yaw;
-        for (let i = 0; i < w.wings.length; i++) {
-          w.wings[i].rotation.z = Math.sin(ctx.elapsed * 9.5 + i * Math.PI) * 0.42;
-        }
-        continue;
+      if (!w.agent) {
+        w.agent = createWildlifeAgent({
+          id: w.id, kind: w.kind, region: w.region || 'centre',
+          x: w.position.x, z: w.position.z, yaw: w.yaw,
+          seed: 1000 + wildlife.indexOf(w),
+          home: { x: w.homePosition.x, z: w.homePosition.z },
+          altitude: w.altitudeOffset,
+        });
+        w.variantId = w.agent.variantId;
       }
-
-      const distToPlayer = w.position.distanceTo(ctx.playerPos);
-      if (w.kind === 'deer' && ((distToPlayer < 8.5 && ctx.playerRecentShot) || distToPlayer < 4.5)) {
-        w.state = 'flee';
-        w.stateTimer = 2.6;
-        const awayX = w.position.x - ctx.playerPos.x;
-        const awayZ = w.position.z - ctx.playerPos.z;
-        w.yaw = Math.atan2(awayX, awayZ);
-      } else if (isStorm && w.kind === 'deer') {
-        // Herd gently toward Sanctuary shelter in storms
-        w.state = 'roam';
-        const toSanctuaryX = 0 - w.position.x;
-        const toSanctuaryZ = 14 - w.position.z;
-        if (Math.hypot(toSanctuaryX, toSanctuaryZ) > 13) {
-          w.yaw = Math.atan2(toSanctuaryX, toSanctuaryZ);
-        }
-      } else if (w.stateTimer <= 0) {
-        if (w.state === 'graze') {
-          w.state = 'roam';
-          w.stateTimer = 3.0 + Math.random() * 3.5;
-          const distHome = w.position.distanceTo(w.homePosition);
-          if (distHome > 14) {
-            w.yaw = Math.atan2(w.homePosition.x - w.position.x, w.homePosition.z - w.position.z);
-          } else {
-            w.yaw += (Math.random() - 0.5) * 2.2;
-          }
-        } else {
-          w.state = 'graze';
-          w.stateTimer = 2.0 + Math.random() * 2.5;
-        }
-      }
-
-      const moveSpeed = w.state === 'flee' ? w.speed * 1.9 : w.state === 'roam' ? w.speed : 0;
-      if (moveSpeed > 0.05) {
-        w.position.x += Math.sin(w.yaw) * moveSpeed * ctx.dt;
-        w.position.z += Math.cos(w.yaw) * moveSpeed * ctx.dt;
-        const clampedDist = Math.hypot(w.position.x, w.position.z);
-        if (clampedDist > 78) {
-          w.position.x *= 78 / clampedDist;
-          w.position.z *= 78 / clampedDist;
-          w.yaw += Math.PI;
-        }
-      }
-      w.position.y = ctx.groundHeightAt(w.position.x, w.position.z);
+    }
+    stepWildlifePopulation(wildlife.map((w) => w.agent!), {
+      dt: ctx.dt,
+      elapsed: ctx.elapsed,
+      hour: ctx.hour ?? 12,
+      weather: ctx.weather,
+      player: { x: ctx.playerPos.x, z: ctx.playerPos.z },
+      playerNoise: ctx.playerRecentShot ? 1 : 0,
+      shelter: { x: 0, z: 14 }, // Sanctuary shelter, as before
+      boundsRadius: 78,
+      leashRadius: 20,
+      reducedMotion: ctx.reducedMotion,
+    });
+    for (const w of wildlife) {
+      const agent = w.agent!;
+      w.state = agent.state === 'wander' ? 'roam' : agent.state;
+      w.stateTimer = agent.stateTimer;
+      w.yaw = agent.yaw;
+      w.speed = agent.speed;
+      w.position.set(
+        agent.x,
+        ctx.groundHeightAt(agent.x, agent.z) + agent.y,
+        agent.z,
+      );
       w.mesh.position.copy(w.position);
       w.mesh.rotation.y = w.yaw;
-
-      const stride = moveSpeed > 0.1 ? Math.sin(ctx.elapsed * (moveSpeed * 2.4)) * 0.5 : 0;
-      for (let i = 0; i < w.legs.length; i++) {
-        w.legs[i].rotation.x = i % 2 === 0 ? stride : -stride;
+      const pose = wildlifePose(agent, { elapsed: ctx.elapsed, reducedMotion: ctx.reducedMotion });
+      if (w.built) {
+        w.built.applyPose(pose);
+      } else {
+        w.legs.forEach((leg, i) => { leg.rotation.x = pose.legSwing * Math.cos(pose.legPhase[i] || 0); });
+        if (w.wings[0]) w.wings[0].rotation.z = pose.wingFlap + pose.wingFold;
+        if (w.wings[1]) w.wings[1].rotation.z = -pose.wingFlap - pose.wingFold;
       }
     }
   }
@@ -655,7 +579,21 @@ export class WorldAIHandler {
 
       const isRanged =
         enemy.name.includes('Drone') || enemy.name.includes('Anomaly') || enemy.name.includes('Warden');
-      const aggroRadius = (enemy.isBoss ? 22 : 14 + ctx.playerWantedLevel * 1.6) * diffProfile.enemyAggroMult;
+      const baseAggro = (enemy.isBoss ? 22 : 14 + ctx.playerWantedLevel * 1.6) * diffProfile.enemyAggroMult;
+      // Scent detection (survival.ts): wind/weather-modified. Direct
+      // scent can extend aggro beyond sight downwind; a fresh trail
+      // point gives a tracking target when the player is out of range.
+      const scent = ctx.scent
+        ? scentDetection({
+          enemy: enemy.position, player: ctx.playerPos,
+          trail: ctx.scent.trail, scentStrength: ctx.scent.strength,
+          wind: ctx.scent.wind, weather: ctx.scent.weather,
+          baseRange: baseAggro,
+        })
+        : null;
+      const aggroRadius = scent?.detected && scent.via === 'direct'
+        ? Math.max(baseAggro, scent.range)
+        : baseAggro;
       const stopDist = isRanged ? 8.5 : enemy.isBoss ? 2.2 : 1.55;
 
       if (distToPlayer < aggroRadius) {
@@ -690,6 +628,19 @@ export class WorldAIHandler {
         } else if (distToPlayer <= (enemy.isBoss ? 2.35 : 1.65) && enemy.attackCooldown <= 0) {
           enemy.attackCooldown = (enemy.isBoss ? 1.45 : 1.35) * diffProfile.enemyCooldownMult;
           ctx.onPlayerDamage(enemy.attackPower, enemy.isBoss);
+        }
+      } else if (scent?.detected && scent.via === 'trail' && scent.target) {
+        // Tracking the scent trail at a searching pace toward its
+        // freshest point; combat still needs the player in aggro range.
+        const dx = scent.target.x - enemy.position.x;
+        const dz = scent.target.z - enemy.position.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 0.6) {
+          enemy.position.x += (dx / d) * (enemy.speed * 0.55) * ctx.dt;
+          enemy.position.z += (dz / d) * (enemy.speed * 0.55) * ctx.dt;
+          enemy.position.y = ctx.groundHeightAt(enemy.position.x, enemy.position.z);
+          enemy.mesh.rotation.y = Math.atan2(dx, dz);
+          enemy.yaw = enemy.mesh.rotation.y;
         }
       } else {
         // Autonomous ambient patrol around home anchor when player is out of range

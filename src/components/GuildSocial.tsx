@@ -6,14 +6,32 @@ import {
   removeFriend, setGuildBanner,
   type GuildContribution, type GuildSocialResult, type GuildSocialState,
 } from '../game/guildSocial';
+import {
+  GIFT_CATALOGUE, MAX_MESSAGE_CHARS, claimDailyQuest, deleteMessageDraft,
+  inviteParty, markNoticeRead, queueGiftIntent, removeGiftIntent, saveMessageDraft,
+  sendGift, sendMessage, socialDailyView, togglePartyPlan,
+  type SocialDailyResult, type SocialDailyState,
+} from '../game/socialDaily';
+import {
+  PeerPartyHost, acceptPeerInvite, claimPeerGift, loadPeerGiftInbox,
+  receivePeerGift, savePeerGiftInbox,
+  type PeerGiftInbox, type PeerPartyGuest, type PeerPartyView,
+} from '../game/peerCoop';
+import type { DailyLoginState } from '../game/dailyLogin';
+import { DailyLoginPanel } from './DailyLogin';
 import { UnityBackground } from './UnityBackground';
 import { useFocusTrap } from './accessibility';
 
-type SocialTab = 'guild' | 'friends';
+type SocialTab = 'guild' | 'friends' | 'party' | 'messages' | 'notices' | 'gifts' | 'daily';
 
 const TABS: { id: SocialTab; label: string }[] = [
   { id: 'guild', label: 'Guild' },
   { id: 'friends', label: 'Friends' },
+  { id: 'party', label: 'Party' },
+  { id: 'messages', label: 'Messages' },
+  { id: 'notices', label: 'Notices' },
+  { id: 'gifts', label: 'Gifts' },
+  { id: 'daily', label: 'Daily' },
 ];
 
 interface GuildSocialProps {
@@ -25,6 +43,12 @@ interface GuildSocialProps {
   contribution: GuildContribution;
   /** Persist + apply a change; returns false if storage refused the write. */
   onChange: (next: GuildSocialState) => boolean;
+  /** Party plan / drafts / notices / gift queue / daily quests (local shell). */
+  socialDaily: SocialDailyState;
+  onSocialDailyChange: (next: SocialDailyState) => boolean;
+  dailyLogin: DailyLoginState;
+  onClaimDailyLogin: () => void;
+  dailyLoginNotice: string;
   onClose: () => void;
 }
 
@@ -36,6 +60,201 @@ function formatJoined(iso: string): string {
 }
 
 /**
+ * Peer-hosted party: real WebRTC connection to a host player via
+ * manual invite/answer codes (no server, no account). Host is
+ * authoritative for roster/chat/gifts; ranked and account social stay
+ * closed until Sanctuary/SmartHub verification exists.
+ */
+const PeerPartyPanel: React.FC<{ playerName: string }> = ({ playerName }) => {
+  const [host, setHost] = useState<PeerPartyHost | null>(null);
+  const [guest, setGuest] = useState<PeerPartyGuest | null>(null);
+  const [view, setView] = useState<PeerPartyView | null>(null);
+  const [inviteCode, setInviteCode] = useState('');
+  const [answerCode, setAnswerCode] = useState('');
+  const [paste, setPaste] = useState('');
+  const [chatText, setChatText] = useState('');
+  const [giftId, setGiftId] = useState(GIFT_CATALOGUE[0].id);
+  const [notice, setNotice] = useState('');
+  const [inbox, setInbox] = useState<PeerGiftInbox>(() => loadPeerGiftInbox());
+  const [, setTick] = useState(0);
+  const bump = () => setTick((t) => t + 1);
+
+  const wireHost = (next: PeerPartyHost) => {
+    next.onChange = (party) => { setView(party); };
+    next.onGift = (entry) => {
+      const result = receivePeerGift(loadPeerGiftInbox(), entry);
+      if (result.ok && !result.duplicate) setInbox(savePeerGiftInbox(result.inbox));
+      setNotice(`${entry.fromName} sent you ${entry.giftName} (display only, kept on this device).`);
+    };
+    setHost(next); setView(next.view());
+  };
+  const startHost = async () => {
+    try {
+      const next = new PeerPartyHost({ hostName: playerName });
+      wireHost(next);
+      setInviteCode(await next.createInvite());
+      setNotice('You are hosting. Send the invite code to a friend, then paste their answer code.');
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Hosting failed.'); }
+  };
+  const acceptAnswer = async () => {
+    if (!host) return;
+    const result = await host.acceptAnswer(paste);
+    setNotice(result.ok ? 'Connecting your friend…' : 'That answer code was not valid.');
+    if (result.ok) { setPaste(''); host.checkpointToGuests(); }
+  };
+  const join = async () => {
+    try {
+      const result = await acceptPeerInvite(paste, { name: playerName });
+      if (!result.ok) { setNotice('That invite code was not valid.'); return; }
+      result.guest.onChange = () => { setView(result.guest.party); setInbox(result.guest.inbox); bump(); };
+      setGuest(result.guest); setAnswerCode(result.answerCode); setPaste('');
+      setNotice('Send the answer code back to the host. You join once they connect you.');
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Joining failed.'); }
+  };
+  const promote = async () => {
+    if (!guest?.checkpoint) return;
+    const result = PeerPartyHost.fromMigration(guest.checkpoint, { hostName: playerName });
+    if (!result.ok) { setNotice('No checkpoint to take over from.'); return; }
+    setGuest(null); wireHost(result.host);
+    setInviteCode(await result.host.createInvite());
+    setNotice(`You took over hosting (epoch ${result.epoch}). ${result.note}`);
+  };
+  const sendChat = () => {
+    if (!chatText.trim()) return;
+    if (host) host.localIntent({ version: 1, type: 'chat', text: chatText });
+    else guest?.chat(chatText);
+    setChatText('');
+    if (host) host.checkpointToGuests();
+  };
+  const sendGift = (toId: string) => {
+    if (host) {
+      const result = host.localIntent({ version: 1, type: 'gift', toId, giftId });
+      setNotice(result.ok ? 'Display gift sent (no credits, Shards or paid balance move).'
+        : `Gift refused: ${result.reason}`);
+    } else if (guest) guest.gift(toId, giftId);
+  };
+  const myId = host ? 'host' : guest?.you;
+  return (
+    <div className="mt-4">
+      <h4 className="sleeves-kicker">Peer party — direct connection, no server</h4>
+      <p className="mt-2 text-[11px] text-zinc-400">
+        Host on this device and share an invite code, or join with one. The host
+        is authoritative for the roster, chat and gifts. Ranked and account
+        social stay closed until Sanctuary/SmartHub verification exists.
+      </p>
+      {notice && <p className="sleeves-records-empty" role="status">{notice}</p>}
+      {guest?.notice && <p className="sleeves-records-empty" role="status">{guest.notice}</p>}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" className="sleeves-chip" onClick={() => void startHost()}>
+          Host peer party
+        </button>
+        {guest?.checkpoint && !host && (
+          <button type="button" className="sleeves-chip" onClick={() => void promote()}>
+            Host dropped — take over party
+          </button>
+        )}
+      </div>
+      {inviteCode && (
+        <label className="mt-3 block text-xs text-zinc-300">
+          Invite code — send to your friend
+          <textarea className="sleeves-text-input mt-1 w-full" readOnly rows={3} value={inviteCode} />
+        </label>
+      )}
+      {answerCode && (
+        <label className="mt-3 block text-xs text-zinc-300">
+          Answer code — send back to the host
+          <textarea className="sleeves-text-input mt-1 w-full" readOnly rows={3} value={answerCode} />
+        </label>
+      )}
+      <label className="mt-3 block text-xs text-zinc-300">
+        {host ? 'Paste their answer code' : 'Paste an invite code'}
+        <textarea className="sleeves-text-input mt-1 w-full" rows={3} value={paste}
+          onChange={(e) => setPaste(e.target.value)} autoComplete="off" />
+      </label>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {host
+          ? <button type="button" className="sleeves-chip" onClick={() => void acceptAnswer()}>Connect friend</button>
+          : <button type="button" className="sleeves-chip" onClick={() => void join()}>Create answer code</button>}
+      </div>
+      {view && (
+        <>
+          <p className="mt-3 text-xs text-zinc-300">
+            Party {view.code} · epoch {view.epoch} · {view.members.length}/{view.maxMembers} connected
+          </p>
+          <ul className="sleeves-records-list">
+            {view.members.map((member) => (
+              <li key={member.id} className="sleeves-row">
+                <Users className="h-4 w-4 shrink-0 text-cyan-300" aria-hidden="true" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-bold text-white">
+                    {member.name}{member.host ? ' · HOST' : ''}{member.id === myId ? ' · YOU' : ''}
+                  </span>
+                  <span className="block text-xs text-zinc-300">
+                    {member.connected ? 'Connected' : 'Disconnected'} · {member.ready ? 'Ready ✓' : 'Not ready'}
+                  </span>
+                </span>
+                {member.id !== myId && (
+                  <button type="button" className="sleeves-chip" onClick={() => sendGift(member.id)}>
+                    Send gift
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" className="sleeves-chip"
+              onClick={() => { if (host) host.localIntent({ version: 1, type: 'ready', ready: true }); else guest?.setReady(true); }}>
+              Ready
+            </button>
+            <select aria-label="Display gift" className="sleeves-select" value={giftId}
+              onChange={(e) => setGiftId(e.target.value)}>
+              {GIFT_CATALOGUE.map((gift) => (
+                <option key={gift.id} value={gift.id}>{gift.glyph} {gift.name}</option>
+              ))}
+            </select>
+          </div>
+          <ul className="sleeves-records-list mt-3" aria-label="Party chat">
+            {view.chat.slice(-8).map((line) => (
+              <li key={line.id} className="sleeves-row">
+                <span className="text-sm text-zinc-200"><strong>{line.fromName}:</strong> {line.text}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <input aria-label="Party chat message" className="sleeves-text-input" value={chatText}
+              maxLength={280} autoComplete="off" placeholder="Message your party"
+              onChange={(e) => setChatText(e.target.value)} />
+            <button type="button" className="sleeves-chip" onClick={sendChat}>Send to party</button>
+          </div>
+        </>
+      )}
+      {inbox.entries.length > 0 && (
+        <>
+          <p className="mt-3 text-xs text-zinc-300">Peer gifts kept on this device</p>
+          <ul className="sleeves-records-list">
+            {inbox.entries.map((entry) => (
+              <li key={entry.id} className="sleeves-row">
+                <span className="min-w-0 flex-1 text-sm text-zinc-200">
+                  <strong>{entry.fromName}</strong> · {entry.giftName}
+                </span>
+                {entry.claimed
+                  ? <span className="text-xs text-zinc-300">Kept ✓</span>
+                  : (
+                    <button type="button" className="sleeves-chip" onClick={() => {
+                      const result = claimPeerGift(inbox, entry.id);
+                      if (result.ok) setInbox(savePeerGiftInbox(result.inbox));
+                    }}>Keep gift</button>
+                  )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+};
+
+/**
  * Guild/clan + friends shell in the Unity presentation style, following
  * the Records panel's dialog/tab semantics. Display-only and local:
  * no server, no presence, no invented online members, and guild level
@@ -43,7 +262,9 @@ function formatJoined(iso: string): string {
  * All motion is static text/layout, so reduced-motion needs no extra path.
  */
 export const GuildSocial: React.FC<GuildSocialProps> = ({
-  state, playerName, playerIdentityLabel, contribution, onChange, onClose,
+  state, playerName, playerIdentityLabel, contribution, onChange,
+  socialDaily, onSocialDailyChange, dailyLogin, onClaimDailyLogin,
+  dailyLoginNotice, onClose,
 }) => {
   const [tab, setTab] = useState<SocialTab>('guild');
   const [notice, setNotice] = useState('');
@@ -54,6 +275,19 @@ export const GuildSocial: React.FC<GuildSocialProps> = ({
   const [joinTag, setJoinTag] = useState('');
   const [joinBanner, setJoinBanner] = useState(GUILD_BANNERS[0].id);
   const [friendName, setFriendName] = useState('');
+  const [draftTo, setDraftTo] = useState('');
+  const [draftBody, setDraftBody] = useState('');
+  const [giftTo, setGiftTo] = useState('');
+  const [giftId, setGiftId] = useState(GIFT_CATALOGUE[0].id);
+  const friendNames = state.friends.map((f) => f.name);
+  const socialView = socialDailyView(socialDaily, { friendNames, playerName });
+  const applySocial = (result: SocialDailyResult): boolean => {
+    if (!result.ok) { setNotice(result.message); return false; }
+    const persisted = onSocialDailyChange(result.state);
+    setNotice(persisted ? result.message
+      : `${result.message} (Storage unavailable, so this may not persist.)`);
+    return true;
+  };
   const panelRef = useRef<HTMLDivElement | null>(null);
   useFocusTrap(panelRef, { onEscape: onClose });
 
@@ -107,13 +341,14 @@ export const GuildSocial: React.FC<GuildSocialProps> = ({
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="sleeves-kicker">Guild &amp; Friends • Local Shell — This Device Only</div>
+            <div className="sleeves-kicker">Guild, Friends, Party, Messages, Notices, Gifts &amp; Daily • Local Shell — This Device Only</div>
             <h2 id="guild-social-title" className="sleeves-heading mt-1">Guild &amp; Friends</h2>
             <p id="guild-social-shell-note" className="mt-1 max-w-xl text-xs leading-relaxed text-zinc-300">
-              A display-only shell: there is no server, account or online roster yet.
-              Creating or joining a guild and adding friends only records names on this
-              device — nobody is contacted, invited or shown as online, and guild level
-              grants no rewards, currency or stats.
+              A display-only shell: there is no server, account or online roster yet
+              (endpoint: none). Guild, friends, party plans, message drafts and gift
+              queues only record names on this device — nobody is contacted, invited,
+              messaged or shown as online, no fake players are invented, and rewards
+              are display plaques only. Credits never convert.
             </p>
           </div>
           <button
@@ -152,6 +387,8 @@ export const GuildSocial: React.FC<GuildSocialProps> = ({
             >
               {tabDef.label}
               {tabDef.id === 'friends' && state.friends.length > 0 ? ` (${state.friends.length})` : ''}
+              {tabDef.id === 'notices' && socialView.unreadNoticeCount > 0 ? ` (${socialView.unreadNoticeCount} unread)` : ''}
+              {tabDef.id === 'daily' ? ` (${socialView.dailyQuests.completedCount}/3)` : ''}
             </button>
           ))}
         </div>
@@ -440,8 +677,188 @@ export const GuildSocial: React.FC<GuildSocialProps> = ({
           </section>
         )}
 
+
+        {tab === 'party' && (
+          <section role="tabpanel" id="guild-social-panel-party" aria-labelledby="guild-social-tab-party" className="mt-4">
+            <h3 className="sleeves-kicker">Friend party — local plan, invites disabled</h3>
+            <p className="sleeves-records-empty" role="status">{socialView.party.note}</p>
+            <ul className="sleeves-records-list">
+              {socialView.party.slots.map((slot, i) => (
+                <li key={i} className="sleeves-row">
+                  <Users className="h-4 w-4 shrink-0 text-cyan-300" aria-hidden="true" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-bold text-white">{slot.name ?? 'Empty slot'}</span>
+                    <span className="block text-xs text-zinc-300">{slot.role} · {slot.status}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {friendNames.length === 0 ? (
+              <p className="sleeves-records-empty" role="status">Add a friend label first — party plans only list your local friends.</p>
+            ) : (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {friendNames.map((name) => (
+                  <button key={name} type="button" className="sleeves-chip"
+                    aria-pressed={socialDaily.partyPlan.includes(name)}
+                    onClick={() => applySocial(togglePartyPlan(socialDaily, friendNames, name))}>
+                    {socialDaily.partyPlan.includes(name) ? `Remove ${name} from plan` : `Plan with ${name}`}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button type="button" className="sleeves-chip mt-3" disabled aria-describedby="party-invite-note">
+              Invite party (account required — disabled)
+            </button>
+            <p id="party-invite-note" className="mt-2 text-[11px] text-zinc-400">
+              Inviting needs an account service that does not exist yet; endpoint: none. {inviteParty(socialDaily).message}
+            </p>
+            <PeerPartyPanel playerName={playerName} />
+          </section>
+        )}
+
+        {tab === 'messages' && (
+          <section role="tabpanel" id="guild-social-panel-messages" aria-labelledby="guild-social-tab-messages" className="mt-4">
+            <h3 className="sleeves-kicker">Messages — drafts only, sending disabled</h3>
+            <p className="sleeves-records-empty" role="status">{socialView.messages.inboxNote}</p>
+            <form className="sleeves-guild-form" onSubmit={(e) => {
+              e.preventDefault();
+              if (applySocial(saveMessageDraft(socialDaily, friendNames, { to: draftTo, body: draftBody }))) setDraftBody('');
+            }}>
+              <div className="sleeves-guild-fields">
+                <span className="sleeves-guild-field">
+                  <label htmlFor="draft-to">Draft to (friend label)</label>
+                  <select id="draft-to" value={draftTo} onChange={(e) => setDraftTo(e.target.value)} className="sleeves-select">
+                    <option value="">Choose a friend</option>
+                    {friendNames.map((name) => <option key={name} value={name}>{name}</option>)}
+                  </select>
+                </span>
+                <span className="sleeves-guild-field">
+                  <label htmlFor="draft-body">Message draft (unsent, max {MAX_MESSAGE_CHARS})</label>
+                  <input id="draft-body" type="text" value={draftBody} maxLength={MAX_MESSAGE_CHARS}
+                    autoComplete="off" placeholder="Write a draft — it stays on this device"
+                    onChange={(e) => setDraftBody(e.target.value)} className="sleeves-text-input" />
+                </span>
+                <button type="submit" className="sleeves-chip sleeves-chip-active">Save draft locally</button>
+                <button type="button" className="sleeves-chip" disabled>Send (account required — disabled)</button>
+              </div>
+              <p className="mt-2 text-[11px] text-zinc-400">{socialView.messages.note} {sendMessage(socialDaily).message}</p>
+            </form>
+            {socialView.messages.drafts.length === 0 ? (
+              <p className="sleeves-records-empty" role="status">No drafts on this device.</p>
+            ) : (
+              <ul className="sleeves-records-list">
+                {socialView.messages.drafts.map((draft) => (
+                  <li key={draft.to} className="sleeves-row">
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-bold text-white">Draft to {draft.to} — unsent</span>
+                      <span className="block text-xs text-zinc-300">{draft.body}</span>
+                    </span>
+                    <button type="button" className="sleeves-chip"
+                      onClick={() => applySocial(deleteMessageDraft(socialDaily, draft.to))}>Delete draft</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+
+        {tab === 'notices' && (
+          <section role="tabpanel" id="guild-social-panel-notices" aria-labelledby="guild-social-tab-notices" className="mt-4">
+            <h3 className="sleeves-kicker">Developer notice board — bundled, not live</h3>
+            <p className="sleeves-records-empty" role="status">{socialView.noticeNote} No notice can arrive until a notice service exists.</p>
+            <ul className="sleeves-records-list">
+              {socialView.notices.map((notice) => (
+                <li key={notice.id} className="sleeves-row">
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-bold text-white">{notice.title} · {notice.date} · {notice.read ? 'read' : 'unread'}</span>
+                    <span className="block text-xs leading-relaxed text-zinc-300">{notice.body}</span>
+                    <span className="block text-[11px] text-zinc-400">Source: bundled with this build — not a live post.</span>
+                  </span>
+                  {!notice.read && (
+                    <button type="button" className="sleeves-chip"
+                      onClick={() => applySocial(markNoticeRead(socialDaily, notice.id))}>Mark read</button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {tab === 'gifts' && (
+          <section role="tabpanel" id="guild-social-panel-gifts" aria-labelledby="guild-social-tab-gifts" className="mt-4">
+            <h3 className="sleeves-kicker">Send gifts — queue locally, sending disabled</h3>
+            <p className="sleeves-records-empty" role="status">{socialView.gifts.note}</p>
+            <form className="sleeves-guild-form" onSubmit={(e) => {
+              e.preventDefault();
+              applySocial(queueGiftIntent(socialDaily, friendNames, { to: giftTo, giftId }));
+            }}>
+              <div className="sleeves-guild-fields">
+                <span className="sleeves-guild-field">
+                  <label htmlFor="gift-to">Gift for (friend label)</label>
+                  <select id="gift-to" value={giftTo} onChange={(e) => setGiftTo(e.target.value)} className="sleeves-select">
+                    <option value="">Choose a friend</option>
+                    {friendNames.map((name) => <option key={name} value={name}>{name}</option>)}
+                  </select>
+                </span>
+                <span className="sleeves-guild-field">
+                  <label htmlFor="gift-kind">Gift plaque (display only, no credit cost)</label>
+                  <select id="gift-kind" value={giftId} onChange={(e) => setGiftId(e.target.value)} className="sleeves-select">
+                    {GIFT_CATALOGUE.map((gift) => (
+                      <option key={gift.id} value={gift.id}>{gift.glyph} {gift.name} — {gift.desc}</option>
+                    ))}
+                  </select>
+                </span>
+                <button type="submit" className="sleeves-chip sleeves-chip-active">Queue gift locally</button>
+                <button type="button" className="sleeves-chip" disabled>Send gift (account required — disabled)</button>
+              </div>
+              <p className="mt-2 text-[11px] text-zinc-400">{sendGift(socialDaily).message}</p>
+            </form>
+            {socialView.gifts.queue.length > 0 && (
+              <ul className="sleeves-records-list">
+                {socialView.gifts.queue.map((intent, i) => (
+                  <li key={`${intent.to}-${intent.giftId}-${i}`} className="sleeves-row">
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-bold text-white">{intent.giftName} for {intent.to} — unsent</span>
+                      <span className="block text-xs text-zinc-300">Queued on this device; nothing deducted, credits never convert.</span>
+                    </span>
+                    <button type="button" className="sleeves-chip"
+                      onClick={() => applySocial(removeGiftIntent(socialDaily, i))}>Remove</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+
+        {tab === 'daily' && (
+          <section role="tabpanel" id="guild-social-panel-daily" aria-labelledby="guild-social-tab-daily" className="mt-4">
+            <h3 className="sleeves-kicker">Daily quests — {socialView.dailyQuests.dateKey} (UTC)</h3>
+            <p className="sleeves-records-empty" role="status">{socialView.dailyQuests.note}</p>
+            <ul className="sleeves-records-list">
+              {socialView.dailyQuests.quests.map((quest) => (
+                <li key={quest.id} className={`sleeves-row ${quest.complete ? 'sleeves-row-done' : ''}`}>
+                  <span aria-hidden="true">{quest.glyph}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-bold text-white">{quest.title} · {quest.progress}/{quest.target}</span>
+                    <span className="block text-xs text-zinc-300">{quest.desc} Reward: {quest.reward} (display only).</span>
+                  </span>
+                  <button type="button" className="sleeves-chip"
+                    disabled={!quest.complete || quest.claimed}
+                    onClick={() => applySocial(claimDailyQuest(socialDaily, quest.id))}>
+                    {quest.claimed ? 'Claimed ✓' : quest.complete ? 'Claim plaque' : 'In progress'}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-[11px] text-zinc-400">
+              Completed {socialView.dailyQuests.completedCount}/3 today · {socialView.dailyQuests.totalCompleted} total · {socialView.dailyQuests.totalClaimed} plaques claimed.
+            </p>
+            <DailyLoginPanel state={dailyLogin} onClaim={onClaimDailyLogin} notice={dailyLoginNotice} />
+          </section>
+        )}
+
         <p className="mt-4 text-[11px] leading-relaxed text-zinc-400">
-          Guild and friends travel with Export save from the main menu. The four Sleeve
+          Guild, friends, party plans, drafts, gift queues and daily quests travel with Export save from the main menu. The four Sleeve
           domains stay Wind, Water, Earth and Fire — Cipher is a distinct ally, not a
           domain — and nothing here changes gameplay.
         </p>

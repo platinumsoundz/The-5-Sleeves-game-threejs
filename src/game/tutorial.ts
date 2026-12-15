@@ -38,7 +38,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     id: 'sleeves',
     kicker: 'Story · The Sleeves',
     title: 'Four domains, one Cipher',
-    body: 'Wind, Water, Earth and Fire are the four elemental domains — Gale Push, Tide Snare, Bulwark and Ember Lance. Cipher is not a fifth domain: she is a distinct holographic ally whose scanner stays locked until your story bond with her is earned.',
+    body: 'Wind, Water, Earth and Fire are the four elemental domains — Gale Push, Tide Snare, Bulwark and Ember Lance. Dark is a Darkness-spirit identity/region, not a fifth domain. Cipher is a distinct, non-playable holographic ally who appears only after the first tower is stabilised. A spirit is an intelligent agent, never a button: power needs willing cooperation, finite Sleeve energy and host stamina — charging a Sleeve does not rest the host.',
     controls: ['1–4 — Switch domain', 'J — Melee', 'K — Cast', 'L / F — Blaster', 'Tab — Swap weapon'],
   },
   {
@@ -59,7 +59,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     id: 'fighting',
     kicker: 'Fighting Mode',
     title: 'Arena basics',
-    body: 'Move with A/D, hold S (or Down) to block, and jump with W or Space. Chain light and heavy strikes into throws, launchers and Sleeve specials; build meter for your super. In local 2P, player two uses the arrow keys and numpad.',
+    body: 'Move with A/D, hold S (or Down) to block, and jump with W or Space. Chain light and heavy strikes into throws, launchers and Sleeve specials; build meter for your super. Cipher is a sparring-hologram opponent only, never a playable fighter. Bouts with Sensei are first to 3 clean touches and nonlethal — stop at the yield. In local 2P, player two uses the arrow keys and numpad.',
     controls: ['A / D — Move', 'S — Block', 'J — Light', 'K — Heavy', 'U — Throw', 'X — Launcher', 'L — Special'],
   },
   {

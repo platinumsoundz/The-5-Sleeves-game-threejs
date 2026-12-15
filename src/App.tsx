@@ -54,6 +54,7 @@ const Leaderboards = lazy(() => import('./components/Leaderboards').then((m) => 
 const GuildSocial = lazy(() => import('./components/GuildSocial').then((m) => ({ default: m.GuildSocial })));
 const Marketplace = lazy(() => import('./components/Marketplace').then((m) => ({ default: m.Marketplace })));
 const HomeBasePanel = lazy(() => import('./components/HomeBase').then((m) => ({ default: m.HomeBasePanel })));
+const ArmouryPanel = lazy(() => import('./components/ArmouryPanel').then((m) => ({ default: m.ArmouryPanel })));
 const MountsPanel = lazy(() => import('./components/Mounts').then((m) => ({ default: m.MountsPanel })));
 const MinigamesHub = lazy(() => import('./components/MinigamesHub').then((m) => ({ default: m.MinigamesHub })));
 const BattlePassPanel = lazy(() => import('./components/BattlePass').then((m) => ({ default: m.BattlePassPanel })));
@@ -69,6 +70,7 @@ const NpcStoryPanel = lazy(() => import('./components/NpcStoryPanel').then((m) =
 const StoryScene = lazy(() => import('./components/StoryScene').then((m) => ({ default: m.StoryScene })));
 const SleeveScreen = lazy(() => import('./components/SleeveScreen').then((m) => ({ default: m.SleeveScreen })));
 import { sceneForQuest, type StoryScene as StorySceneDef } from './game/storyScenes';
+import { createCheatSession } from './game/ranksCheats';
 import type { BossRushResultsView } from './components/BossRush';
 import type { RaidResultsView, RaidStartChoice } from './components/Raid';
 import { StyleRankPlaque, PersonalBestsPanel, PhotoModeOverlay } from './components/StyleBestsPhoto';
@@ -128,6 +130,10 @@ import {
   type GuildSocialState,
 } from './game/guildSocial';
 import {
+  loadSocialDaily, recordDailyQuestEvent, saveSocialDaily,
+  type SocialDailyState,
+} from './game/socialDaily';
+import {
   loadMarketplace, marketplaceSummary, saveMarketplace,
   type MarketplaceState,
 } from './game/marketplace';
@@ -141,6 +147,10 @@ import {
   homeBaseSummary as homeBaseSummaryText, loadHomeBase, mergeHomeBaseUnlocks,
   saveHomeBase, type HomeBaseState,
 } from './game/homeBase';
+import {
+  armourSummary, loadArmoury, saveArmoury, type ArmourState,
+} from './game/armourAccessories';
+import { baseHomeMarker } from './game/baseBuilding';
 import {
   effectiveSelectedMount, loadMounts, mergeMountUnlocks, mountSummary as mountSummaryText,
   recordSummon, saveMounts, selectMount, type MountState,
@@ -165,6 +175,13 @@ const INITIAL_STATS: PlayerStats = {
   stamina: 100,
   maxStamina: 100,
   staminaBoostTimer: 0,
+  hunger: 85,
+  thirst: 85,
+  survivalItems: { 'trail-rations': 2, 'water-flask': 2 },
+  fieldTools: { ownedTools: ['reed-fishing-rod'], bait: { 'crumb-bait': 3 }, fish: {}, cookedFish: 0, caughtSpecies: [], totalCaught: 0, totalCooked: 0, spotCooldowns: {} },
+  gathering: { tools: { shovel: 40, hoe: 40, sickle: 40 }, materials: { timber: 3, stone: 2, 'grain-seed': 3, 'greens-seed': 2 }, foods: {}, plots: {}, holes: {}, cooldowns: {}, elapsed: 0, totals: { dug: 0, planted: 0, harvested: 0, gathered: 0, crafted: 0 } },
+  scentLabel: 'Scent faint',
+  survivalDebuff: '',
   batteryCharge: 100,
   xp: 0,
   level: 1,
@@ -203,7 +220,7 @@ const INITIAL_STATS: PlayerStats = {
   wallRunDistance: 0,
   towerStabilized: false,
   activeDomain: 'wind',
-  unlockedDomains: ['wind', 'water', 'earth', 'fire', 'cipher'],
+  unlockedDomains: ['wind', 'water', 'earth', 'fire'], // Cipher/Dark are not domains
   isWallRunning: false,
   isClimbing: false,
   isLedgeHanging: false,
@@ -385,12 +402,18 @@ export function App() {
     return () => window.clearTimeout(timer);
     // settings is read for the reduced-motion guard at transition time only
   }, [mode]);
-  const [atmosphere, setAtmosphere] = useState<AtmospherePreset>('daylight');
+  const [atmosphere, setAtmosphere] = useState<AtmospherePreset>('cycle');
   const [rainEnabled, setRainEnabled] = useState(false);
   const [weather, setWeather] = useState<WeatherKind>('clear');
   const [autoWeather, setAutoWeather] = useState(true);
   const [musicTrack, setMusicTrack] = useState<MusicTrackId>('off');
   const [panelTab, setPanelTab] = useState<PanelTab | null>(null);
+  // Achievement-unlocked cheats (ranksCheats.ts, mirrored with the 3D
+  // game). Session is cheat-assisted (sticky) once any cheat is used:
+  // achievements freeze at activation and leaderboards/bests pause.
+  const cheatSessionRef = useRef(createCheatSession({ mode: 'free-roam' }));
+  const [cheatSnapshot, setCheatSnapshot] = useState(() => cheatSessionRef.current.snapshot());
+  const [frozenAchievementIds, setFrozenAchievementIds] = useState<string[] | null>(null);
   const [bests, setBests] = useState<PersonalBests>(() => loadBests());
   const [photo, setPhoto] = useState<PhotoState>(DEFAULT_PHOTO);
   // Daily login streak + display-only plaques (UTC, on-device; see
@@ -507,6 +530,23 @@ export function App() {
   // Guild/clan + friends local shell (display-only, this device only).
   const [guildSocial, setGuildSocial] = useState<GuildSocialState>(() => loadGuildSocial());
   const [guildOpen, setGuildOpen] = useState(false);
+  // Party plan / drafts / notices / gift queue / daily quests: local shell,
+  // account-gated sends disabled, endpoint null (see socialDaily.ts).
+  const [socialDaily, setSocialDaily] = useState<SocialDailyState>(() => loadSocialDaily());
+  const socialDailyRef = useRef(socialDaily);
+  socialDailyRef.current = socialDaily;
+  const applySocialDaily = useCallback((next: SocialDailyState): boolean => {
+    setSocialDaily(next);
+    return saveSocialDaily(next);
+  }, []);
+  const feedDailyQuest = useCallback((event: string, payload: { id?: string; amount?: number } = {}) => {
+    const result = recordDailyQuestEvent(socialDailyRef.current, event, payload);
+    if (result.state !== socialDailyRef.current) {
+      socialDailyRef.current = result.state;
+      setSocialDaily(result.state);
+      saveSocialDaily(result.state);
+    }
+  }, []);
   // Trading/marketplace local shell (display-only drafts + watchlist;
   // inventory counts derive from stats, never from this slot).
   const [marketplace, setMarketplace] = useState<MarketplaceState>(() => loadMarketplace());
@@ -515,6 +555,13 @@ export function App() {
   // same milestones as the wardrobe — see homeBase.ts).
   const [homeBase, setHomeBase] = useState<HomeBaseState>(() => loadHomeBase());
   const [homeBaseOpen, setHomeBaseOpen] = useState(false);
+  // Armour & accessories (armourAccessories.ts): own persisted slot;
+  // worn bonuses delta-apply in the engine, Shard buys/sells settle
+  // through engine.adjustShards (fail-closed, never credits).
+  const [armoury, setArmoury] = useState<ArmourState>(() => loadArmoury());
+  const armouryRef = useRef(armoury);
+  armouryRef.current = armoury;
+  const [armouryOpen, setArmouryOpen] = useState(false);
   const [homeBaseNotice, setHomeBaseNotice] = useState('');
   const [wardrobeOpen, setWardrobeOpen] = useState(false);
   const [wardrobeNotice, setWardrobeNotice] = useState('');
@@ -799,9 +846,11 @@ export function App() {
       engineRef.current = engine;
       engine.setCameraSensitivity(settingsRef.current.cameraSensitivity);
       engine.setScreenShakeEnabled(effectiveScreenShake(settingsRef.current));
+      engine.setAtmospherePrefs({ reducedMotion: effectiveReducedMotion(settingsRef.current) });
       engine.setDifficulty(settingsRef.current.difficulty);
       engine.setWardrobeVisual(wardrobeVisualRef.current);
       engine.setSelectedMount(selectedMountRef.current, effectiveReducedMotion(settingsRef.current));
+      engine.setArmourState(armouryRef.current);
     });
 
     return () => {
@@ -849,10 +898,10 @@ export function App() {
       // While a modal dialog is open, game shortcuts must not fire behind
       // it (Escape still closes; the dialog's focus trap handles the rest).
       if (activeStoryScene) return; // scene owns keyboard/gamepad until closed
-      if ((pauseOpen || sleeveOpen || panelTab || recordsOpen || prestigeOpen || wardrobeOpen || guildOpen || marketplaceOpen || homeBaseOpen || mountsOpen || minigamesOpen || battlePassOpen || tutorialOpen || npcStoryOpen) && e.code !== 'Escape') return;
+      if ((pauseOpen || sleeveOpen || panelTab || recordsOpen || prestigeOpen || wardrobeOpen || guildOpen || marketplaceOpen || homeBaseOpen || armouryOpen || mountsOpen || minigamesOpen || battlePassOpen || tutorialOpen || npcStoryOpen) && e.code !== 'Escape') return;
       if ((mode === 'story' || mode === 'fighting') && e.code === 'KeyP') {
         setPhoto((v) => ({ ...v, open: !v.open }));
-      } else if (e.code === 'Period' && !panelTab && !wardrobeOpen && !recordsOpen && !prestigeOpen && !guildOpen && !marketplaceOpen && !homeBaseOpen && !mountsOpen && !minigamesOpen && !battlePassOpen) {
+      } else if (e.code === 'Period' && !panelTab && !wardrobeOpen && !recordsOpen && !prestigeOpen && !guildOpen && !marketplaceOpen && !homeBaseOpen && !armouryOpen && !mountsOpen && !minigamesOpen && !battlePassOpen) {
         setEmoteOpen((v) => !v);
       } else if (e.code === 'Escape') {
         // Panels stacked above pause close back to pause first.
@@ -862,7 +911,7 @@ export function App() {
         }
         if (pauseOpen) { closePause(); return; }
         const anyModal = sleeveOpen || panelTab || recordsOpen || prestigeOpen || wardrobeOpen
-          || guildOpen || marketplaceOpen || homeBaseOpen || mountsOpen || minigamesOpen
+          || guildOpen || marketplaceOpen || homeBaseOpen || armouryOpen || mountsOpen || minigamesOpen
           || battlePassOpen || tutorialOpen || npcStoryOpen || shopOpen || mapOpen || skillsOpen
           || emoteOpen || photo.open;
         if (!anyModal && (mode === 'story' || mode === 'fighting' || mode === 'customizer')) {
@@ -876,6 +925,7 @@ export function App() {
         setWardrobeOpen(false);
         setMarketplaceOpen(false);
         setHomeBaseOpen(false);
+        setArmouryOpen(false);
         setMountsOpen(false);
         setMinigamesOpen(false);
         setBattlePassOpen(false);
@@ -908,15 +958,48 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mode, titleOpen, pauseOpen, openPause, closePause, sleeveOpen, panelTab, wardrobeOpen, recordsOpen, prestigeOpen, guildOpen, marketplaceOpen, homeBaseOpen, mountsOpen, minigamesOpen, battlePassOpen, tutorialOpen, npcStoryOpen, shopOpen, mapOpen, skillsOpen, emoteOpen, photo.open, activeStoryScene, handleToggleMount]);
+  }, [mode, titleOpen, pauseOpen, openPause, closePause, sleeveOpen, panelTab, wardrobeOpen, recordsOpen, prestigeOpen, guildOpen, marketplaceOpen, homeBaseOpen, armouryOpen, mountsOpen, minigamesOpen, battlePassOpen, tutorialOpen, npcStoryOpen, shopOpen, mapOpen, skillsOpen, emoteOpen, photo.open, activeStoryScene, handleToggleMount]);
 
   useEffect(() => {
+    if (cheatSessionRef.current.leaderboardsPaused) return;
     setBests((prev) => {
       const next = updateBests(prev, stats, fightState);
       if (next !== prev) saveBests(next);
       return next;
     });
   }, [stats, fightState]);
+
+  // Daily quests (socialDaily.ts): fed only by real stat/mission/fight
+  // deltas observed here — never retroactively, never self-reported.
+  const dailyQuestPrevRef = useRef<null | {
+    defeated: number; level: number; pylons: number; zone: string;
+    missionsDone: string[]; mountedId: string | null; senseiKey: string;
+  }>(null);
+  useEffect(() => {
+    const missionsDone = missions.filter((m) => m.completed || m.status === 'complete').map((m) => m.id);
+    const senseiKey = fightState.phase === 'match-over' && fightState.winner === 'p1'
+      && fightState.p2Id === 'sensei'
+      ? `${fightState.round}-${fightState.p1Wins}-${fightState.p2Wins}` : '';
+    const prev = dailyQuestPrevRef.current;
+    dailyQuestPrevRef.current = {
+      defeated: stats.defeatedCount, level: stats.level,
+      pylons: new Set(stats.pylonsActivated).size, zone: stats.zoneId,
+      missionsDone, mountedId: stats.mountedId, senseiKey,
+    };
+    if (!prev) return; // first observation is the baseline, not progress
+    if (stats.defeatedCount > prev.defeated) {
+      feedDailyQuest('enemy-down', { amount: stats.defeatedCount - prev.defeated });
+    }
+    if (stats.level > prev.level) feedDailyQuest('level-up', { amount: stats.level - prev.level });
+    const pylons = new Set(stats.pylonsActivated).size;
+    if (pylons > prev.pylons) feedDailyQuest('tower-channel', { amount: pylons - prev.pylons });
+    if (stats.zoneId !== prev.zone) feedDailyQuest('place-visited', { id: stats.zoneId });
+    for (const id of missionsDone) {
+      if (!prev.missionsDone.includes(id)) feedDailyQuest('quest-complete', { id });
+    }
+    if (stats.mountedId && stats.mountedId !== prev.mountedId) feedDailyQuest('mount-summon');
+    if (senseiKey && senseiKey !== prev.senseiKey) feedDailyQuest('sensei-spar-win');
+  }, [stats, missions, fightState, feedDailyQuest]);
 
   useEffect(() => {
     saveSettings(settings);
@@ -925,6 +1008,7 @@ export function App() {
     soundFX.setMuted(settings.muted);
     engineRef.current?.setCameraSensitivity(settings.cameraSensitivity);
     engineRef.current?.setScreenShakeEnabled(effectiveScreenShake(settings));
+    engineRef.current?.setAtmospherePrefs({ reducedMotion: effectiveReducedMotion(settings) });
     engineRef.current?.setDifficulty(settings.difficulty);
     const root = document.documentElement;
     root.style.fontSize = settings.textSize === 'extra-large' ? '125%' : settings.textSize === 'large' ? '112.5%' : '';
@@ -1014,6 +1098,10 @@ export function App() {
   };
 
   const handleCipherCommand = (cmd: 'scan' | 'identity' | 'collapse') => {
+    if (!cipherAvailable(stats.towerStabilized)) {
+      appendCipherLog('REBIND', 'Cipher appears only after the first tower is stabilised.');
+      return;
+    }
     soundFX.playCipherBlip();
     if (cmd === 'scan') {
       appendCipherLog(
@@ -1140,7 +1228,7 @@ export function App() {
       && Date.now() - Date.parse(replay.createdAt) < 30_000
       ? replay
       : null;
-    setLeaderboards((prev) => saveLeaderboards(addArenaEntry(prev, {
+    if (!cheatSessionRef.current.leaderboardsPaused) setLeaderboards((prev) => saveLeaderboards(addArenaEntry(prev, {
       id: `arena-${Date.now().toString(36)}`,
       at: new Date().toISOString(),
       rung: arenaRun.rung,
@@ -1264,7 +1352,7 @@ export function App() {
       && Date.now() - Date.parse(replay.createdAt) < 30_000
       ? replay
       : null;
-    setLeaderboards((prev) => saveLeaderboards(addBossRushEntry(prev, {
+    if (!cheatSessionRef.current.leaderboardsPaused) setLeaderboards((prev) => saveLeaderboards(addBossRushEntry(prev, {
       id: `boss-${runId}-${Date.now().toString(36)}`,
       at: new Date().toISOString(),
       bossesCleared,
@@ -1411,7 +1499,7 @@ export function App() {
       && Date.now() - Date.parse(replay.createdAt) < 30_000
       ? replay
       : null;
-    setLeaderboards((prev) => saveLeaderboards(addRaidEntry(prev, {
+    if (!cheatSessionRef.current.leaderboardsPaused) setLeaderboards((prev) => saveLeaderboards(addRaidEntry(prev, {
       id: `raid-${runId}-${Date.now().toString(36)}`,
       at: new Date().toISOString(),
       raidId: raid.id,
@@ -1535,6 +1623,26 @@ export function App() {
 
   const [saveNotice, setSaveNotice] = useState('');
 
+  const handleToggleCheat = useCallback((cheatId: string) => {
+    const session = cheatSessionRef.current;
+    const liveIds = [...new Set([
+      ...prestige.carriedAchievementIds,
+      ...unlockedAchievements(stats, fightState),
+    ])];
+    const result = session.toggle(cheatId, undefined, {
+      // Fighting is PvP-like: cheats stay off there (ranked/PvP rule).
+      mode: mode === 'fighting' ? 'pvp' : 'free-roam',
+      unlockedAchievementIds: frozenAchievementIds ?? liveIds,
+    });
+    if (result.ok) {
+      if (session.cheatAssisted && !frozenAchievementIds) {
+        setFrozenAchievementIds(liveIds);
+      }
+      engineRef.current?.setCheatEffects(session.effects());
+      setCheatSnapshot(session.snapshot());
+    }
+  }, [mode, stats, fightState, prestige, frozenAchievementIds]);
+
   const handleClaimDailyLogin = useCallback(() => {
     // Re-read the slot so a claim in another tab/window is honoured and
     // today can still only ever be claimed once.
@@ -1547,12 +1655,13 @@ export function App() {
       return;
     }
     const persisted = saveDailyLogin(result.state);
+    feedDailyQuest('daily-login-claim');
     soundFX.playCoin();
     setDailyLoginNotice(
       `Claimed ${result.reward.name} — ${result.state.streak}-day streak. Display-only plaque; nothing was granted.`
       + (persisted ? '' : ' (Storage unavailable, so the streak may not persist on this device.)'),
     );
-  }, []);
+  }, [feedDailyQuest]);
 
   const handleCreateShareCard = useCallback(async (): Promise<Blob> => {
     const sourceCanvas = engineRef.current?.captureFrame()
@@ -1587,6 +1696,7 @@ export function App() {
     saveRaidRecords(raidRecords);
     saveWardrobe(wardrobe);
     saveGuildSocial(guildSocial);
+    saveSocialDaily(socialDaily);
     saveMarketplace(marketplace);
     saveHomeBase(homeBase);
     saveMounts(mounts);
@@ -1607,7 +1717,7 @@ export function App() {
         ? `Save exported (${included.join(', ')}).${skippedInvalid.length ? ` Skipped unreadable: ${skippedInvalid.join(', ')}.` : ''}`
         : 'No save data found on this device yet — play a mode first, then export.',
     );
-  }, [wardrobe, guildSocial, marketplace, homeBase, mounts, dailyLogin, raidRecords, battlePass, npcStory]);
+  }, [wardrobe, guildSocial, socialDaily, marketplace, homeBase, mounts, dailyLogin, raidRecords, battlePass, npcStory]);
 
   const handleImportSave = useCallback(async (file: File) => {
     const { applySaveBundle, parseSaveBundle } = await import('./game/saveTransfer');
@@ -1725,6 +1835,8 @@ export function App() {
           onOpenMarketplace={() => setMarketplaceOpen(true)}
           homeBaseSummary={homeBaseSummaryText(homeBase, wardrobeMilestones)}
           onOpenHomeBase={() => setHomeBaseOpen(true)}
+          armourySummary={`${armourSummary(armoury).owned} owned · ${armourSummary(armoury).equipped}/12 worn`}
+          onOpenArmoury={() => setArmouryOpen(true)}
           mountSummary={mountSummaryText(mounts, wardrobeMilestones)}
           onOpenMounts={() => setMountsOpen(true)}
           minigamesSummary={minigamesSummary(minigamesBest)}
@@ -1887,6 +1999,11 @@ export function App() {
             setGuildSocial(next);
             return saveGuildSocial(next);
           }}
+          socialDaily={socialDaily}
+          onSocialDailyChange={applySocialDaily}
+          dailyLogin={dailyLogin}
+          onClaimDailyLogin={handleClaimDailyLogin}
+          dailyLoginNotice={dailyLoginNotice}
           onClose={() => setGuildOpen(false)}
         />
       )}
@@ -1907,11 +2024,29 @@ export function App() {
         <HomeBasePanel
           state={homeBase}
           milestones={wardrobeMilestones}
+          shards={stats.coins}
+          onAdjustShards={(delta) => engineRef.current?.adjustShards(delta) ?? false}
           onChange={(next) => {
             setHomeBase(next);
             return saveHomeBase(next);
           }}
           onClose={() => setHomeBaseOpen(false)}
+        />
+      )}
+
+      {armouryOpen && (mode === 'menu' || mode === 'story') && (
+        <ArmouryPanel
+          state={armoury}
+          level={stats.level}
+          balance={stats.coins}
+          onChange={(next, balance) => {
+            const delta = balance - stats.coins;
+            if (delta !== 0 && !(engineRef.current?.adjustShards(delta) ?? false)) return;
+            setArmoury(next);
+            saveArmoury(next);
+            engineRef.current?.setArmourState(next);
+          }}
+          onClose={() => setArmouryOpen(false)}
         />
       )}
 
@@ -1937,6 +2072,7 @@ export function App() {
             saveMinigamesBest(next);
           }}
           reducedMotion={effectiveReducedMotion(settings)}
+          firstTowerLinked={stats.towerStabilized}
           onClose={() => setMinigamesOpen(false)}
         />
       )}
@@ -1981,7 +2117,7 @@ export function App() {
           {mountNotice}
         </div>
       )}
-      {!titleOpen && !pauseOpen && !panelTab && !wardrobeOpen && !recordsOpen && !prestigeOpen && !guildOpen && !marketplaceOpen && !homeBaseOpen && !mountsOpen && !minigamesOpen && !battlePassOpen && !tutorialOpen
+      {!titleOpen && !pauseOpen && !panelTab && !wardrobeOpen && !recordsOpen && !prestigeOpen && !guildOpen && !marketplaceOpen && !homeBaseOpen && !armouryOpen && !mountsOpen && !minigamesOpen && !battlePassOpen && !tutorialOpen
         && !(photo.open && photo.hideUi) && !(mode === 'fighting' && playback) && (
         <EmoteWheel
           open={emoteOpen}
@@ -2014,7 +2150,11 @@ export function App() {
           leftHanded={settings.touchLeftHanded}
           onMove={handleTouchMove}
           onHeld={handleTouchHeld}
-          onAction={(action: TouchAction) => handleTriggerAction(action)}
+          onAction={(action: TouchAction) => {
+            // Touch FISH = keyboard [0]: cast at a pond/spring.
+            if (action === 'fish') engineRef.current?.castFishingHere();
+            else handleTriggerAction(action);
+          }}
           onCameraSwipe={(dx, dy) => engineRef.current?.rotateCameraBy(dx, dy)}
           onCameraZoom={(delta) => engineRef.current?.zoomCameraBy(delta)}
         />
@@ -2029,6 +2169,7 @@ export function App() {
           onQuitToMenu={() => { closePause(); handleSelectMode('menu'); }}
           onQuitToTitle={() => { closePause(); setTitleOpen(true); handleSelectMode('menu'); }}
           onSleeveScreen={mode === 'story' ? () => setSleeveOpen(true) : undefined}
+          onArmoury={mode === 'story' ? () => { closePause(); setArmouryOpen(true); } : undefined}
           onStoryScene={mode === 'story' ? () => {
             closePause();
             setActiveStoryScene(sceneForQuest(missions.find((m) => m.status === 'active')?.id ?? null));
@@ -2050,6 +2191,11 @@ export function App() {
           dailyLogin={dailyLogin}
           onClaimDailyLogin={handleClaimDailyLogin}
           dailyLoginNotice={dailyLoginNotice}
+          activeCheatIds={cheatSnapshot.active}
+          cheatAssisted={cheatSnapshot.cheatAssisted}
+          frozenAchievementIds={frozenAchievementIds}
+          onToggleCheat={handleToggleCheat}
+          mode={mode}
         />
       )}
 
@@ -2101,6 +2247,7 @@ export function App() {
           bossStatus={bossStatus}
           damageNumbers={damageNumbers}
           minimap={minimap}
+          homeMarker={baseHomeMarker(homeBase.base)}
           cipherLogs={cipherLogs}
           cipherOpen={cipherOpen && cipherAvailable(stats.towerStabilized)}
           shopOpen={shopOpen}
@@ -2124,6 +2271,8 @@ export function App() {
           }}
           onBuyItem={(itemId) => engineRef.current?.buyShopItem(itemId)}
           onCraftItem={(recipeId) => engineRef.current?.craftItem(recipeId)}
+          onFieldToolAction={(action, id) => engineRef.current?.fieldToolAction(action, id)}
+          onGatheringAction={(action, id) => engineRef.current?.gatheringAction(action, id)}
           onUseConsumable={(kind) => engineRef.current?.useConsumable(kind)}
           onUnlockSkill={(id: SkillId) => engineRef.current?.unlockSkill(id)}
           onToggleModule={(id: ModuleId) => engineRef.current?.unlockOrToggleModule(id)}

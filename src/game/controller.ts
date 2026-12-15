@@ -8,6 +8,13 @@ export interface PlatformBox {
   minZ: number;
   maxZ: number;
   isWallRun?: boolean;
+  /**
+   * False for scenery that must block without becoming a climbable
+   * wall (mountain/volcano cones, trees, palisade stakes): the
+   * player is pushed out, never glued up an invisible AABB face.
+   * Omitted = climbable, as parkour walls/platforms/buildings are.
+   */
+  climbable?: boolean;
 }
 
 export interface ControllerInput {
@@ -263,6 +270,7 @@ export class ThirdPersonPlayerController {
       const probeZ = this.position.z + fz * 0.72;
 
       for (const box of colliders) {
+        if (box.climbable === false) continue;
         if (box.maxY - box.minY < 1.5) continue;
         if (this.position.y + 0.2 < box.minY || this.position.y > box.maxY - 0.25) continue;
 
@@ -300,6 +308,7 @@ export class ThirdPersonPlayerController {
       const charRightX = Math.cos(this.yaw);
       const charRightZ = -Math.sin(this.yaw);
       for (const box of colliders) {
+        if (box.climbable === false) continue;
         if (!box.isWallRun && box.maxY - box.minY < 2.2) continue;
         if (this.position.y + 0.5 < box.minY || this.position.y > box.maxY) continue;
 
@@ -451,63 +460,113 @@ export class ThirdPersonPlayerController {
       this.velocity.y = 0;
     }
 
-    const nextX = this.position.x + this.velocity.x * safeDt;
-    const nextZ = this.position.z + this.velocity.z * safeDt;
+    // Horizontal integration in substeps of at most ~0.3 units, so a
+    // dash (20 u/s) or slide can never tunnel through a thin wall
+    // (interior walls are 0.4 thick) in one long frame. Each substep
+    // resolves against every collider; two passes settle corners
+    // where pushing out of one box would enter its neighbour.
     const playerRadius = 0.42;
+    const horizDist = Math.hypot(this.velocity.x, this.velocity.z) * safeDt;
+    const subSteps = Math.max(1, Math.min(6, Math.ceil(horizDist / 0.3)));
+    const stepDt = safeDt / subSteps;
+    let floorY = groundHeightAt(this.position.x, this.position.z);
 
-    let resolvedX = nextX;
-    let resolvedZ = nextZ;
-    let floorY = groundHeightAt(resolvedX, resolvedZ);
+    for (let step = 0; step < subSteps; step++) {
+      let resolvedX = this.position.x + this.velocity.x * stepDt;
+      let resolvedZ = this.position.z + this.velocity.z * stepDt;
 
-    for (const box of colliders) {
-      const withinXZ =
-        resolvedX + playerRadius > box.minX &&
-        resolvedX - playerRadius < box.maxX &&
-        resolvedZ + playerRadius > box.minZ &&
-        resolvedZ - playerRadius < box.maxZ;
+      for (let pass = 0; pass < 2; pass++) {
+        for (const box of colliders) {
+          const withinXZ =
+            resolvedX + playerRadius > box.minX &&
+            resolvedX - playerRadius < box.maxX &&
+            resolvedZ + playerRadius > box.minZ &&
+            resolvedZ - playerRadius < box.maxZ;
+          if (!withinXZ) continue;
 
-      if (withinXZ) {
-        if (this.position.y >= box.maxY - 0.35 && this.velocity.y <= 0) {
-          floorY = Math.max(floorY, box.maxY);
-        } else if (
-          box.maxY - this.position.y <= 1.35 &&
-          box.maxY - this.position.y > 0.35 &&
-          hasMove &&
-          input.sprint &&
-          !this.traversalMode &&
-          !this.isClimbing
-        ) {
-          // Automatic low-obstacle Parkour Vault!
-          this.position.y = box.maxY + 0.05;
-          this.velocity.y = 2.6;
-          this.vaultTimer = 0.32;
-          floorY = Math.max(floorY, box.maxY);
-          this.onParkourEvent?.('vault');
-        } else if (this.position.y + 1.5 > box.minY && this.position.y < box.maxY - 0.35) {
-          const penLeft = Math.abs(resolvedX + playerRadius - box.minX);
-          const penRight = Math.abs(box.maxX - (resolvedX - playerRadius));
-          const penFront = Math.abs(resolvedZ + playerRadius - box.minZ);
-          const penBack = Math.abs(box.maxZ - (resolvedZ - playerRadius));
-          const minPen = Math.min(penLeft, penRight, penFront, penBack);
+          if (this.position.y >= box.maxY - 0.35 && this.velocity.y <= 0) {
+            // Standing on (or stepping onto) this box's top.
+            continue;
+          }
+          if (
+            wasGrounded &&
+            box.maxY - this.position.y <= 0.45 &&
+            box.maxY > this.position.y &&
+            this.velocity.y <= 0
+          ) {
+            // Step-up: plaza/bridge/deck lips are walked onto, not
+            // treated as walls that need a sprint-vault.
+            this.position.y = box.maxY;
+            continue;
+          }
+          if (
+            box.maxY - this.position.y <= 1.35 &&
+            box.maxY - this.position.y > 0.45 &&
+            hasMove &&
+            input.sprint &&
+            !this.traversalMode &&
+            !this.isClimbing
+          ) {
+            // Automatic low-obstacle Parkour Vault!
+            this.position.y = box.maxY + 0.05;
+            this.velocity.y = 2.6;
+            this.vaultTimer = 0.32;
+            this.onParkourEvent?.('vault');
+            continue;
+          }
+          if (this.position.y + 1.5 > box.minY && this.position.y < box.maxY - 0.35) {
+            const penLeft = Math.abs(resolvedX + playerRadius - box.minX);
+            const penRight = Math.abs(box.maxX - (resolvedX - playerRadius));
+            const penFront = Math.abs(resolvedZ + playerRadius - box.minZ);
+            const penBack = Math.abs(box.maxZ - (resolvedZ - playerRadius));
+            const minPen = Math.min(penLeft, penRight, penFront, penBack);
 
-          if (minPen === penLeft) resolvedX = box.minX - playerRadius;
-          else if (minPen === penRight) resolvedX = box.maxX + playerRadius;
-          else if (minPen === penFront) resolvedZ = box.minZ - playerRadius;
-          else resolvedZ = box.maxZ + playerRadius;
+            if (minPen === penLeft) resolvedX = box.minX - playerRadius;
+            else if (minPen === penRight) resolvedX = box.maxX + playerRadius;
+            else if (minPen === penFront) resolvedZ = box.minZ - playerRadius;
+            else resolvedZ = box.maxZ + playerRadius;
+          }
         }
+      }
+
+      const distFromCenter = Math.hypot(resolvedX, resolvedZ);
+      if (distFromCenter > worldRadius) {
+        const scale = worldRadius / distFromCenter;
+        resolvedX *= scale;
+        resolvedZ *= scale;
+      }
+      this.position.x = resolvedX;
+      this.position.z = resolvedZ;
+    }
+
+    // Floor at the final, resolved position (not the pre-push one):
+    // terrain, or the top of any box the player now stands over.
+    floorY = groundHeightAt(this.position.x, this.position.z);
+    for (const box of colliders) {
+      if (
+        this.position.x + playerRadius > box.minX &&
+        this.position.x - playerRadius < box.maxX &&
+        this.position.z + playerRadius > box.minZ &&
+        this.position.z - playerRadius < box.maxZ &&
+        this.position.y >= box.maxY - 0.45 &&
+        this.velocity.y <= 0
+      ) {
+        floorY = Math.max(floorY, box.maxY);
       }
     }
 
-    const distFromCenter = Math.hypot(resolvedX, resolvedZ);
-    if (distFromCenter > worldRadius) {
-      const s = worldRadius / distFromCenter;
-      resolvedX *= s;
-      resolvedZ *= s;
-    }
-
-    this.position.x = resolvedX;
-    this.position.z = resolvedZ;
     this.position.y += this.velocity.y * safeDt;
+
+    // Step-down snap: walking downhill (graded roads, pads) stays
+    // grounded instead of repeatedly falling and re-landing.
+    if (
+      wasGrounded &&
+      this.velocity.y <= 0 &&
+      this.position.y > floorY &&
+      this.position.y - floorY <= 0.55
+    ) {
+      this.position.y = floorY;
+    }
 
     if (this.position.y <= floorY) {
       this.position.y = floorY;

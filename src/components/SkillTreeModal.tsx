@@ -2,6 +2,7 @@ import React, { useRef } from 'react';
 import { Award, Cpu, Crosshair, Dumbbell, Flame, Shield, Sparkles, Swords, X } from 'lucide-react';
 import { ModuleId, PlayerStats, SkillBranch, SkillId, TrainingDrillDef, WeaponId } from '../types/game';
 import { DOMAIN_LIST, MODULE_LIST, SKILL_TREE, TRAINING_DRILLS, WEAPON_LIST } from '../game/canon';
+import { RarityTag, rarityFrameStyle } from './RarityTag';
 import { UnityBackground } from './UnityBackground';
 import { useFocusTrap } from './accessibility';
 
@@ -119,9 +120,12 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
                           ? 'border-zinc-800 bg-zinc-900/75 hover:border-zinc-600'
                           : 'border-zinc-900 bg-zinc-950/60 opacity-50'
                     }`}
+                    style={rarityFrameStyle(weapon.rarity)}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-white">{weapon.name}</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-white">
+                        {weapon.name} <RarityTag rarity={weapon.rarity} />
+                      </span>
                       <span className="text-[10px] font-semibold text-sky-300">
                         {equipped ? 'Equipped' : unlocked ? 'Select' : 'Locked'}
                       </span>
@@ -215,7 +219,7 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
                 Slots: {stats.equippedModules.length} / 3 Active
               </span>
             </div>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
               {MODULE_LIST.map((mod) => {
                 const unlocked = stats.unlockedModules.includes(mod.id);
                 const equipped = stats.equippedModules.includes(mod.id);
@@ -231,9 +235,12 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
                           ? 'border-zinc-700 bg-zinc-900/80'
                           : 'border-zinc-800 bg-zinc-950/75'
                     }`}
+                    style={rarityFrameStyle(mod.rarity)}
                   >
                     <div>
-                      <div className="text-xs font-bold text-white">{mod.name}</div>
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-white">
+                        {mod.name} <RarityTag rarity={mod.rarity} />
+                      </div>
                       <div className="mt-0.5 text-[10px] font-semibold text-cyan-300">{mod.statLabel}</div>
                       <p className="mt-1 text-[11px] leading-snug text-zinc-400">{mod.summary}</p>
                     </div>

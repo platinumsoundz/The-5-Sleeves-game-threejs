@@ -84,6 +84,10 @@ export const DOMAIN_LIST: DomainInfo[] = [
   DOMAINS.fire,
 ];
 
+// Shard prices follow the shared economy (game/economy.ts): consumables
+// 1-5 Shards (~1-5 encounters), upgrades 6 uncommon / 9 rare / 12 epic /
+// 18 legendary. Shards are earned in play only and never convert to
+// credits, real money or any paid balance.
 export const SHOP_ITEMS: ShopItem[] = [
   {
     id: 'med-pack',
@@ -92,6 +96,7 @@ export const SHOP_ITEMS: ShopItem[] = [
     cost: 2,
     kind: 'consumable',
     statEffect: '+55 HP',
+    rarity: 'common',
   },
   {
     id: 'energy-cell',
@@ -100,38 +105,43 @@ export const SHOP_ITEMS: ShopItem[] = [
     cost: 2,
     kind: 'consumable',
     statEffect: '+65 Energy',
+    rarity: 'common',
   },
   {
     id: 'gale-bracer',
     name: 'Gale-Weave Bracer',
     description: 'Reinforces left-forearm Sleeve conduction for melee & casts.',
-    cost: 4,
+    cost: 6,
     kind: 'upgrade',
     statEffect: '+8 Attack',
+    rarity: 'uncommon',
   },
   {
     id: 'basalt-plate',
     name: 'Basalt Jacket Lining',
     description: 'Layered charcoal weave reducing incoming enemy damage.',
-    cost: 4,
+    cost: 6,
     kind: 'upgrade',
     statEffect: '+6 Defence & +25 Max HP',
+    rarity: 'uncommon',
   },
   {
     id: 'kinetic-boots',
     name: 'Kinetic Striders',
     description: 'Boosts sprint, jump agility, and wall-run momentum.',
-    cost: 5,
+    cost: 9,
     kind: 'upgrade',
     statEffect: '+1.6 Speed',
+    rarity: 'rare',
   },
   {
     id: 'overclock-core',
     name: 'Cipher Overclock Core',
     description: 'Harmonic amplifier boosting Sleeve capacity and blast damage.',
-    cost: 6,
+    cost: 18,
     kind: 'upgrade',
     statEffect: '+10 Attack & +30 Max Energy',
+    rarity: 'legendary',
   },
   {
     id: 'antidote-vial',
@@ -140,22 +150,25 @@ export const SHOP_ITEMS: ShopItem[] = [
     cost: 1,
     kind: 'consumable',
     statEffect: 'Cure + 60s Immunity',
+    rarity: 'uncommon',
   },
   {
     id: 'bio-filter',
     name: 'Bio-Filter Respirator',
     description: 'Post-collapse mask cutting Ash-Rot, Static Blight, and Storm Chill build-up.',
-    cost: 5,
+    cost: 9,
     kind: 'upgrade',
     statEffect: '-60% Contagion Rate',
+    rarity: 'rare',
   },
   {
     id: 'trauma-kit',
     name: 'Full Trauma Med-Kit',
     description: 'Surgical Rebind kit that restores 100% HP, cures active diseases, and restores Stamina [6].',
-    cost: 4,
+    cost: 5,
     kind: 'consumable',
     statEffect: 'Full Heal + Cure',
+    rarity: 'epic',
   },
   {
     id: 'stamina-boost',
@@ -164,14 +177,72 @@ export const SHOP_ITEMS: ShopItem[] = [
     cost: 2,
     kind: 'consumable',
     statEffect: '18s Unlimited Stamina',
+    rarity: 'uncommon',
+  },
+  // Food, water and scent-mask supplies (game/survival.ts, shared with
+  // the 3D game). Shards are in-game only; forage/wells/ponds are free.
+  {
+    id: 'forage-berries',
+    name: 'Forage Berries',
+    description: 'Roadside berries, picked clean. +22 hunger, +4 thirst [7].',
+    cost: 1,
+    kind: 'consumable',
+    statEffect: '+22 Hunger',
+    rarity: 'common',
+  },
+  {
+    id: 'trail-rations',
+    name: 'Trail Rations',
+    description: 'Counted, wrapped and honest. The standard road meal [7].',
+    cost: 1,
+    kind: 'consumable',
+    statEffect: '+48 Hunger',
+    rarity: 'common',
+  },
+  {
+    id: 'hearty-stew',
+    name: 'Hearty Stew',
+    description: 'A sealed settlement stew. Fills you properly [7].',
+    cost: 2,
+    kind: 'consumable',
+    statEffect: '+82 Hunger +14 Thirst',
+    rarity: 'uncommon',
+  },
+  {
+    id: 'water-flask',
+    name: 'Water Flask',
+    description: 'A filled field flask. Refill free at wells, ponds and springs [8].',
+    cost: 1,
+    kind: 'consumable',
+    statEffect: '+52 Thirst',
+    rarity: 'common',
+  },
+  {
+    id: 'spring-water',
+    name: 'Sealed Spring Water',
+    description: 'Settlement-sealed spring water [8].',
+    cost: 2,
+    kind: 'consumable',
+    statEffect: '+88 Thirst',
+    rarity: 'uncommon',
+  },
+  {
+    id: 'herb-scent-mask',
+    name: 'Herb Scent Mask',
+    description: 'Crushed roadside herbs in cloth. Masks your scent for 3 minutes [9].',
+    cost: 2,
+    kind: 'consumable',
+    statEffect: 'Scent Masked 3m',
+    rarity: 'uncommon',
   },
   {
     id: 'battery-overhaul',
     name: 'High-Yield Battery Cell',
     description: 'Upgrades your Rechargeable Battery Pack [I] to charge 80% faster everywhere.',
-    cost: 5,
+    cost: 12,
     kind: 'upgrade',
     statEffect: '+80% Battery Recharge',
+    rarity: 'epic',
   },
 ];
 
@@ -257,6 +328,7 @@ export const MUSIC_TRACKS: { id: MusicTrackId; label: string }[] = [
 ];
 
 export const ATMOSPHERE_PRESETS: { id: AtmospherePreset; label: string }[] = [
+  { id: 'cycle', label: 'Living Clock' },
   { id: 'daylight', label: 'Clear Daylight' },
   { id: 'dusk', label: '2036 Golden Dusk' },
   { id: 'cipher-night', label: 'Cipher Night' },
@@ -276,6 +348,7 @@ export const WEAPONS_CATALOG: Record<WeaponId, WeaponInfo> = {
     colorHex: 0x38bdf8,
     weaponModelPath: '/assets/models/weapons/k-blaster-blaster-a.glb',
     description: 'Standard sidearm firing rapid hydro-plasma bolts.',
+    rarity: 'common',
   },
   'scatter-shotgun': {
     id: 'scatter-shotgun',
@@ -290,6 +363,7 @@ export const WEAPONS_CATALOG: Record<WeaponId, WeaponInfo> = {
     colorHex: 0xf59e0b,
     weaponModelPath: '/assets/models/weapons/k-blaster-blaster-d.glb',
     description: '5-pellet close-range spread blast built for crowd control.',
+    rarity: 'uncommon',
     requiredSkill: 'scatter-shotgun',
   },
   'thermal-carbine': {
@@ -305,6 +379,7 @@ export const WEAPONS_CATALOG: Record<WeaponId, WeaponInfo> = {
     colorHex: 0xf97316,
     weaponModelPath: '/assets/models/weapons/q-guns50-assaultrifle-1.glb',
     description: 'High-rate twin-bolt assault carbine for sustained firefights.',
+    rarity: 'rare',
     requiredSkill: 'thermal-carbine',
   },
   'cipher-rail': {
@@ -320,6 +395,7 @@ export const WEAPONS_CATALOG: Record<WeaponId, WeaponInfo> = {
     colorHex: 0xa855f7,
     weaponModelPath: '/assets/models/weapons/q-guns50-pistol-1.glb',
     description: 'Heavy holographic lance dealing massive precision damage.',
+    rarity: 'legendary',
     requiredSkill: 'rail-cannon',
   },
 };
@@ -331,41 +407,57 @@ export const WEAPON_LIST: WeaponInfo[] = [
   WEAPONS_CATALOG['cipher-rail'],
 ];
 
+// Module skill-point costs (shared economy): with the 14-point skill tree
+// the full sink is 27 points, affordable by about level 10 at 2 points
+// per level plus pylon/boss/crate bonuses — no grind wall.
 export const MODULES_CATALOG: Record<ModuleId, ModuleDef> = {
   'kinetic-recoil': {
     id: 'kinetic-recoil',
     name: 'Kinetic Recoil Stabiliser',
-    cost: 3,
+    cost: 2,
     summary: 'Boosts all weapon & melee attack power and tightens rapid-fire cycling.',
     statLabel: '+15% Damage & Fire Rate',
+    rarity: 'uncommon',
   },
   'dynamo-battery': {
     id: 'dynamo-battery',
     name: 'Dynamo Battery Module',
-    cost: 3,
+    cost: 2,
     summary: 'Auto-trickles charge into your Rechargeable Battery Pack [I] and expands Max Energy.',
     statLabel: '+60% Battery Charge & +25 Eng',
+    rarity: 'rare',
   },
   'aero-thruster': {
     id: 'aero-thruster',
     name: 'Aero Micro-Thrusters',
-    cost: 3,
+    cost: 2,
     summary: 'Reduces Stamina drain while sprinting/gliding and boosts top movement agility.',
     statLabel: '+18% Agility & -40% Stamina Cost',
+    rarity: 'rare',
   },
   'cryo-filter': {
     id: 'cryo-filter',
     name: 'Cryo-Bio Scrub Module',
-    cost: 3,
+    cost: 2,
     summary: 'Hardens Sleeve plating against storms, Ash-Rot spores, and hostile hits.',
     statLabel: '+5 Defence & -45% Contagion',
+    rarity: 'epic',
   },
   'tactical-scanner': {
     id: 'tactical-scanner',
     name: 'Cipher Pulse Scanner',
-    cost: 2,
+    cost: 1,
     summary: 'Reveals wildlife, vehicles, friendly NPCs, and Supply Crates on Sector Radar & Map.',
     statLabel: '+20% XP & Full Recon Ping',
+    rarity: 'rare',
+  },
+  'warden-toolkit': {
+    id: 'warden-toolkit',
+    name: 'Warden Field Toolkit',
+    cost: 4,
+    summary: 'Mythic tool rig recovered from tower maintenance stores: every field repair, brace and bypass tool in one fitted case.',
+    statLabel: '+8 Attack & +8 Defence',
+    rarity: 'mythic',
   },
 };
 
@@ -405,7 +497,7 @@ export const SKILL_TREE: SkillNodeDef[] = [
     keyHint: 'Z',
     cost: 2,
     requires: 'seismic-slam',
-    description: 'Unlocks Ultimate Art [Z] — unleashes Wind, Water, Earth, Fire & Cipher orbs simultaneously.',
+    description: 'Unlocks Ultimate Art [Z] — Wind, Water, Earth and Fire answer only with willing spirit cooperation. Costs 45 Sleeve energy and host stamina; Cipher is never wielded.',
   },
 
   // Branch 2: Arsenal & Weapon Skills
@@ -589,7 +681,7 @@ export const FIGHTER_ROSTER: FighterOption[] = [
   {
     id: 'cipher',
     name: 'Cipher',
-    subtitle: 'Not Valerie. Not a copy. • Holographic Pulse',
+    subtitle: 'Not Valerie. Not a copy. • Sparring hologram only — never playable',
     domain: 'cipher',
     bodyModel: 'procedural-cipher',
     weaponModel: 'none',
@@ -626,7 +718,7 @@ export const FIGHTER_ROSTER: FighterOption[] = [
   {
     id: 'sensei',
     name: 'Sensei',
-    subtitle: 'Guild Sanctuary Master • Earth / Martial Arts',
+    subtitle: 'Guild Sanctuary Master • First to 3 clean touches, nonlethal',
     domain: 'earth',
     bodyModel: '/assets/models/characters/q-basechars-superhero-male-fullbody.glb',
     hairModel: '/assets/models/characters/q-basechars-hair-buzzed.glb',

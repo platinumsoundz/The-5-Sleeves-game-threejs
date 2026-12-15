@@ -46,9 +46,13 @@ import {
   addMaterials,
   applyCraft,
   missingMaterials,
+  rollBonusMaterial,
+  rollCrateBonusLoot,
   salvageForDefeat,
   sanitiseMaterials,
 } from './crafting';
+import { lootName, rarityOf } from './rarity';
+import { ECONOMY, xpForNextLevel } from './economy';
 import { soundFX } from './audio';
 import {
   ArticulatedCharacter,
@@ -73,12 +77,21 @@ import {
   accelDampFor, canBoostMount, mountById, stepMountStamina, turnSmoothingFor,
   type MountDef,
 } from './mounts';
+import {
+  cheatEffects, fireCheatGun as fireCheatGunPure, stepCheatVehicle,
+  type CheatEffects,
+} from './ranksCheats';
 import { buildQuestChain, summariseQuestChain } from './questChain';
 import { scheduleAt } from './npcStory';
 import type { StoryCameraShot } from './storyScenes';
 import { commandForKey, createParty, cycleSelection, deserializeParty, issueCommand, partyCommandLabel, selectMember, serializeParty, type PartyCommand, type PartyState } from './party';
 import { applyDifficultyToEnemyStats, difficultyProfile, sanitizeDifficulty, DEFAULT_DIFFICULTY, type DifficultyId } from './difficulty';
 import { WorldHandles, buildWorlds, createContactShadowTexture, groundHeightAt } from './worldBuilder';
+import {
+  PARTICLE_KINDS, advanceDisaster, atmosphereAt, blendAtmosphere, createDisasterState,
+  disasterSnapshot, hourAt, isSheltered, stepParticleField,
+  type AtmospherePlan, type DisasterKind, type DisasterState,
+} from './worldAtmosphere';
 import {
   STORY_SAVE_STORAGE_KEY,
   clampPrestigeTier,
@@ -88,6 +101,36 @@ import {
   scaleEnemyStats,
 } from './prestige';
 import { raidPartyEffect } from './raid';
+import {
+  armourAbilities, armourBonuses, emptyArmourState, normalizeArmourState,
+  type ActiveAbility, type ArmourState,
+} from './armourAccessories';
+import {
+  isParryTiming, lanternLight, parryWindowSeconds, scentStrengthAfterNoise,
+} from './armourWorldHooks';
+import {
+  SURVIVAL_ITEMS, SURVIVAL_SOURCES, addSurvivalItem, consumeSurvivalItem, emitScentTrail,
+  emptySurvival, harvestSurvivalSource, mapSurvivalSource,
+  nearestSurvivalSource, playerScentStrength, sanitizeSurvival,
+  scentHudModel, survivalDebuffs, survivalItemById, survivalSnapshot,
+  tickSurvival, windAt, type SurvivalState,
+} from './survival';
+import {
+  bestRod, castFishing, cookFish, eatFish, emptyFieldTools, fieldToolsSnapshot,
+  purchaseBait, purchaseFieldTool, sanitizeFieldTools, sellFish, tickFieldTools,
+} from './fieldTools';
+import {
+  hearthView, isInsideEnterableBuilding, usableCookingStation, useHearth,
+} from './hearthCooking';
+import {
+  usableWorkbenchStation, useWorkbench, workbenchView,
+} from './forgeWorkbench';
+import {
+  GATHER_NODES, craftGathering, eatGatheredFood, emptyGathering,
+  gatheringSnapshot, mapGatherNode, nearestGatherNode, purchaseGatherTool,
+  purchaseSeed, sanitizeGathering, sellGatheringItem, tickGathering,
+  useGatherNode,
+} from './gathering';
 import {
   GHOST_FLAGS, INPUT_BITS, MatchRecorder, RECORDABLE_VS_MODES,
   createSeededRng, newMatchSeed, sampleGhostAt,
@@ -137,6 +180,10 @@ const _vec3B = new THREE.Vector3();
 const _projVec = new THREE.Vector3();
 const _camTarget = new THREE.Vector3();
 
+// Seeded survival sources (survival.ts, shared with the 3D game) mapped
+// onto this game's playable disc.
+const SURVIVAL_BOUNDS = { minX: -72, maxX: 72, minZ: -72, maxZ: 72 };
+
 export class FiveSleevesEngine {
   private container: HTMLElement;
   private callbacks: EngineCallbacks;
@@ -168,8 +215,51 @@ export class FiveSleevesEngine {
   private weather: WeatherKind = 'clear';
   private autoWeatherCycle = true;
   private weatherCycleTimer = 75;
+  // Achievement-unlocked cheats (ranksCheats.ts, mirrored with the 3D
+  // game): App owns the cheat session and pushes effects; all-off default.
+  private cheatFx: CheatEffects = cheatEffects([]);
+  private cheatVehicleState: ReturnType<typeof stepCheatVehicle> | null = null;
+  private cheatGunState = { gunId: 'cheat-pulse-gun', lastFiredAt: 0 };
+  // Armour & accessories (armourAccessories.ts): App owns the persisted
+  // state and pushes it in; passive bonuses are delta-applied onto stats
+  // (tracked here so re-equip/load/reset can never double-count, and the
+  // checkpoint save subtracts the applied delta). Active enchantments
+  // resolve on their triggers with finite energy/stamina costs+cooldowns.
+  private armourState: ArmourState = emptyArmourState();
+  private armourApplied = { attack: 0, defense: 0, maxHp: 0, maxStamina: 0, maxEnergy: 0, speedBonus: 0 };
+  private armourPassive = { critChance: 0, dodgeChance: 0, energyRegen: 0, lootLuck: 0 };
+  private armourAbilityList: ActiveAbility[] = [];
+  private armourExploration: Record<string, number> = {};
+  private armourCooldownUntil = new Map<string, number>();
+  private armourGuardShield = 0;
+  private armourHealRate = 0;
+  private armourHealUntilMs = 0;
+  private armourSpeedBurst = 0;
+  private armourSpeedBurstUntilMs = 0;
+  private armourTempAttack = 0;
+  private armourTempAttackUntilMs = 0;
+  private armourTriggering = false;
+  // Armour world hooks (armourWorldHooks.ts): lantern point light follows
+  // the player while a lightRadius piece is worn; guard start time drives
+  // the parry window (base + parryWindow enchantments).
+  private armourLantern: THREE.PointLight | null = null;
+  private guardStartedAtMs: number | null = null;
   private lastZoneAnnounced: WorldZoneId = 'sanctuary';
-  private atmosphere: AtmospherePreset = 'daylight';
+  private atmosphere: AtmospherePreset = 'cycle';
+  // Shared world atmosphere (worldAtmosphere.ts, mirrored with the 3D game):
+  // living 12-minute clock, blended weather fronts, region flavour,
+  // disasters with warnings/shelter, five particle fields, ambience mix.
+  private atmospherePlan: AtmospherePlan | null = null;
+  private atmosphereElapsed = 0;
+  private atmosphereRegion = 'centre';
+  private atmosphereRegionLocked = false;
+  private atmosphereReducedMotion = false;
+  private atmosphereQuality = 'balanced';
+  private ambienceTimer = 0;
+  private disasterState: DisasterState = createDisasterState();
+  private shelteredOverride: boolean | null = null;
+  private shelterPoints: { x: number; z: number; radius?: number }[] = [];
+  private disasterDamageCarry = 0;
 
   // Player & Companion
   private playerConfig: CharacterConfig = AJAYE_CANON_CONFIG;
@@ -276,6 +366,8 @@ export class FiveSleevesEngine {
   private keys: Record<string, boolean> = {};
   private jumpQueued = false;
   private dropQueued = false;
+  /** Injectable for tests; weighted bonus-loot rolls draw from here. */
+  public lootRng: () => number = Math.random;
   private slideQueued = false;
   private glideQueued = false;
   private isDraggingCamera = false;
@@ -291,11 +383,18 @@ export class FiveSleevesEngine {
     stamina: 100,
     maxStamina: 100,
     staminaBoostTimer: 0,
+    hunger: 85,
+    thirst: 85,
+    survivalItems: { 'trail-rations': 2, 'water-flask': 2 },
+    fieldTools: emptyFieldTools(),
+    gathering: emptyGathering(),
+    scentLabel: 'Scent faint',
+    survivalDebuff: '',
     batteryCharge: 100,
     xp: 0,
     level: 1,
-    nextLevelXp: 100,
-    skillPoints: 1,
+    nextLevelXp: xpForNextLevel(1),
+    skillPoints: ECONOMY.startingSkillPoints,
     unlockedSkills: [],
     unlockedModules: [],
     equippedModules: [],
@@ -329,7 +428,7 @@ export class FiveSleevesEngine {
     wallRunDistance: 0,
     towerStabilized: false,
     activeDomain: 'wind',
-    unlockedDomains: ['wind', 'water', 'earth', 'fire', 'cipher'],
+    unlockedDomains: ['wind', 'water', 'earth', 'fire'], // Cipher/Dark are not domains
     isWallRunning: false,
     isClimbing: false,
     isLedgeHanging: false,
@@ -380,6 +479,14 @@ export class FiveSleevesEngine {
   /** Player difficulty from Settings (default Normal); stacks with prestige. */
   private difficulty: DifficultyId = DEFAULT_DIFFICULTY;
   private hudSyncTimer = 0;
+  /** Hunger/thirst/scent state (survival.ts); stats mirror it for HUD. */
+  private survival: SurvivalState = emptySurvival();
+  private survivalActivity = 0;
+  private survivalDebuffLabel = '';
+  private scentEmitTimer = 0;
+  private lastScentPoint: { x: number; z: number } | null = null;
+  private survivalMarkers = new Map<string, THREE.Group>();
+  private gatheringMarkers = new Map<string, THREE.Group>();
   private minimapSyncTimer = 0;
   private towerStabilizeAnnounced = false;
   private wallRunNotified = false;
@@ -442,6 +549,7 @@ export class FiveSleevesEngine {
     this.keyLight.shadow.bias = -0.0005;
     this.keyLight.shadow.normalBias = 0.02;
     this.scene.add(this.keyLight);
+    this.scene.add(this.keyLight.target);
 
     const rimLight = new THREE.DirectionalLight(0xa855f7, 0.5);
     rimLight.position.set(-18, 12, -26);
@@ -480,7 +588,7 @@ export class FiveSleevesEngine {
     if (this.disposed) return;
 
     this.scene.add(this.world.skyDome);
-    this.scene.add(this.world.rainPoints);
+    for (const kind of PARTICLE_KINDS) this.scene.add(this.world.particleFields[kind].points);
     this.scene.add(this.world.storyGroup);
     this.scene.add(this.world.fightingGroup);
 
@@ -492,7 +600,6 @@ export class FiveSleevesEngine {
     this.prestigeTier = loadPrestige().tier;
     this.applyEnemyScaling(true);
     this.loadStoryProgress(true);
-    this.applyAtmosphere(this.atmosphere);
 
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
@@ -504,7 +611,60 @@ export class FiveSleevesEngine {
 
   public setAtmosphere(preset: AtmospherePreset): void {
     this.atmosphere = preset;
-    this.applyAtmosphere(preset);
+  }
+
+  public setAtmosphereRegion(region: string): void {
+    this.atmosphereRegion = region || 'centre';
+    this.atmosphereRegionLocked = true;
+  }
+  public setAtmospherePrefs(prefs: { reducedMotion?: boolean; quality?: string }): void {
+    if (typeof prefs.reducedMotion === 'boolean') this.atmosphereReducedMotion = prefs.reducedMotion;
+    if (typeof prefs.quality === 'string') this.atmosphereQuality = prefs.quality;
+  }
+  public setSheltered(value: boolean | null): void { this.shelteredOverride = value; }
+  public addShelterPoint(point: { x: number; z: number; radius?: number }): number {
+    if (point && [point.x, point.z].every(Number.isFinite)) this.shelterPoints.push(point);
+    return this.shelterPoints.length;
+  }
+  public get sheltered(): boolean {
+    if (this.shelteredOverride !== null) return this.shelteredOverride;
+    if (this.stats.zoneId === 'sanctuary') return true; // safe-zone cover
+    // Indoors in an enterable building (inn/forge) is disaster shelter;
+    // standing outside its door is not.
+    const pos = this.controller.position;
+    if (this.world?.blueprint.enterableBuildings.some(
+      (b) => isInsideEnterableBuilding(b, pos.x, pos.z))) return true;
+    return isSheltered(
+      { x: this.controller.position.x, z: this.controller.position.z },
+      { shelters: this.shelterPoints });
+  }
+  public getDisaster() {
+    return disasterSnapshot(this.disasterState, { sheltered: this.sheltered });
+  }
+  public getAtmospherePlan(): AtmospherePlan | null { return this.atmospherePlan; }
+  public triggerDisaster(kind: DisasterKind): void {
+    const events = advanceDisaster(this.disasterState, 0, {
+      elapsedSeconds: this.atmosphereElapsed, region: this.atmosphereRegion,
+      trigger: kind, auto: false });
+    this.announceDisasterEvents(events);
+  }
+  private announceDisasterEvents(events: { type: string; kind: string }[]): void {
+    for (const event of events) {
+      const snap = this.getDisaster();
+      if (event.type === 'disaster-watch' || event.type === 'disaster-warning') {
+        this.callbacks.onCipherComms('REBIND',
+          `⚠ ${snap.warning?.title}: ${snap.warning?.advice} (${snap.warning?.secondsLeft}s)`);
+        soundFX.playDisasterWarning(event.type === 'disaster-watch' ? 'watch' : 'warning');
+      } else if (event.type === 'disaster-active') {
+        this.callbacks.onCipherComms('REBIND',
+          `${snap.label} is here — ${snap.sheltered ? 'you are sheltered.' : 'find cover now!'}`);
+        soundFX.playDisasterWarning('warning');
+      } else if (event.type === 'disaster-ended') {
+        this.callbacks.onCipherComms('REBIND', 'The disaster has passed. The world settles again.');
+      } else if (event.type === 'disaster-rejected') {
+        this.callbacks.onCipherComms('REBIND', `${event.kind} cannot form in this region.`);
+      }
+    }
   }
 
   /**
@@ -547,6 +707,50 @@ export class FiveSleevesEngine {
     this.callbacks.onFightingChange({ ...this.fightState });
   }
 
+  /** Cheat effects pushed by App after cheat-session toggles. */
+  public setCheatEffects(fx: Partial<CheatEffects>): CheatEffects {
+    this.cheatFx = { ...cheatEffects([]), ...(fx || {}) };
+    this.controller.gravity = -19.62 * this.cheatFx.gravityScale;
+    // CHEAT super-jump (free-roam): jump height scales with the cheat.
+    this.controller.jumpHeight = 2.5 * this.cheatFx.jumpScale;
+    if (!this.cheatFx.vehicleMode) this.cheatVehicleState = null;
+    return this.cheatFx;
+  }
+
+  public cheatSnapshot(): CheatEffects { return { ...this.cheatFx }; }
+
+  /** CHEAT vehicle driving (free-roam only; session enforces unlock/mode). */
+  public driveCheatVehicle(dt: number, input: { throttle?: number; steer?: number } = {}) {
+    if (!this.cheatFx.vehicleMode) return null;
+    const pos = this.controller.position;
+    this.cheatVehicleState = stepCheatVehicle(
+      this.cheatVehicleState
+        || { vehicleId: 'cheat-buggy', x: pos.x, z: pos.z, yaw: this.controller.yaw, speed: 0 },
+      input, dt);
+    pos.x = this.cheatVehicleState.x;
+    pos.z = this.cheatVehicleState.z;
+    this.controller.yaw = this.cheatVehicleState.yaw;
+    return this.cheatVehicleState;
+  }
+
+  /** CHEAT gun fire gate (labelled cheat, no canon reward). */
+  public fireCheatGun(nowMs = Date.now()) {
+    if (!this.cheatFx.gunMode) return { fired: false, reason: 'cheat-gun-not-active', cheat: true as const };
+    const result = fireCheatGunPure(this.cheatGunState, nowMs);
+    if (result.fired) {
+      this.cheatGunState = { gunId: result.gunId, lastFiredAt: result.lastFiredAt };
+    }
+    return result;
+  }
+
+  /** Weather/time cheat: only while the cheat is active. */
+  public setCheatWeather(weather: WeatherKind): boolean {
+    if (!this.cheatFx.weatherControl) return false;
+    this.setAutoWeatherCycle(false);
+    this.setWeather(weather);
+    return true;
+  }
+
   public setRainEnabled(enabled: boolean): void {
     this.setWeather(enabled ? 'rain' : 'clear');
   }
@@ -554,8 +758,6 @@ export class FiveSleevesEngine {
   public setWeather(weather: WeatherKind): void {
     this.weather = weather;
     this.stats.weather = weather;
-    this.applyWeatherVisuals();
-    this.applyAtmosphere(this.atmosphere);
     this.callbacks.onStatsChange({ ...this.stats });
   }
 
@@ -564,67 +766,67 @@ export class FiveSleevesEngine {
     this.weatherCycleTimer = 75;
   }
 
-  private applyWeatherVisuals(): void {
-    if (!this.world) return;
-    const pts = this.world.rainPoints;
-    const mat = pts.material as THREE.PointsMaterial;
-    if (this.weather === 'clear') {
-      pts.visible = false;
-      return;
-    }
-    pts.visible = true;
-    if (this.weather === 'rain') {
-      mat.color.setHex(0x93c5fd);
-      mat.size = 0.15;
-      mat.opacity = 0.6;
-    } else if (this.weather === 'ash-storm') {
-      mat.color.setHex(0xf59e0b);
-      mat.size = 0.22;
-      mat.opacity = 0.72;
-    } else {
-      mat.color.setHex(0xf8fafc);
-      mat.size = 0.2;
-      mat.opacity = 0.8;
-    }
-  }
-
-  private applyAtmosphere(preset: AtmospherePreset): void {
+  // Apply the shared atmosphere plan: sky dome, fog, sun/moon + shadow
+  // budget, exposure and all five particle fields. Called every frame;
+  // the plan itself is blended in animateAmbientWorld so fronts crossfade.
+  private applyAtmospherePlan(plan: AtmospherePlan, dt: number, elapsed: number): void {
     if (!this.world) return;
     const u = this.world.skyUniforms;
-    const isAsh = this.weather === 'ash-storm';
-    if (preset === 'daylight') {
-      u.topColor.value.setHex(isAsh ? 0x451a03 : 0x1d4ed8);
-      u.midColor.value.setHex(isAsh ? 0xb45309 : 0x60a5fa);
-      u.horizonColor.value.setHex(isAsh ? 0xd6d3d1 : 0xcbd5e1);
-      u.groundColor.value.setHex(0x334155);
-      u.sunDir.value.set(0.45, 0.52, 0.42).normalize();
-      this.scene.fog = new THREE.FogExp2(isAsh ? 0x78553a : 0x9cb3c9, isAsh ? 0.014 : 0.0085);
-      this.hemiLight.color.setHex(isAsh ? 0xfde68a : 0xbae6fd);
-      this.hemiLight.intensity = 0.9;
-      this.keyLight.color.setHex(0xfff4dc);
-      this.keyLight.intensity = 1.85;
-    } else if (preset === 'dusk') {
-      u.topColor.value.setHex(0x1e1b4b);
-      u.midColor.value.setHex(isAsh ? 0x9a3412 : 0x7c3aed);
-      u.horizonColor.value.setHex(0xf97316);
-      u.groundColor.value.setHex(0x1e293b);
-      u.sunDir.value.set(-0.5, 0.18, -0.6).normalize();
-      this.scene.fog = new THREE.FogExp2(isAsh ? 0x6c3d28 : 0x5b3b54, isAsh ? 0.016 : 0.011);
-      this.hemiLight.color.setHex(0xfdba74);
-      this.hemiLight.intensity = 0.72;
-      this.keyLight.color.setHex(0xffedd5);
-      this.keyLight.intensity = 1.45;
-    } else {
-      u.topColor.value.setHex(0x020617);
-      u.midColor.value.setHex(isAsh ? 0x431407 : 0x0f172a);
-      u.horizonColor.value.setHex(isAsh ? 0x7c2d12 : 0x1e1b4b);
-      u.groundColor.value.setHex(0x09090b);
-      u.sunDir.value.set(0.2, 0.7, -0.5).normalize();
-      this.scene.fog = new THREE.FogExp2(isAsh ? 0x2b1810 : 0x0f172a, isAsh ? 0.018 : 0.014);
-      this.hemiLight.color.setHex(isAsh ? 0xfb923c : 0x38bdf8);
-      this.hemiLight.intensity = 0.48;
-      this.keyLight.color.setHex(0xa5b4fc);
-      this.keyLight.intensity = 0.95;
+    u.topColor.value.setRGB(...(plan.sky.top as [number, number, number]));
+    u.midColor.value.setRGB(...(plan.sky.mid as [number, number, number]));
+    u.horizonColor.value.setRGB(...(plan.sky.horizon as [number, number, number]));
+    u.groundColor.value.setRGB(...(plan.sky.ground as [number, number, number]));
+    u.sunDir.value.set(plan.sun.direction[0], plan.sun.direction[1], plan.sun.direction[2]).normalize();
+    u.moonDir.value.set(plan.moon.direction[0], plan.moon.direction[1], plan.moon.direction[2]).normalize();
+    u.starIntensity.value = plan.stars;
+    if (!(this.scene.fog instanceof THREE.FogExp2)) {
+      this.scene.fog = new THREE.FogExp2(0x9cb3c9, plan.fog.density);
+    }
+    (this.scene.fog as THREE.FogExp2).color.setRGB(...(plan.fog.color as [number, number, number]));
+    (this.scene.fog as THREE.FogExp2).density = plan.fog.density;
+    this.scene.background = (this.scene.background as THREE.Color).setRGB(
+      ...(plan.sky.horizon as [number, number, number]));
+    this.hemiLight.color.setRGB(...(plan.hemisphere.sky as [number, number, number]));
+    this.hemiLight.groundColor.setRGB(...(plan.hemisphere.ground as [number, number, number]));
+    this.hemiLight.intensity = plan.hemisphere.intensity;
+    const focus = this.controller.position;
+    const useMoon = plan.sun.intensity < plan.moon.intensity;
+    const dir = useMoon ? plan.moon.direction : plan.sun.direction;
+    this.keyLight.color.setRGB(...((useMoon ? plan.moon.color : plan.sun.color) as [number, number, number]));
+    this.keyLight.intensity = Math.max(plan.sun.intensity, plan.moon.intensity);
+    const extent = plan.shadow.extent;
+    const texel = (extent * 2) / plan.shadow.mapSize;
+    const snapX = Math.round(focus.x / texel) * texel;
+    const snapZ = Math.round(focus.z / texel) * texel;
+    this.keyLight.position.set(snapX + dir[0] * 60, Math.max(8, dir[1] * 60), snapZ + dir[2] * 60);
+    this.keyLight.target.position.set(snapX, 0, snapZ);
+    this.keyLight.target.updateMatrixWorld();
+    this.keyLight.castShadow = !this.isSoftwareGl && (plan.shadow.enabled || useMoon);
+    if (this.keyLight.shadow.mapSize.x !== plan.shadow.mapSize) {
+      this.keyLight.shadow.mapSize.set(plan.shadow.mapSize, plan.shadow.mapSize);
+      if (this.keyLight.shadow.map) { this.keyLight.shadow.map.dispose(); this.keyLight.shadow.map = null; }
+    }
+    const cam = this.keyLight.shadow.camera;
+    if (cam.right !== extent) {
+      cam.left = -extent; cam.right = extent; cam.top = extent; cam.bottom = -extent;
+      cam.updateProjectionMatrix();
+    }
+    this.keyLight.shadow.radius = plan.shadow.radius;
+    this.renderer.toneMappingExposure = plan.exposure;
+    for (const kind of PARTICLE_KINDS) {
+      const field = this.world.particleFields[kind];
+      const particle = plan.particles[kind];
+      field.points.visible = particle.visible;
+      if (!particle.visible) continue;
+      field.points.position.set(this.camera.position.x, 0, this.camera.position.z);
+      const mat = field.points.material as THREE.PointsMaterial;
+      mat.color.setRGB(...(particle.color as [number, number, number]));
+      mat.opacity = particle.opacity;
+      mat.size = particle.size;
+      field.points.geometry.setDrawRange(0, particle.count);
+      if (stepParticleField(field.positions, particle, dt, elapsed) > 0) {
+        (field.points.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+      }
     }
   }
 
@@ -904,6 +1106,10 @@ export class FiveSleevesEngine {
     if (item.kind === 'upgrade' && this.stats.ownedUpgrades.includes(item.id)) {
       return false;
     }
+    if (survivalItemById(item.id) && (this.survival.items[item.id] || 0) >= 99) {
+      this.callbacks.onCipherComms('REBIND', `Cannot carry more ${item.name}.`);
+      return false;
+    }
 
     this.stats.coins -= item.cost;
     if (item.id === 'med-pack') this.stats.medPacks += 1;
@@ -911,6 +1117,10 @@ export class FiveSleevesEngine {
     else if (item.id === 'antidote-vial') this.stats.antidotes += 1;
     else if (item.id === 'trauma-kit') this.stats.traumaKits += 1;
     else if (item.id === 'stamina-boost') this.stats.staminaBoosts += 1;
+    else if (survivalItemById(item.id)) {
+      addSurvivalItem(this.survival, item.id, 1);
+      this.syncSurvivalStats();
+    }
     else {
       this.stats.ownedUpgrades.push(item.id);
       if (item.id === 'gale-bracer') this.stats.attack += 8;
@@ -934,9 +1144,217 @@ export class FiveSleevesEngine {
     }
 
     soundFX.playCoin();
-    this.callbacks.onCipherComms('REBIND', `Acquired ${item.name} (${item.statEffect}).`);
+    this.callbacks.onCipherComms('REBIND', `Acquired ${lootName(item)} (${item.statEffect}).`);
     this.callbacks.onStatsChange({ ...this.stats });
     return true;
+  }
+
+  // Base-building wallet bridge: apply a Shard charge/refund judged by
+  // baseBuilding.ts. Fail-closed — a delta that would overdraw is refused
+  // and nothing changes. Shards never convert to credits.
+  public adjustShards(delta: number): boolean {
+    if (!Number.isInteger(delta) || this.stats.coins + delta < 0) return false;
+    this.stats.coins += delta;
+    this.callbacks.onStatsChange({ ...this.stats });
+    return true;
+  }
+
+  /** Push the persisted armour state in (App owns the slot). Passive
+   *  bonuses delta-apply onto stats; returns the applied totals. */
+  public setArmourState(state: ArmourState) {
+    const clean = normalizeArmourState(state);
+    this.armourState = clean;
+    const bonuses = armourBonuses(clean);
+    const next = {
+      attack: bonuses.stats.attack,
+      defense: bonuses.stats.defense,
+      maxHp: bonuses.stats.maxHp,
+      maxStamina: bonuses.stats.maxStamina,
+      maxEnergy: bonuses.stats.maxEnergy,
+      // speed is a fraction of the 5.5 m/s base walk (syncControllerSpeed)
+      speedBonus: Math.round(bonuses.stats.speed * 5.5 * 1000) / 1000,
+    };
+    const prev = this.armourApplied;
+    this.stats.attack = Math.max(0, this.stats.attack + next.attack - prev.attack);
+    this.stats.defense = Math.max(0, this.stats.defense + next.defense - prev.defense);
+    this.stats.maxHp = Math.max(1, this.stats.maxHp + next.maxHp - prev.maxHp);
+    this.stats.maxStamina = Math.max(1, this.stats.maxStamina + next.maxStamina - prev.maxStamina);
+    this.stats.maxEnergy = Math.max(1, this.stats.maxEnergy + next.maxEnergy - prev.maxEnergy);
+    this.stats.speedBonus = Math.max(0, this.stats.speedBonus + next.speedBonus - prev.speedBonus);
+    this.stats.hp = Math.min(this.stats.hp, this.stats.maxHp);
+    this.stats.stamina = Math.min(this.stats.stamina, this.stats.maxStamina);
+    this.stats.energy = Math.min(this.stats.energy, this.stats.maxEnergy);
+    this.armourApplied = next;
+    this.armourPassive = {
+      critChance: Math.min(0.6, bonuses.stats.critChance),
+      dodgeChance: Math.min(0.5, bonuses.stats.dodgeChance),
+      energyRegen: bonuses.stats.energyRegen,
+      lootLuck: Math.min(0.5, bonuses.stats.lootLuck),
+    };
+    this.armourAbilityList = armourAbilities(clean);
+    this.armourExploration = {};
+    for (const ability of this.armourAbilityList) {
+      if (ability.trigger === 'exploration') {
+        this.armourExploration[ability.effect] =
+          (this.armourExploration[ability.effect] || 0) + ability.magnitude;
+      }
+    }
+    this.syncArmourLantern();
+    this.syncControllerSpeed();
+    this.callbacks.onStatsChange({ ...this.stats });
+    return this.armourSnapshot();
+  }
+
+  public armourSnapshot() {
+    return {
+      applied: { ...this.armourApplied },
+      passive: { ...this.armourPassive },
+      abilities: [...this.armourAbilityList],
+      exploration: { ...this.armourExploration },
+      guardShield: Math.round(this.armourGuardShield),
+      // World hooks now live: lantern light, scent/noise reduction and
+      // the timed parry window (armourWorldHooks.ts).
+      lantern: lanternLight(this.armourAbilityList),
+      parryWindowSeconds: parryWindowSeconds(this.armourAbilityList),
+    };
+  }
+
+  /** Lantern Glow: warm point light at the player while worn, else off. */
+  private syncArmourLantern(): void {
+    const light = lanternLight(this.armourAbilityList);
+    if (!light.lit) {
+      if (this.armourLantern) this.armourLantern.intensity = 0;
+      return;
+    }
+    if (!this.armourLantern) {
+      this.armourLantern = new THREE.PointLight(0xffb45e, 0, 10, 1.6);
+      this.scene.add(this.armourLantern);
+    }
+    this.armourLantern.distance = light.distance;
+    this.armourLantern.intensity = light.intensity;
+    this.armourLantern.position.set(
+      this.controller.position.x,
+      this.controller.position.y + 1.6,
+      this.controller.position.z,
+    );
+  }
+
+  /** Track guard start for the parry window; called on input transitions. */
+  private noteGuardInput(): void {
+    const guarding = Boolean(this.keys['Semicolon'] || this.touchBlock);
+    if (guarding && this.guardStartedAtMs === null) {
+      this.guardStartedAtMs = Date.now();
+    } else if (!guarding) {
+      this.guardStartedAtMs = null;
+    }
+  }
+
+  /** Host reward bridge (caravan aid etc.): materials + Shards, atomic
+   *  and fail-closed. Shards never convert to credits/paid balance. */
+  public grantHostReward(reward: {
+    shards?: number;
+    materials?: Partial<Record<'salvage' | 'fibre' | 'cell-scrap' | 'herb', number>>;
+  }): boolean {
+    const shards = reward.shards ?? 0;
+    if (!Number.isInteger(shards) || this.stats.coins + shards < 0) return false;
+    const mats = reward.materials ?? {};
+    for (const value of Object.values(mats)) {
+      if (!Number.isInteger(value) || (value as number) < 0) return false;
+    }
+    this.stats.coins += shards;
+    this.stats.materials = addMaterials(this.stats.materials, mats);
+    this.callbacks.onStatsChange({ ...this.stats });
+    return true;
+  }
+
+  private nearestAliveEnemy(maxDist: number) {
+    if (!this.world) return null;
+    let best: WorldHandles['enemies'][number] | null = null;
+    let bestDist = maxDist;
+    for (const enemy of this.world.enemies) {
+      if (!enemy.alive) continue;
+      const dist = enemy.position.distanceTo(this.controller.position);
+      if (dist < bestDist) { bestDist = dist; best = enemy; }
+    }
+    return best;
+  }
+
+  /** Resolve active enchantments for a trigger. Finite costs/cooldowns;
+   *  a trigger the host cannot afford simply does not fire. */
+  private triggerArmour(
+    trigger: ActiveAbility['trigger'],
+    enemy?: WorldHandles['enemies'][number] | null,
+  ): void {
+    if (this.armourTriggering || this.mode !== 'story') return;
+    const now = Date.now();
+    for (const ability of this.armourAbilityList) {
+      if (ability.trigger !== trigger) continue;
+      const key = `${ability.itemId}:${ability.enchantmentId}`;
+      if ((this.armourCooldownUntil.get(key) ?? 0) > now) continue;
+      if (this.stats.energy < ability.energyCost
+        || this.stats.stamina < ability.staminaCost) continue;
+      this.stats.energy -= ability.energyCost;
+      this.stats.stamina -= ability.staminaCost;
+      if (ability.cooldownSec > 0) {
+        this.armourCooldownUntil.set(key, now + ability.cooldownSec * 1000);
+      }
+      switch (ability.effect) {
+        case 'restoreStamina':
+          this.stats.stamina = Math.min(
+            this.stats.maxStamina, this.stats.stamina + ability.magnitude);
+          break;
+        case 'guardShield':
+          this.armourGuardShield += ability.magnitude;
+          break;
+        case 'healOverTime':
+          this.armourHealRate = ability.magnitude / 10;
+          this.armourHealUntilMs = now + 10_000;
+          break;
+        case 'speedBurst':
+          this.armourSpeedBurst = ability.magnitude;
+          this.armourSpeedBurstUntilMs = now + 3000;
+          this.syncControllerSpeed();
+          break;
+        case 'attack':
+          if (this.armourTempAttackUntilMs <= now) {
+            this.armourTempAttack = ability.magnitude;
+            this.armourTempAttackUntilMs = now + 5000;
+            this.stats.attack += ability.magnitude;
+          }
+          break;
+        case 'fatigueRelief':
+          this.stats.stamina = Math.min(this.stats.maxStamina,
+            this.stats.stamina + ECONOMY.stamina.signatureCost * ability.magnitude);
+          break;
+        case 'reflectDamage':
+        case 'counterAttack':
+        case 'burnDamage': {
+          const target = enemy?.alive ? enemy : this.nearestAliveEnemy(4.5);
+          if (target) {
+            this.armourTriggering = true;
+            try {
+              this.damageEnemy(target, Math.max(1, Math.round(ability.magnitude)),
+                0xf59e0b, false);
+            } finally { this.armourTriggering = false; }
+          }
+          break;
+        }
+        default:
+          // Exploration/parry-window effects are read from
+          // armourExploration / armourSnapshot at their use sites.
+          break;
+      }
+      this.emitDamageNumber(
+        this.controller.position.clone().setY(this.controller.position.y + 2.1),
+        ability.name.toUpperCase(), '#7dd3fc');
+    }
+  }
+
+  /** Re-apply worn armour onto freshly loaded/reset base stats. */
+  private reapplyArmour(): void {
+    this.armourApplied = { attack: 0, defense: 0, maxHp: 0, maxStamina: 0, maxEnergy: 0, speedBonus: 0 };
+    this.armourGuardShield = 0;
+    this.setArmourState(this.armourState);
   }
 
   public craftItem(recipeId: string): boolean {
@@ -953,12 +1371,268 @@ export class FiveSleevesEngine {
     this.stats.materials = next;
     this.stats[recipe.output] += 1;
     soundFX.playCoin();
-    this.callbacks.onCipherComms('REBIND', `Crafted ${recipe.name} (${recipe.outputLabel}).`);
+    this.callbacks.onCipherComms('REBIND', `Crafted ${lootName(recipe)} (${recipe.outputLabel}).`);
     this.callbacks.onStatsChange({ ...this.stats });
     return true;
   }
 
-  public useConsumable(kind: 'med' | 'cell' | 'antidote' | 'trauma' | 'stamina' | 'battery'): void {
+  private syncSurvivalStats(): void {
+    const wind = windAt(this.survival.elapsed, this.weather);
+    const scent = scentHudModel(this.survival, {
+      activity: this.survivalActivity, weather: this.weather, wind,
+    });
+    this.stats.hunger = this.survival.hunger;
+    this.stats.thirst = this.survival.thirst;
+    this.stats.survivalItems = { ...this.survival.items };
+    this.stats.scentLabel = scent.label;
+    this.stats.survivalDebuff = survivalDebuffs(this.survival).label;
+  }
+
+  /** Eat/drink/mask a specific carried survival item (shop buttons). */
+  public useSurvivalItem(itemId: string): boolean {
+    const result = consumeSurvivalItem(this.survival, itemId);
+    if (!result.used || !result.item) {
+      if (result.item) {
+        this.callbacks.onCipherComms('REBIND', result.reason === 'already-full'
+          ? `Already full — save the ${result.item.name}.`
+          : `No ${result.item.name} carried. Buy, forage or refill first.`);
+      }
+      return false;
+    }
+    const parts: string[] = [];
+    if ((result.hungerGain ?? 0) > 0) parts.push(`+${Math.round(result.hungerGain ?? 0)} hunger`);
+    if ((result.thirstGain ?? 0) > 0) parts.push(`+${Math.round(result.thirstGain ?? 0)} thirst`);
+    if (result.item.maskSeconds > 0) parts.push('scent masked for 3 minutes');
+    soundFX.playHeal();
+    this.emitDamageNumber(
+      this.controller.position.clone().setY(this.controller.position.y + 1.8),
+      result.item.name.toUpperCase(), '#e8b75f');
+    this.callbacks.onCipherComms('REBIND',
+      `${result.item.name} used${parts.length ? ` — ${parts.join(' · ')}` : ''}.`);
+    this.syncSurvivalStats();
+    this.syncControllerSpeed();
+    this.callbacks.onStatsChange({ ...this.stats });
+    return true;
+  }
+
+  // ---- Field tools & fishing (fieldTools.ts, shared with 3D) ----
+  // Rods/bait/cook kit bought with Shards in the shop; fish feed hunger,
+  // cook with the kit, or sell for Shards. Starter reed rod included.
+  public fieldToolAction(
+    action: 'buy-tool' | 'buy-bait' | 'cook' | 'eat' | 'sell', id: string,
+  ): boolean {
+    const state = this.stats.fieldTools;
+    if (action === 'buy-tool') {
+      const result = purchaseFieldTool(state, id, {
+        currency: 'shards', balance: this.stats.coins,
+      });
+      if (!result.ok || !result.tool) {
+        this.callbacks.onCipherComms('REBIND', result.reason === 'already-owned'
+          ? `${result.tool?.name} is already in your kit.`
+          : `Not enough Shards for ${result.tool?.name ?? 'that tool'} (need ${result.cost}).`);
+        return false;
+      }
+      this.stats.coins -= result.cost;
+      soundFX.playCoin();
+      this.callbacks.onCipherComms('REBIND',
+        `Acquired ${lootName(result.tool)} for ${result.cost} Shards.`);
+    } else if (action === 'buy-bait') {
+      const result = purchaseBait(state, id, {
+        currency: 'shards', balance: this.stats.coins,
+      });
+      if (!result.ok || !result.bait) {
+        this.callbacks.onCipherComms('REBIND',
+          `Not enough Shards for ${result.bait?.name ?? 'that bait'} (need ${result.cost}).`);
+        return false;
+      }
+      this.stats.coins -= result.cost;
+      soundFX.playCoin();
+      this.callbacks.onCipherComms('REBIND',
+        `Acquired ${result.bait.name} x${result.added} for ${result.cost} Shards.`);
+    } else if (action === 'cook') {
+      const result = cookFish(state, id);
+      this.callbacks.onCipherComms('REBIND', result.message ?? 'Nothing to cook.');
+      if (!result.ok) return false;
+      soundFX.playHeal();
+    } else if (action === 'eat') {
+      const result = eatFish(state, id, this.survival.hunger);
+      this.callbacks.onCipherComms('REBIND', result.message ?? 'Nothing to eat.');
+      if (!result.ok) return false;
+      this.survival.hunger = Math.min(100, this.survival.hunger + result.hungerGain);
+      this.syncSurvivalStats();
+      this.syncControllerSpeed();
+      soundFX.playHeal();
+    } else {
+      const result = sellFish(state, id);
+      if (!result.ok) {
+        this.callbacks.onCipherComms('REBIND', result.message ?? 'Nothing to sell.');
+        return false;
+      }
+      this.stats.coins += result.sellShards;
+      soundFX.playCoin();
+      this.callbacks.onCipherComms('REBIND',
+        `${result.message} +${result.sellShards} Shards.`);
+    }
+    this.stats.fieldTools = { ...state };
+    this.callbacks.onStatsChange({ ...this.stats });
+    return true;
+  }
+
+
+  // ---- Digging, gardening & gathering (gathering.ts, shared with 3D) ----
+  // Designated nodes only: digging can never break the map, roads or
+  // settlements, and holes refill themselves. Tools/seeds bought with
+  // Shards; materials craft into leather/cloth, tools, and armour/weapon
+  // upgrades; garden food feeds the hunger meter.
+  public gatheringAction(
+    action: 'buy-tool' | 'buy-seed' | 'craft' | 'eat' | 'sell', id: string,
+  ): boolean {
+    const state = this.stats.gathering;
+    if (action === 'buy-tool') {
+      const result = purchaseGatherTool(state, id, {
+        currency: 'shards', balance: this.stats.coins,
+      });
+      if (!result.ok || !result.tool) {
+        this.callbacks.onCipherComms('REBIND', result.reason === 'already-owned'
+          ? `${result.tool?.name} is already in your kit at full durability.`
+          : `Not enough Shards for ${result.tool?.name ?? 'that tool'} (need ${result.cost}).`);
+        return false;
+      }
+      this.stats.coins -= result.cost;
+      soundFX.playCoin();
+      this.callbacks.onCipherComms('REBIND',
+        `${result.tool.name} ${result.reason === 'repaired' ? 'repaired' : 'acquired'} for ${result.cost} Shards.`);
+    } else if (action === 'buy-seed') {
+      const result = purchaseSeed(state, id, {
+        currency: 'shards', balance: this.stats.coins,
+      });
+      if (!result.ok || !result.crop) {
+        this.callbacks.onCipherComms('REBIND',
+          `Not enough Shards for ${result.crop?.name ?? 'that'} seed (need ${result.cost}).`);
+        return false;
+      }
+      this.stats.coins -= result.cost;
+      soundFX.playCoin();
+      this.callbacks.onCipherComms('REBIND',
+        `Acquired ${result.crop.name} seed x${result.added} for ${result.cost} Shards.`);
+    } else if (action === 'craft') {
+      const result = craftGathering(state, id, {
+        ownedGear: this.stats.ownedUpgrades,
+      });
+      this.callbacks.onCipherComms('REBIND', result.message);
+      if (!result.ok || !result.output) return false;
+      if (result.output.kind === 'armour' || result.output.kind === 'weapon') {
+        this.stats.ownedUpgrades.push(result.output.id);
+        if (result.output.attack) this.stats.attack += result.output.attack;
+        if (result.output.defense) this.stats.defense += result.output.defense;
+      }
+      soundFX.playCoin();
+    } else if (action === 'eat') {
+      const result = eatGatheredFood(state, id, this.survival.hunger);
+      this.callbacks.onCipherComms('REBIND', result.message);
+      if (!result.ok) return false;
+      this.survival.hunger = Math.min(100, this.survival.hunger + result.hungerGain);
+      this.survival.thirst = Math.min(100, this.survival.thirst + result.thirstGain);
+      this.syncSurvivalStats();
+      this.syncControllerSpeed();
+      soundFX.playHeal();
+    } else {
+      const result = sellGatheringItem(state, id);
+      if (!result.ok) {
+        this.callbacks.onCipherComms('REBIND',
+          result.item ? `No ${result.item.name} carried to sell.` : 'Nothing to sell.');
+        return false;
+      }
+      this.stats.coins += result.sellShards;
+      soundFX.playCoin();
+      this.callbacks.onCipherComms('REBIND',
+        `${result.message} +${result.sellShards} Shards.`);
+    }
+    this.stats.gathering = { ...state };
+    this.callbacks.onStatsChange({ ...this.stats });
+    return true;
+  }
+
+  /** Markers for designated dig/garden/gather nodes; dim while a hole
+   *  refills or a node regrows. Created lazily with the story world. */
+  private syncGatheringMarkers(): void {
+    if (!this.world) return;
+    if (this.gatheringMarkers.size === 0) {
+      const colors: Record<string, number> = {
+        'dig-spot': 0xc4a66d, 'garden-plot': 0x79c986,
+        'deadfall-timber': 0x8a6a3b, 'stone-outcrop': 0xaab3ae,
+        'ore-vein': 0xe8b75f, 'cotton-patch': 0xf5ecd8, 'shed-hide': 0xb08968,
+      };
+      for (const node of GATHER_NODES) {
+        const mapped = mapGatherNode(node, SURVIVAL_BOUNDS);
+        const group = new THREE.Group();
+        const color = colors[node.kind] ?? 0x79c986;
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.9, 1.15, 24),
+          new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.75, side: THREE.DoubleSide }),
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.06;
+        const post = new THREE.Mesh(
+          new THREE.ConeGeometry(0.32, 1.1, 6),
+          new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.35 }),
+        );
+        post.position.y = 0.55;
+        group.add(ring, post);
+        group.position.set(mapped.x, groundHeightAt(mapped.x, mapped.z), mapped.z);
+        this.world.storyGroup.add(group);
+        this.gatheringMarkers.set(node.id, group);
+      }
+    }
+    for (const [id, marker] of this.gatheringMarkers) {
+      marker.visible = !((this.stats.gathering.cooldowns[id] || 0) > 0);
+    }
+  }
+
+  /** Cast at the nearest pond/spring survival source [0]. */
+  public castFishingHere(): boolean {
+    const source = nearestSurvivalSource(
+      this.survival, this.controller.position, SURVIVAL_BOUNDS);
+    if (!source) {
+      this.callbacks.onCipherComms('REBIND',
+        'No fishing here — stand at a pond or spring and press [0].');
+      return false;
+    }
+    const result = castFishing(this.stats.fieldTools, {
+      sourceKind: source.kind, sourceId: source.id, rng: this.lootRng,
+    });
+    this.callbacks.onCipherComms('REBIND', result.message);
+    if (result.caught && result.fish) {
+      soundFX.playLevelUp();
+      this.emitDamageNumber(
+        this.controller.position.clone().setY(this.controller.position.y + 1.8),
+        result.fish.name.toUpperCase(), rarityOf(result.fish).color);
+    }
+    this.stats.fieldTools = { ...this.stats.fieldTools };
+    this.callbacks.onStatsChange({ ...this.stats });
+    return result.ok;
+  }
+
+  public useConsumable(
+    kind: 'med' | 'cell' | 'antidote' | 'trauma' | 'stamina' | 'battery' | 'food' | 'drink' | 'mask',
+  ): void {
+    if (kind === 'food' || kind === 'drink' || kind === 'mask') {
+      // Best carried item of the kind first (largest restore).
+      const candidates = SURVIVAL_ITEMS
+        .filter((item) => item.kind === (kind === 'mask' ? 'utility' : kind)
+          && (this.survival.items[item.id] || 0) > 0)
+        .sort((a, b) => (b.hunger + b.thirst) - (a.hunger + a.thirst));
+      if (!candidates.length) {
+        this.callbacks.onCipherComms('REBIND', kind === 'food'
+          ? 'No food carried — forage, or stock up in the Supply Shop [B].'
+          : kind === 'drink'
+            ? 'No water carried — drink at a well, pond or spring, or buy a flask [B].'
+            : 'No herb scent mask carried — forage herbs or buy one [B].');
+        return;
+      }
+      this.useSurvivalItem(candidates[0].id);
+      return;
+    }
     if (kind === 'med') {
       if (this.stats.medPacks <= 0 || (this.stats.hp >= this.stats.maxHp && this.stats.contamination <= 0)) return;
       this.stats.medPacks -= 1;
@@ -1047,7 +1721,7 @@ export class FiveSleevesEngine {
       if (this.stats.equippedModules.length < 3) {
         this.applyModuleEquipState(moduleId, true);
       }
-      this.callbacks.onCipherComms('CIPHER', `Module unlocked: ${mod.name} (${mod.statLabel}).`);
+      this.callbacks.onCipherComms('REBIND', `Module unlocked: ${lootName(mod)} (${mod.statLabel}).`);
       this.callbacks.onStatsChange({ ...this.stats });
       return true;
     }
@@ -1084,6 +1758,10 @@ export class FiveSleevesEngine {
     }
 
     if (moduleId === 'kinetic-recoil') this.stats.attack += 5 * sign;
+    if (moduleId === 'warden-toolkit') {
+      this.stats.attack += 8 * sign;
+      this.stats.defense += 8 * sign;
+    }
     if (moduleId === 'cryo-filter') this.stats.defense += 5 * sign;
     if (moduleId === 'dynamo-battery') {
       this.stats.maxEnergy = Math.max(100, this.stats.maxEnergy + 25 * sign);
@@ -1129,7 +1807,7 @@ export class FiveSleevesEngine {
 
     soundFX.playLevelUp();
     this.spawnSparks(this.controller.position.clone().setY(this.controller.position.y + 1.4), 0xa855f7, 16);
-    this.callbacks.onCipherComms('CIPHER', `Skill unlocked: ${node.name}.`);
+    this.callbacks.onCipherComms('REBIND', `Skill unlocked: ${node.name}.`);
     this.callbacks.onStatsChange({ ...this.stats });
     return true;
   }
@@ -1192,7 +1870,9 @@ export class FiveSleevesEngine {
   }
 
   private syncControllerSpeed(): void {
-    const diseaseMult = this.stats.disease === 'chill-fever' ? 0.78 : 1;
+    const diseaseMult = (this.stats.disease === 'chill-fever' ? 0.78 : 1)
+      * this.getDisaster().moveMultiplier
+      * survivalDebuffs(this.survival).speedMultiplier;
     if (this.mountedMount) {
       // Mount traversal replaces on-foot speeds wholesale: cruise/boost
       // from the catalogue, handling as turn smoothing + velocity damping.
@@ -1205,8 +1885,12 @@ export class FiveSleevesEngine {
       return;
     }
     const surgeMult = this.stats.staminaBoostTimer > 0 ? 1.25 : 1;
-    this.controller.movementSpeed = (5.5 + this.stats.speedBonus) * diseaseMult * surgeMult;
-    this.controller.sprintSpeed = (8.8 + this.stats.speedBonus * 1.25) * diseaseMult * surgeMult;
+    // CHEAT super-speed (free-roam, cheat-assisted session).
+    const cheatSpeed = this.cheatFx.moveSpeedScale;
+    const armourBurst = this.armourSpeedBurstUntilMs > Date.now()
+      ? 1 + this.armourSpeedBurst : 1;
+    this.controller.movementSpeed = (5.5 + this.stats.speedBonus) * diseaseMult * surgeMult * cheatSpeed * armourBurst;
+    this.controller.sprintSpeed = (8.8 + this.stats.speedBonus * 1.25) * diseaseMult * surgeMult * cheatSpeed;
     this.controller.turnSmoothing = 0.1;
     this.controller.accelDamp = 0;
   }
@@ -1217,17 +1901,19 @@ export class FiveSleevesEngine {
         level: this.stats.level,
         xp: this.stats.xp,
         nextLevelXp: this.stats.nextLevelXp,
-        hp: this.stats.hp,
-        maxHp: this.stats.maxHp,
-        energy: this.stats.energy,
-        maxEnergy: this.stats.maxEnergy,
-        stamina: this.stats.stamina,
-        maxStamina: this.stats.maxStamina,
+        hp: Math.min(this.stats.hp, Math.max(1, this.stats.maxHp - this.armourApplied.maxHp)),
+        // Armour bonuses are re-derived from the armoury slot on load;
+        // the checkpoint stores base stats only (no double-count).
+        maxHp: Math.max(1, this.stats.maxHp - this.armourApplied.maxHp),
+        energy: Math.min(this.stats.energy, Math.max(1, this.stats.maxEnergy - this.armourApplied.maxEnergy)),
+        maxEnergy: Math.max(1, this.stats.maxEnergy - this.armourApplied.maxEnergy),
+        stamina: Math.min(this.stats.stamina, Math.max(1, this.stats.maxStamina - this.armourApplied.maxStamina)),
+        maxStamina: Math.max(1, this.stats.maxStamina - this.armourApplied.maxStamina),
         batteryCharge: this.stats.batteryCharge,
         coins: this.stats.coins,
-        attack: this.stats.attack,
-        defense: this.stats.defense,
-        speedBonus: this.stats.speedBonus,
+        attack: Math.max(0, this.stats.attack - this.armourApplied.attack - (this.armourTempAttackUntilMs > Date.now() ? this.armourTempAttack : 0)),
+        defense: Math.max(0, this.stats.defense - this.armourApplied.defense),
+        speedBonus: Math.max(0, this.stats.speedBonus - this.armourApplied.speedBonus),
         medPacks: this.stats.medPacks,
         traumaKits: this.stats.traumaKits,
         staminaBoosts: this.stats.staminaBoosts,
@@ -1253,6 +1939,9 @@ export class FiveSleevesEngine {
           z: this.controller.position.z,
         },
         prestigeTier: this.prestigeTier,
+        survival: survivalSnapshot(this.survival),
+        fieldTools: fieldToolsSnapshot(this.stats.fieldTools),
+        gathering: gatheringSnapshot(this.stats.gathering),
       };
       localStorage.setItem(STORY_SAVE_STORAGE_KEY, JSON.stringify(save));
       soundFX.playCoin();
@@ -1275,9 +1964,13 @@ export class FiveSleevesEngine {
       const knownIds = <T extends string>(v: unknown, known: readonly T[]): T[] =>
         (Array.isArray(v) ? v.filter((id): id is T => known.includes(id as T)) : []);
 
-      this.stats.level = Math.max(1, Math.floor(save.level));
-      this.stats.xp = Math.max(0, finiteOr(save.xp, 0));
-      this.stats.nextLevelXp = Math.max(1, finiteOr(save.nextLevelXp, 100));
+      this.stats.level = Math.min(ECONOMY.maxLevel, Math.max(1, Math.floor(save.level)));
+      // Shared XP curve (game/economy.ts): recompute the threshold from
+      // level so saves from the old 1.35x curve migrate without losing
+      // progress; xp is clamped inside the current level.
+      this.stats.nextLevelXp = xpForNextLevel(this.stats.level);
+      this.stats.xp = this.stats.level >= ECONOMY.maxLevel ? 0
+        : Math.min(Math.max(0, finiteOr(save.xp, 0)), this.stats.nextLevelXp - 1);
       this.stats.maxHp = Math.max(1, finiteOr(save.maxHp, 100));
       this.stats.hp = Math.min(this.stats.maxHp, Math.max(0, finiteOr(save.hp, this.stats.maxHp)));
       this.stats.maxEnergy = Math.max(1, finiteOr(save.maxEnergy, 100));
@@ -1295,6 +1988,10 @@ export class FiveSleevesEngine {
       this.stats.energyCells = Math.max(0, finiteOr(save.energyCells, 1));
       this.stats.antidotes = Math.max(0, finiteOr(save.antidotes, 1));
       this.stats.materials = sanitiseMaterials(save.materials);
+      this.survival = sanitizeSurvival(save.survival);
+      this.stats.fieldTools = sanitizeFieldTools(save.fieldTools);
+      this.stats.gathering = sanitizeGathering(save.gathering);
+      this.syncSurvivalStats();
       this.stats.skillPoints = Math.max(0, finiteOr(save.skillPoints, 1));
       this.stats.unlockedSkills = knownIds(save.unlockedSkills, SKILL_TREE.map((s) => s.id));
       this.stats.unlockedModules = knownIds(save.unlockedModules, Object.keys(MODULES_CATALOG) as ModuleId[]);
@@ -1349,6 +2046,7 @@ export class FiveSleevesEngine {
       // Loading a checkpoint teleports the rider; the mount does not follow.
       this.dismountMount('checkpoint loaded', false);
       this.syncMountStats();
+      this.reapplyArmour(); // base stats exclude armour (see save)
       this.emitMissions();
       this.callbacks.onStatsChange({ ...this.stats });
       if (!silent) {
@@ -1379,11 +2077,18 @@ export class FiveSleevesEngine {
       stamina: 100,
       maxStamina: 100,
       staminaBoostTimer: 0,
+      hunger: 85,
+      thirst: 85,
+      survivalItems: { 'trail-rations': 2, 'water-flask': 2 },
+      fieldTools: emptyFieldTools(),
+      gathering: emptyGathering(),
+      scentLabel: 'Scent faint',
+      survivalDebuff: '',
       batteryCharge: 100,
       xp: 0,
       level: 1,
-      nextLevelXp: 100,
-      skillPoints: 1,
+      nextLevelXp: xpForNextLevel(1),
+      skillPoints: ECONOMY.startingSkillPoints,
       unlockedSkills: [],
       unlockedModules: [],
       equippedModules: [],
@@ -1417,7 +2122,7 @@ export class FiveSleevesEngine {
       wallRunDistance: 0,
       towerStabilized: false,
       activeDomain: 'wind',
-      unlockedDomains: ['wind', 'water', 'earth', 'fire', 'cipher'],
+      unlockedDomains: ['wind', 'water', 'earth', 'fire'], // Cipher/Dark are not domains
       isWallRunning: false,
       isClimbing: false,
       isLedgeHanging: false,
@@ -1432,6 +2137,12 @@ export class FiveSleevesEngine {
       mountStaminaMax: 0,
       cameraMode: 'third-person',
     };
+    this.survival = emptySurvival();
+    this.survivalDebuffLabel = '';
+    this.syncSurvivalStats();
+    // Armoury slot is not cleared by a story reset (like wardrobe);
+    // worn bonuses re-apply onto the fresh base stats exactly once.
+    this.reapplyArmour();
     this.heatScore = 0;
     this.controller.allowDoubleJump = false;
     this.syncControllerSpeed();
@@ -1449,7 +2160,7 @@ export class FiveSleevesEngine {
     this.resetStoryWorldObjects();
     this.emitMissions();
     this.callbacks.onStatsChange({ ...this.stats });
-    this.callbacks.onCipherComms('CIPHER', 'Story state reset to Book One entry.');
+    this.callbacks.onCipherComms('REBIND', 'Story state reset to Book One entry.');
   }
 
   /** Coins/pylons/crates back to untouched; enemies revived at home with
@@ -1637,7 +2348,7 @@ export class FiveSleevesEngine {
         (nextMode === 'story' && this.stats.cameraMode !== 'first-person');
     }
     this.playerShadow.visible = nextMode === 'menu' || nextMode === 'story';
-    this.cipherCompanionOrb.visible = nextMode === 'story';
+    this.cipherCompanionOrb.visible = nextMode === 'story' && this.stats.towerStabilized; // Cipher appears only after the first tower
     this.customPreviewGroup.visible = nextMode === 'customizer';
 
     if (this.fighter1Rig) this.fighter1Rig.root.visible = nextMode === 'fighting' || nextMode === 'arena' || nextMode === 'boss-rush' || nextMode === 'raid';
@@ -1677,13 +2388,14 @@ export class FiveSleevesEngine {
 
   public setTouchHeld(held: 'sprint' | 'block', down: boolean): void {
     if (held === 'sprint') this.touchSprint = down;
-    else this.touchBlock = down;
+    else { this.touchBlock = down; this.noteGuardInput(); }
   }
 
   public clearTouchInput(): void {
     this.touchMove = { x: 0, z: 0 };
     this.touchSprint = false;
     this.touchBlock = false;
+    this.noteGuardInput();
   }
 
   /** Camera swipe (touch drag on empty screen); same feel as mouse drag. */
@@ -1896,7 +2608,13 @@ export class FiveSleevesEngine {
     const token = ++this.matchToken;
     this.arcadeP1Config = p1Config;
     const resolvedOpponentId =
-      vsMode === 'arcade' ? ARCADE_LADDER_IDS[Math.min(arcadeStage - 1, ARCADE_LADDER_IDS.length - 1)] : opponentId;
+      vsMode === 'arcade'
+        ? ARCADE_LADDER_IDS[Math.min(arcadeStage - 1, ARCADE_LADDER_IDS.length - 1)]
+        // Canon: Cipher is a distinct, non-playable ally. She may appear as
+        // an AI sparring hologram, but never as the human Player 2 fighter.
+        : vsMode === 'local-2p' && opponentId === 'cipher'
+          ? 'sensei'
+          : opponentId;
     const opp = FIGHTER_ROSTER.find((f) => f.id === resolvedOpponentId) || FIGHTER_ROSTER[2];
 
     if (stageId) {
@@ -1926,13 +2644,16 @@ export class FiveSleevesEngine {
     this.scene.add(this.fighter1Rig.root, this.fighter2Rig.root);
 
     const isTraining = vsMode === 'training';
+    const isSenseiBout = opp.id === 'sensei';
     const readyBanner =
       options?.bannerLabel ??
-      (vsMode === 'arcade'
-        ? `STAGE ${arcadeStage}/${ARCADE_LADDER_IDS.length} — VS ${opp.name.toUpperCase()}`
-        : isTraining
-          ? 'TRAINING DOJO — FREE PRACTICE'
-          : 'ROUND 1 — READY');
+      (isSenseiBout && !isTraining
+        ? 'SENSEI — FIRST TO 3 CLEAN TOUCHES · NONLETHAL · STOP AT THE YIELD'
+        : vsMode === 'arcade'
+          ? `STAGE ${arcadeStage}/${ARCADE_LADDER_IDS.length} — VS ${opp.name.toUpperCase()}`
+          : isTraining
+            ? 'TRAINING DOJO — FREE PRACTICE'
+            : 'ROUND 1 — READY');
 
     this.fightState = {
       phase: 'intro',
@@ -1941,7 +2662,8 @@ export class FiveSleevesEngine {
       arcadeStage,
       arcadeTotalStages: options?.totalStages ?? ARCADE_LADDER_IDS.length,
       round: 1,
-      maxRounds: 3,
+      // Sensei: first to 3 clean touches (up to 5 rounds), nonlethal.
+      maxRounds: isSenseiBout ? 5 : 3,
       timer: isTraining ? 99 : this.fightOptions.timerSeconds,
       bannerText: readyBanner,
       calloutText: '',
@@ -2261,6 +2983,7 @@ export class FiveSleevesEngine {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     if (this.paused) return; // menu keys must not queue gameplay actions
     this.keys[e.code] = true;
+    if (e.code === 'Semicolon') this.noteGuardInput();
 
     if (this.mode === 'story') {
       if (e.code === 'Space') this.jumpQueued = true;
@@ -2272,6 +2995,8 @@ export class FiveSleevesEngine {
       if (e.code === 'KeyJ') this.performStoryMelee();
       if (e.code === 'KeyK') this.performStoryCast();
       if (e.code === 'KeyL' || e.code === 'KeyF') this.performStoryBlaster();
+      // CHEAT gun (achievement-unlocked, free-roam): G fires it.
+      if (e.code === 'KeyG' && this.cheatFx.gunMode) this.fireCheatGun();
       if (e.code === 'KeyR') this.performPhantomDash();
       if (e.code === 'KeyU') this.performHurricaneKick();
       if (e.code === 'KeyX') this.performSeismicSlam();
@@ -2289,6 +3014,10 @@ export class FiveSleevesEngine {
       if (e.code === 'KeyI') this.useConsumable('battery');
       if (e.code === 'KeyG') this.useConsumable('cell');
       if (e.code === 'KeyN') this.useConsumable('antidote');
+      if (e.code === 'Digit7') this.useConsumable('food');
+      if (e.code === 'Digit8') this.useConsumable('drink');
+      if (e.code === 'Digit9') this.useConsumable('mask');
+      if (e.code === 'Digit0') this.castFishingHere();
       const partyCmd = commandForKey(e.code, e.altKey);
       if (partyCmd) { e.preventDefault(); this.issuePartyCommand(partyCmd, e.shiftKey ? 'selected' : 'all'); }
       else if (e.altKey && e.code === 'Tab') { e.preventDefault(); this.cyclePartySelection(); }
@@ -2339,6 +3068,7 @@ export class FiveSleevesEngine {
 
   private onKeyUp = (e: KeyboardEvent): void => {
     this.keys[e.code] = false;
+    if (e.code === 'Semicolon') this.noteGuardInput();
   };
 
   private onResize = (): void => {
@@ -2403,7 +3133,7 @@ export class FiveSleevesEngine {
       this.controller.position.z + forwardZ * 1.55,
     );
 
-    const baseDamage = this.stats.attack + 10;
+    const baseDamage = (this.stats.attack + 10) * survivalDebuffs(this.survival).attackMultiplier;
     for (const enemy of this.world.enemies) {
       if (!enemy.alive) continue;
       const dist = enemy.position.distanceTo(hitCenter);
@@ -2415,11 +3145,16 @@ export class FiveSleevesEngine {
   }
 
   private performStoryCast(): void {
-    if (this.castCooldown > 0 || this.stats.energy < 18) return;
+    // Power has cost: finite Sleeve energy AND host fatigue are distinct;
+    // a spirit cooperates willingly, it is never a button. Charging the
+    // Sleeve does not rest the host, so both pools must cover the cast.
+    if (this.castCooldown > 0 || this.stats.energy < 18 || this.stats.stamina < ECONOMY.stamina.lightActionCost) return;
     this.autoDismountForCombat();
     this.castCooldown = 0.48;
     this.playerCastTimer = 0.3;
     this.stats.energy = Math.max(0, this.stats.energy - 18);
+    this.stats.stamina = Math.max(0, this.stats.stamina - ECONOMY.stamina.lightActionCost);
+    this.triggerArmour('on-cast'); // e.g. Courteous Binding fatigue relief
 
     const domain = this.stats.activeDomain;
     const info = DOMAINS[domain];
@@ -2449,7 +3184,7 @@ export class FiveSleevesEngine {
     );
     this.scene.add(projGroup);
 
-    const baseDamage = this.stats.attack + (domain === 'fire' || domain === 'cipher' ? 24 : 16);
+    const baseDamage = (this.stats.attack + (domain === 'fire' ? 24 : 16)) * survivalDebuffs(this.survival).attackMultiplier; // Cipher is never a cast domain
     this.projectiles.push({
       mesh: projGroup,
       velocity: new THREE.Vector3(forwardX * 22, 0, forwardZ * 22),
@@ -2498,7 +3233,7 @@ export class FiveSleevesEngine {
       projGroup.rotation.y = shotYaw;
       this.scene.add(projGroup);
 
-      const dmg = Math.round(this.stats.attack * weapon.damageMult);
+      const dmg = Math.round(this.stats.attack * weapon.damageMult * survivalDebuffs(this.survival).attackMultiplier);
       this.projectiles.push({
         mesh: projGroup,
         velocity: new THREE.Vector3(forwardX * weapon.speed, 0, forwardZ * weapon.speed),
@@ -2515,11 +3250,13 @@ export class FiveSleevesEngine {
       this.callbacks.onCipherComms('REBIND', 'Unlock Phantom Dodge Dash in Skill Tree [T] first.');
       return;
     }
-    if (this.stats.dashCooldown > 0) return;
+    if (this.stats.dashCooldown > 0 || this.stats.energy < 10 || this.stats.stamina < ECONOMY.stamina.dodgeCost) return;
     this.autoDismountForCombat();
-
+    this.stats.energy = Math.max(0, this.stats.energy - 10);
+    this.stats.stamina = Math.max(0, this.stats.stamina - ECONOMY.stamina.dodgeCost);
     this.stats.dashCooldown = 2.2;
     this.dashIframes = 0.42;
+    this.triggerArmour('on-dodge');
     const fx = Math.sin(this.controller.yaw);
     const fz = Math.cos(this.controller.yaw);
     this.controller.triggerDash(fx, fz, 21, 0.19);
@@ -2543,7 +3280,7 @@ export class FiveSleevesEngine {
     soundFX.playThrow();
     this.spawnSparks(this.controller.position.clone().setY(this.controller.position.y + 1.0), 0x22c55e, 18);
 
-    const dmgBase = Math.round(this.stats.attack * 1.5);
+    const dmgBase = Math.round(this.stats.attack * 1.5 * survivalDebuffs(this.survival).attackMultiplier);
     for (const enemy of this.world.enemies) {
       if (!enemy.alive) continue;
       const dist = enemy.position.distanceTo(this.controller.position);
@@ -2572,7 +3309,7 @@ export class FiveSleevesEngine {
     this.spawnSparks(this.controller.position.clone().setY(this.controller.position.y + 0.5), 0xf59e0b, 26);
     this.emitDamageNumber(this.controller.position.clone().setY(this.controller.position.y + 2.0), 'SEISMIC NOVA!', '#f59e0b');
 
-    const dmgBase = Math.round(this.stats.attack * 2.05);
+    const dmgBase = Math.round(this.stats.attack * 2.05 * survivalDebuffs(this.survival).attackMultiplier);
     for (const enemy of this.world.enemies) {
       if (!enemy.alive) continue;
       if (enemy.position.distanceTo(this.controller.position) <= 4.6) {
@@ -2587,20 +3324,24 @@ export class FiveSleevesEngine {
       this.callbacks.onCipherComms('REBIND', 'Unlock 5-Sleeves Overdrive in Skill Tree [T] first.');
       return;
     }
-    if (this.stats.overdriveCooldown > 0 || this.stats.energy < 45) return;
+    if (this.stats.overdriveCooldown > 0 || this.stats.energy < 45 || this.stats.stamina < ECONOMY.stamina.ultimateCost) {
+      this.callbacks.onCipherComms('REBIND', `Overdrive needs willing spirit cooperation, 45 Sleeve energy and a rested host (${ECONOMY.stamina.ultimateCost} stamina). Power has cost.`);
+      return;
+    }
     this.autoDismountForCombat();
 
     this.stats.overdriveCooldown = 9.0;
     this.stats.energy -= 45;
+    this.stats.stamina = Math.max(0, this.stats.stamina - ECONOMY.stamina.ultimateCost);
     this.playerCastTimer = 0.5;
     soundFX.playSuper();
     this.emitDamageNumber(this.controller.position.clone().setY(this.controller.position.y + 2.1), '5-SLEEVES OVERDRIVE!', '#c084fc');
 
-    const domains: ElementDomain[] = ['wind', 'water', 'earth', 'fire', 'cipher'];
+    const domains: ElementDomain[] = ['wind', 'water', 'earth', 'fire']; // four domains; Cipher/Dark are not wielded
     const baseYaw = this.controller.yaw;
     domains.forEach((dom, i) => {
       const info = DOMAINS[dom];
-      const angle = baseYaw + (i - 2) * 0.18;
+      const angle = baseYaw + (i - 1.5) * 0.18;
       const fx = Math.sin(angle);
       const fz = Math.cos(angle);
       const projGroup = new THREE.Group();
@@ -2697,6 +3438,46 @@ export class FiveSleevesEngine {
     this.callbacks.onStatsChange({ ...this.stats });
   }
 
+  /** Simple readable markers for seeded forage/water sources; dim while
+   *  regrowing/settling. Created lazily once the story world exists. */
+  private syncSurvivalMarkers(): void {
+    if (!this.world) return;
+    this.ensureSurvivalMarkers();
+    for (const [id, marker] of this.survivalMarkers) {
+      const cooling = (this.survival.cooldowns[id] || 0) > 0;
+      marker.visible = !cooling;
+    }
+  }
+
+  private ensureSurvivalMarkers(): void {
+    if (!this.world || this.survivalMarkers.size > 0) return;
+    for (const mapped of this.mappedSurvivalSources()) {
+      const group = new THREE.Group();
+      const color = mapped.kind === 'forage' ? 0x79c986
+        : mapped.kind === 'spring' ? 0x9adbd3 : 0x6abfe8;
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.9, 1.15, 24),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.75, side: THREE.DoubleSide }),
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.06;
+      const post = new THREE.Mesh(
+        new THREE.ConeGeometry(0.32, 1.1, 6),
+        new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.35 }),
+      );
+      post.position.y = 0.55;
+      group.add(ring, post);
+      group.position.set(
+        mapped.x, groundHeightAt(mapped.x, mapped.z), mapped.z);
+      this.world.storyGroup.add(group);
+      this.survivalMarkers.set(mapped.id, group);
+    }
+  }
+
+  private mappedSurvivalSources() {
+    return SURVIVAL_SOURCES.map((source) => mapSurvivalSource(source, SURVIVAL_BOUNDS));
+  }
+
   private performStoryInteract(): void {
     if (!this.world) return;
     if (this.activeVehicle) {
@@ -2707,10 +3488,55 @@ export class FiveSleevesEngine {
     }
 
     const pos = this.controller.position;
+
+    // Inn hearth cooking (hearthCooking.ts -> fieldTools.cookFish /
+    // eatFish): only inside an enterable inn, near its fire. Cooks
+    // one carried raw fish (cook kit still required, nothing granted)
+    // or eats a Cooked Fish; otherwise guidance on obtaining fish/kit.
+    const hearthBuilding = usableCookingStation(
+      this.world.blueprint.enterableBuildings, pos.x, pos.z);
+    if (hearthBuilding) {
+      const result = useHearth(
+        hearthBuilding, this.stats.fieldTools, this.survival.hunger);
+      this.callbacks.onCipherComms('REBIND', result.message);
+      if (result.ok) {
+        if (result.hungerGain > 0) {
+          this.survival.hunger = Math.min(
+            100, this.survival.hunger + result.hungerGain);
+          this.syncSurvivalStats();
+          this.syncControllerSpeed();
+        }
+        soundFX.playHeal();
+        const station = hearthBuilding.cookingStation!.position;
+        this.spawnSparks(
+          new THREE.Vector3(station.x, station.y + 1.0, station.z),
+          0xff9a3d, 14);
+        this.stats.fieldTools = { ...this.stats.fieldTools };
+        this.callbacks.onStatsChange({ ...this.stats });
+      }
+      return;
+    }
+
+    // Forge workbench (forgeWorkbench.ts -> crafting.CRAFT_RECIPES):
+    // only inside an enterable forge, near its bench. Reports which
+    // existing recipes carried materials can make and points at the
+    // shop/workbench [B] to choose; grants/consumes nothing here.
+    const forgeBuilding = usableWorkbenchStation(
+      this.world.blueprint.enterableBuildings, pos.x, pos.z);
+    if (forgeBuilding) {
+      const result = useWorkbench(forgeBuilding, this.stats.materials);
+      this.callbacks.onCipherComms('REBIND', result.message);
+      return;
+    }
+
     const distToCipher = Math.hypot(pos.x - -4.8, pos.z - 12.5);
     const distToTower = Math.hypot(pos.x - 0, pos.z - -13);
 
     if (distToCipher < 3.5) {
+      if (!this.stats.towerStabilized) {
+        this.callbacks.onCipherComms('REBIND', 'Dormant terminal. Cipher appears only after the first tower is stabilised — stabilising holds the sector, it does not fix the world.');
+        return;
+      }
       soundFX.playCipherBlip();
       this.callbacks.onInteractCipher();
       return;
@@ -2723,27 +3549,111 @@ export class FiveSleevesEngine {
         (crate.ringMesh.material as THREE.MeshStandardMaterial).color.setHex(0x22c55e);
         (crate.ringMesh.material as THREE.MeshStandardMaterial).emissive.setHex(0x16a34a);
         this.stats.coins += 2;
-        this.awardXp(55);
+        this.awardXp(60);
         if (crate.lootKind === 'trauma') {
           this.stats.traumaKits += 1;
-          this.callbacks.onCipherComms('REBIND', `${crate.label}: Found Full Trauma Med-Kit [6] & +2 Shards!`);
+          this.callbacks.onCipherComms('REBIND', `${crate.label}: Found [EPIC] Full Trauma Med-Kit [6] & +2 Shards!`);
         } else if (crate.lootKind === 'stamina') {
           this.stats.staminaBoosts += 1;
-          this.callbacks.onCipherComms('REBIND', `${crate.label}: Found Adrenaline Stamina Surge [O] & +2 Shards!`);
+          this.callbacks.onCipherComms('REBIND', `${crate.label}: Found [UNCOMMON] Adrenaline Stamina Surge [O] & +2 Shards!`);
         } else if (crate.lootKind === 'battery') {
           this.stats.batteryCharge = 100;
           this.stats.energyCells += 1;
-          this.callbacks.onCipherComms('REBIND', `${crate.label}: Battery Pack charged 100%, +1 Capacitor & +2 Shards!`);
+          this.callbacks.onCipherComms('REBIND', `${crate.label}: Battery Pack charged 100%, +1 [COMMON] Capacitor & +2 Shards!`);
         } else {
           this.stats.skillPoints += 1;
-          this.callbacks.onCipherComms('CIPHER', `${crate.label}: Recovered Module Data Core (+1 Skill Point & +2 Shards)!`);
+          this.callbacks.onCipherComms('REBIND', `${crate.label}: Recovered [MYTHIC] Module Data Core (+1 Skill Point & +2 Shards)!`);
         }
+        // Weighted bonus loot on top of the crate's authored contents:
+        // rarity-weighted roll (crafting.ts CRATE_BONUS_LOOT), announced
+        // with its tier tag and shown in the tier colour.
+        const bonus = rollCrateBonusLoot(this.lootRng);
+        if (bonus.kind === 'material' && bonus.materialId) {
+          this.stats.materials = addMaterials(this.stats.materials, {
+            [bonus.materialId]: bonus.amount,
+          });
+        } else if (bonus.kind === 'bait' && bonus.baitId) {
+          // Fishing bait drop (fieldTools.ts): capped like every counted
+          // field item, so a crate can never mint an unbounded stack.
+          const carried = this.stats.fieldTools.bait[bonus.baitId] || 0;
+          this.stats.fieldTools = {
+            ...this.stats.fieldTools,
+            bait: {
+              ...this.stats.fieldTools.bait,
+              [bonus.baitId]: Math.min(99, carried + bonus.amount),
+            },
+          };
+        } else if (bonus.kind === 'stamina-boost') this.stats.staminaBoosts += bonus.amount;
+        else if (bonus.kind === 'energy-cell') this.stats.energyCells += bonus.amount;
+        else if (bonus.kind === 'trauma-kit') this.stats.traumaKits += bonus.amount;
+        else if (bonus.kind === 'shards') this.stats.coins += bonus.amount;
+        else if (bonus.kind === 'skill-point') this.stats.skillPoints += bonus.amount;
+        this.callbacks.onCipherComms(
+          'REBIND',
+          `${crate.label} bonus loot: ${lootName(bonus)}!`,
+        );
         soundFX.playLevelUp();
-        this.spawnSparks(crate.position.clone().setY(crate.position.y + 1.0), 0x38bdf8, 18);
-        this.emitDamageNumber(crate.position.clone().setY(crate.position.y + 1.6), 'CRATE LOOTED!', '#38bdf8');
+        const bonusTier = rarityOf(bonus);
+        this.spawnSparks(
+          crate.position.clone().setY(crate.position.y + 1.0),
+          parseInt(bonusTier.color.slice(1), 16),
+          18,
+        );
+        this.emitDamageNumber(
+          crate.position.clone().setY(crate.position.y + 1.6),
+          `${lootName(bonus)}!`,
+          bonusTier.color,
+        );
         this.callbacks.onStatsChange({ ...this.stats });
         return;
       }
+    }
+
+    // Designated dig spot / garden plot / gather node (gathering.ts).
+    // Only these marked nodes can be dug or gathered — never the map.
+    const gatherNode = nearestGatherNode(
+      this.stats.gathering, pos, SURVIVAL_BOUNDS);
+    if (gatherNode) {
+      const result = useGatherNode(this.stats.gathering, gatherNode.id, {
+        rng: this.lootRng,
+      });
+      this.callbacks.onCipherComms('REBIND', result.message);
+      if (result.ok) {
+        soundFX.playHeal();
+        this.spawnSparks(
+          new THREE.Vector3(gatherNode.x, pos.y + 0.8, gatherNode.z),
+          0xc4a66d, 12);
+      }
+      this.stats.gathering = { ...this.stats.gathering };
+      this.callbacks.onStatsChange({ ...this.stats });
+      return;
+    }
+
+    // Forage / well / pond / spring (survival.ts seeded sources)
+    const survivalSource = nearestSurvivalSource(
+      this.survival, pos, SURVIVAL_BOUNDS);
+    if (survivalSource) {
+      const result = harvestSurvivalSource(this.survival, survivalSource.id);
+      if (!result.harvested) {
+        this.callbacks.onCipherComms('REBIND',
+          `${survivalSource.label} is ${survivalSource.kind === 'forage' ? 'regrowing' : 'settling'} (${Math.ceil(result.cooldownSeconds ?? 0)}s).`);
+        return;
+      }
+      const gained = result.added && result.added > 0 && result.item
+        ? ` +${result.added} ${result.item.name}.` : '';
+      const drank = (result.thirstGain ?? 0) > 0
+        ? ` Drank deeply (+${Math.round(result.thirstGain ?? 0)} thirst).` : '';
+      soundFX.playHeal();
+      this.spawnSparks(
+        new THREE.Vector3(survivalSource.x, pos.y + 0.8, survivalSource.z),
+        survivalSource.kind === 'forage' ? 0x79c986 : 0x6abfe8, 12);
+      this.callbacks.onCipherComms('REBIND', survivalSource.kind === 'forage'
+        ? `Foraged at the ${survivalSource.label.toLowerCase()}.${gained}`
+        : `${survivalSource.label}.${drank}${gained}`);
+      this.syncSurvivalStats();
+      this.syncControllerSpeed();
+      this.callbacks.onStatsChange({ ...this.stats });
+      return;
     }
 
     // Check Drivable Vehicles
@@ -2783,7 +3693,8 @@ export class FiveSleevesEngine {
         // Cipher terminal keeps its own interact point west of plaza.
         if (this.callbacks.onNpcDialogue) {
           this.callbacks.onNpcDialogue({ id: npc.id, name: npc.name, role: npc.role });
-        } else if (npc.role === 'scout') {
+        } else if (npc.role === 'scout' && this.stats.towerStabilized) {
+          // Cipher channel opens only after the first tower is stabilised.
           this.callbacks.onInteractCipher();
         }
         return;
@@ -2800,13 +3711,13 @@ export class FiveSleevesEngine {
           }
           (pylon.crystal.material as THREE.MeshStandardMaterial).emissiveIntensity = 1.8;
           (pylon.ring.material as THREE.MeshStandardMaterial).emissiveIntensity = 1.5;
-          this.awardXp(65);
+          this.awardXp(60);
           this.stats.coins += 2;
           soundFX.playLevelUp();
           this.spawnSparks(pylon.position.clone().setY(pylon.position.y + 1.8), DOMAINS[pylon.domain].hex, 18);
           this.callbacks.onCipherComms(
             'REBIND',
-            `${DOMAINS[pylon.domain].name} Pylon aligned! (+2 Shards, +65 XP, +1 Skill Point)`,
+            `${DOMAINS[pylon.domain].name} Pylon aligned! (+2 Shards, +60 XP, +1 Skill Point)`,
           );
           this.emitMissions();
           this.callbacks.onStatsChange({ ...this.stats });
@@ -2821,7 +3732,7 @@ export class FiveSleevesEngine {
     if (distToTower < 5.5) {
       if (!this.stats.towerStabilized) {
         this.stats.towerStabilized = true;
-        this.awardXp(140);
+        this.awardXp(150);
         this.saveStoryProgress();
         soundFX.playLevelUp();
         this.spawnSparks(new THREE.Vector3(0, 4.5, -20), 0x22c55e, 24);
@@ -2871,7 +3782,14 @@ export class FiveSleevesEngine {
     sparkColor: number,
     isCrit = false,
   ): void {
+    // Armour crit (Focus Lens etc.): story hits only, never fight mode.
+    if (!isCrit && this.armourPassive.critChance > 0
+      && this.lootRng() < this.armourPassive.critChance) {
+      amount = Math.round(amount * 1.5);
+      isCrit = true;
+    }
     enemy.hp = Math.max(0, enemy.hp - amount);
+    if (enemy.hp > 0) this.triggerArmour('on-hit', enemy);
     enemy.hitFlash = 0.16;
     const ratio = Math.max(0.01, enemy.hp / enemy.maxHp);
     enemy.hpBarFill.scale.x = ratio;
@@ -2896,6 +3814,21 @@ export class FiveSleevesEngine {
         this.stats.materials,
         salvageForDefeat(this.stats.defeatedCount, enemy.isBoss),
       );
+      // Weighted bonus material on top of the deterministic salvage:
+      // 20% for regular hostiles, guaranteed (and luckier) for bosses.
+      // Announced as a tier-tagged pickup in the tier colour.
+      if (enemy.isBoss || this.lootRng() < 0.2 + this.armourPassive.lootLuck
+        + (this.armourExploration.salvageBonus || 0)) {
+        const bonusMaterial = rollBonusMaterial(this.lootRng, { isBoss: enemy.isBoss });
+        this.stats.materials = addMaterials(this.stats.materials, {
+          [bonusMaterial.id]: 1,
+        });
+        this.emitDamageNumber(
+          enemy.position.clone().setY(enemy.position.y + 2.1),
+          `+1 ${lootName(bonusMaterial)}`,
+          rarityOf(bonusMaterial).color,
+        );
+      }
       this.heatScore = Math.min(15, this.heatScore + (enemy.isBoss ? 4 : 1));
       this.stats.wantedLevel = Math.min(5, Math.floor(this.heatScore / 2));
 
@@ -2924,11 +3857,45 @@ export class FiveSleevesEngine {
       this.emitDamageNumber(this.controller.position.clone().setY(this.controller.position.y + 1.9), 'EVADED!', '#38bdf8');
       return;
     }
+    // Armour dodge (Gale Step etc.): a clean step aside, on-dodge fires.
+    if (this.armourPassive.dodgeChance > 0
+      && this.lootRng() < this.armourPassive.dodgeChance) {
+      this.emitDamageNumber(this.controller.position.clone().setY(this.controller.position.y + 1.9), 'DODGED!', '#7dd3fc');
+      this.triggerArmour('on-dodge');
+      return;
+    }
     // Taking a hit is combat: the mount dismisses (it grants no armour).
     this.autoDismountForCombat();
     const vehicleArmor = this.activeVehicle ? 4 : 0;
-    const dmgTaken = Math.max(2, rawAmount - Math.floor((this.stats.defense + vehicleArmor) * 0.5));
+    // Story guard: hold [;] or the touch BLOCK button. Halves the blow
+    // for a stamina cost and fires on-block enchantments.
+    const guarding = Boolean(this.keys['Semicolon'] || this.touchBlock)
+      && this.stats.stamina >= 4;
+    // Parry: a blow landing inside the parry window after guard starts
+    // (base window + Parry Spring enchantments) is turned aside entirely.
+    // It still pays the guard stamina cost and fires on-block effects.
+    const parried = guarding && this.guardStartedAtMs !== null
+      && isParryTiming((Date.now() - this.guardStartedAtMs) / 1000, this.armourAbilityList);
+    let dmgTaken = Math.max(2, rawAmount - Math.floor((this.stats.defense + vehicleArmor) * 0.5));
+    if (guarding) {
+      this.stats.stamina -= 4;
+      dmgTaken = parried ? 0 : Math.max(1, Math.ceil(dmgTaken / 2));
+      this.emitDamageNumber(this.controller.position.clone().setY(this.controller.position.y + 2.2),
+        parried ? 'PARRIED!' : 'BLOCKED', parried ? '#fde68a' : '#93c5fd');
+    }
+    if (this.armourGuardShield > 0) {
+      const absorbed = Math.min(this.armourGuardShield, dmgTaken);
+      this.armourGuardShield -= absorbed;
+      dmgTaken -= absorbed;
+      if (absorbed > 0) {
+        this.emitDamageNumber(this.controller.position.clone().setY(this.controller.position.y + 2.2), `SHIELD -${absorbed}`, '#7dd3fc');
+      }
+    }
     this.stats.hp = Math.max(0, this.stats.hp - dmgTaken);
+    if (guarding) this.triggerArmour('on-block');
+    if (this.stats.hp > 0 && this.stats.hp <= this.stats.maxHp * 0.3) {
+      this.triggerArmour('low-health');
+    }
     this.playerHitFlash = 0.2;
     if (this.stats.immunityTimer <= 0 && this.stats.disease === 'none') {
       this.stats.contamination = Math.min(100, this.stats.contamination + 14);
@@ -2947,31 +3914,38 @@ export class FiveSleevesEngine {
       this.heatScore = 0;
       this.stats.wantedLevel = 0;
       this.controller.reset(0, 0, 16, Math.PI);
-      this.callbacks.onCipherComms('CIPHER', 'Emergency Rebind tether triggered — pulled you back to the plaza.');
+      this.callbacks.onCipherComms('REBIND', 'Emergency Rebind tether triggered — pulled you back to the plaza.');
     }
   }
 
   private awardXp(amount: number): void {
     const scavBonus = this.stats.unlockedSkills.includes('scavenger-instinct') ? 0.25 : 0;
     const scannerBonus = this.stats.equippedModules.includes('tactical-scanner') ? 0.2 : 0;
+    if (this.stats.level >= ECONOMY.maxLevel) { this.stats.xp = 0; return; }
     this.stats.xp += Math.round(amount * (1 + scavBonus + scannerBonus));
-    while (this.stats.xp >= this.stats.nextLevelXp) {
-      this.stats.xp -= this.stats.nextLevelXp;
+    // Shared curve with the 3D game (game/economy.ts): 90 XP to level 2,
+    // +18% per level, cap 20, 2 skill points and +4 max stamina per level.
+    while (this.stats.level < ECONOMY.maxLevel
+      && this.stats.xp >= xpForNextLevel(this.stats.level)) {
+      this.stats.xp -= xpForNextLevel(this.stats.level);
       this.stats.level += 1;
-      this.stats.skillPoints += 1;
-      this.stats.nextLevelXp = Math.round(this.stats.nextLevelXp * 1.35);
+      this.stats.skillPoints += ECONOMY.skillPointsPerLevel;
+      this.stats.nextLevelXp = xpForNextLevel(this.stats.level);
       this.stats.maxHp += 15;
       this.stats.hp = this.stats.maxHp;
       this.stats.maxEnergy += 10;
       this.stats.energy = this.stats.maxEnergy;
+      this.stats.maxStamina += ECONOMY.stamina.maxPerLevel;
+      this.stats.stamina = this.stats.maxStamina;
       this.stats.attack += 3;
       this.stats.defense += 1;
       soundFX.playLevelUp();
       this.callbacks.onCipherComms(
         'REBIND',
-        `Level Up! Reached Level ${this.stats.level} (+15 Max HP, +3 Attack, +1 Skill Point).`,
+        `Level Up! Reached Level ${this.stats.level} (+15 Max HP, +3 Attack, +${ECONOMY.skillPointsPerLevel} Skill Points).`,
       );
     }
+    if (this.stats.level >= ECONOMY.maxLevel) this.stats.xp = 0;
   }
 
   private setFightCallout(text: string): void {
@@ -3150,8 +4124,9 @@ export class FiveSleevesEngine {
     this.addScreenShake(heavy ? 0.32 : 0.16);
     this.trainingRegenDelay = 1.65;
 
+    const hpFloor = this.fightState.p2Id === 'sensei' ? 1 : 0; // Sensei bouts are nonlethal: stop at the yield
     if (target === 'p2') {
-      this.fightState.p2Hp = Math.max(0, this.fightState.p2Hp - dmg);
+      this.fightState.p2Hp = Math.max(hpFloor, this.fightState.p2Hp - dmg);
       this.fightState.p1Energy = Math.min(100, this.fightState.p1Energy + 14);
       this.fightState.p2Energy = Math.min(100, this.fightState.p2Energy + 9);
       this.fightState.p1Combo += 1;
@@ -3161,7 +4136,7 @@ export class FiveSleevesEngine {
       this.fighter2Vel.x += knockDir * (heavy ? 7.5 : 4.2);
       this.spawnSparks(this.fighter2Pos.clone().setY(this.fighter2Pos.y + 1.1), 0x22c55e, 12);
     } else {
-      this.fightState.p1Hp = Math.max(0, this.fightState.p1Hp - dmg);
+      this.fightState.p1Hp = Math.max(hpFloor, this.fightState.p1Hp - dmg);
       this.fightState.p2Energy = Math.min(100, this.fightState.p2Energy + 14);
       this.fightState.p1Energy = Math.min(100, this.fightState.p1Energy + 9);
       this.fightState.p2Combo += 1;
@@ -3178,7 +4153,7 @@ export class FiveSleevesEngine {
       return;
     }
 
-    if (this.fightState.p1Hp <= 0 || this.fightState.p2Hp <= 0) {
+    if (this.fightState.p1Hp <= hpFloor || this.fightState.p2Hp <= hpFloor) {
       this.finishFightRound();
     } else {
       this.callbacks.onFightingChange({ ...this.fightState });
@@ -3187,22 +4162,28 @@ export class FiveSleevesEngine {
 
   private finishFightRound(): void {
     const token = this.matchToken;
-    soundFX.playKO();
+    const isSenseiBout = this.fightState.p2Id === 'sensei';
+    const winsNeeded = isSenseiBout ? 3 : 2; // Sensei: first to 3 clean touches, nonlethal
+    if (isSenseiBout) soundFX.playRoundChime(); else soundFX.playKO();
     this.fightState.phase = 'round-over';
     if (this.fightState.p1Hp > this.fightState.p2Hp) {
       this.fightState.p1Wins += 1;
-      this.fightState.bannerText = `${this.fightState.p1Name.toUpperCase()} WINS ROUND ${this.fightState.round}!`;
+      this.fightState.bannerText = isSenseiBout
+        ? `CLEAN TOUCH — ${this.fightState.p1Name.toUpperCase()} ${this.fightState.p1Wins}–${this.fightState.p2Wins} · NONLETHAL, STOP AT THE YIELD`
+        : `${this.fightState.p1Name.toUpperCase()} WINS ROUND ${this.fightState.round}!`;
     } else if (this.fightState.p2Hp > this.fightState.p1Hp) {
       this.fightState.p2Wins += 1;
-      this.fightState.bannerText = `${this.fightState.p2Name.toUpperCase()} WINS ROUND ${this.fightState.round}!`;
+      this.fightState.bannerText = isSenseiBout
+        ? `CLEAN TOUCH — ${this.fightState.p2Name.toUpperCase()} ${this.fightState.p2Wins}–${this.fightState.p1Wins} · NONLETHAL, STOP AT THE YIELD`
+        : `${this.fightState.p2Name.toUpperCase()} WINS ROUND ${this.fightState.round}!`;
     } else {
-      this.fightState.bannerText = 'DOUBLE K.O.!';
+      this.fightState.bannerText = isSenseiBout ? 'DOUBLE YIELD — NO TOUCH SCORED' : 'DOUBLE K.O.!';
     }
     this.callbacks.onFightingChange({ ...this.fightState });
 
     setTimeout(() => {
       if (this.disposed || this.matchToken !== token || this.mode !== 'fighting') return;
-      if (this.fightState.p1Wins >= 2 || this.fightState.p2Wins >= 2) {
+      if (this.fightState.p1Wins >= winsNeeded || this.fightState.p2Wins >= winsNeeded) {
         const winner: 'p1' | 'p2' = this.fightState.p1Wins > this.fightState.p2Wins ? 'p1' : 'p2';
         if (
           this.fightState.vsMode === 'arcade' &&
@@ -3229,7 +4210,10 @@ export class FiveSleevesEngine {
         this.fightState.phase = 'match-over';
         this.fightState.winner = winner;
         this.sealRecorder(winner);
-        if (this.fightState.vsMode === 'arcade' && winner === 'p1') {
+        if (isSenseiBout) {
+          const winnerName = winner === 'p1' ? this.fightState.p1Name : this.fightState.p2Name;
+          this.fightState.bannerText = `${winnerName.toUpperCase()} WINS THE BOUT ${Math.max(this.fightState.p1Wins, this.fightState.p2Wins)}–${Math.min(this.fightState.p1Wins, this.fightState.p2Wins)} · FIRST TO 3, NONLETHAL`;
+        } else if (this.fightState.vsMode === 'arcade' && winner === 'p1') {
           this.fightState.bannerText = `${this.fightState.p1Name.toUpperCase()} — ARCADE CHAMPION!`;
         } else {
           this.fightState.bannerText =
@@ -3377,7 +4361,20 @@ export class FiveSleevesEngine {
     const energyRegenMult =
       (this.stats.unlockedSkills.includes('amber-overcharge') ? 1.4 : 1) *
       (this.stats.disease === 'static-blight' ? 0.5 : 1);
-    this.stats.energy = Math.min(this.stats.maxEnergy, this.stats.energy + dt * 9.5 * energyRegenMult);
+    this.stats.energy = Math.min(this.stats.maxEnergy,
+      this.stats.energy + dt * (9.5 * energyRegenMult + this.armourPassive.energyRegen));
+    // Armour timers: heal-over-time, temp attack and speed burst expiry.
+    if (this.armourHealUntilMs > Date.now() && this.stats.hp > 0) {
+      this.stats.hp = Math.min(this.stats.maxHp, this.stats.hp + this.armourHealRate * dt);
+    }
+    if (this.armourTempAttack > 0 && this.armourTempAttackUntilMs <= Date.now()) {
+      this.stats.attack = Math.max(0, this.stats.attack - this.armourTempAttack);
+      this.armourTempAttack = 0;
+    }
+    if (this.armourSpeedBurst > 0 && this.armourSpeedBurstUntilMs <= Date.now()) {
+      this.armourSpeedBurst = 0;
+      this.syncControllerSpeed();
+    }
 
     const keyX = (this.keys['KeyD'] || this.keys['ArrowRight'] ? 1 : 0) - (this.keys['KeyA'] || this.keys['ArrowLeft'] ? 1 : 0);
     const keyZ = (this.keys['KeyW'] || this.keys['ArrowUp'] ? 1 : 0) - (this.keys['KeyS'] || this.keys['ArrowDown'] ? 1 : 0);
@@ -3391,7 +4388,20 @@ export class FiveSleevesEngine {
 
     const prevPos = _vec3B.copy(this.controller.position);
 
-    if (this.activeVehicle) {
+    if (this.cheatFx.vehicleMode && !this.activeVehicle) {
+      // CHEAT vehicle mode (achievement-unlocked, free-roam only):
+      // labelled cheat toy driving with the normal move input.
+      const cheatVeh = this.driveCheatVehicle(dt, { throttle: moveZ, steer: -moveX });
+      if (cheatVeh) {
+        this.controller.position.y = groundHeightAt(cheatVeh.x, cheatVeh.z) + 0.4;
+        this.controller.cameraYaw = THREE.MathUtils.damp(
+          this.controller.cameraYaw, cheatVeh.yaw + Math.PI, 2.8, dt);
+      }
+      this.jumpQueued = false;
+      this.dropQueued = false;
+      this.slideQueued = false;
+      this.glideQueued = false;
+    } else if (this.activeVehicle) {
       // Drivable Vehicle Physics
       const v = this.activeVehicle;
       const throttle = moveZ;
@@ -3481,16 +4491,67 @@ export class FiveSleevesEngine {
       ((wantsSprint && horizSpeed > 1.2) ||
         this.controller.gluedToWall ||
         this.controller.isClimbing ||
-        this.controller.isGliding);
+        // CHEAT infinite glide/sprint stamina (free-roam, achievement-unlocked).
+        (this.controller.isGliding && !this.cheatFx.infiniteGlideStamina)
+        && !(wantsSprint && this.cheatFx.infiniteSprintStamina
+          && !this.controller.isGliding && !this.controller.gluedToWall
+          && !this.controller.isClimbing));
 
     if (isDrainingStamina) {
-      const drainRate = (this.controller.isGliding ? 8.5 : 14.5) * aeroMult;
+      const drainRate = (this.controller.isGliding
+        ? ECONOMY.stamina.glidePerSecond : ECONOMY.stamina.sprintPerSecond) * aeroMult;
       this.stats.stamina = Math.max(0, this.stats.stamina - drainRate * dt);
     } else {
-      const regenBase = this.controller.isGrounded || this.activeVehicle ? 19 : 9.5;
-      const sanctuaryMult = this.stats.zoneId === 'sanctuary' ? 1.45 : 1.0;
-      this.stats.stamina = Math.min(this.stats.maxStamina, this.stats.stamina + regenBase * sanctuaryMult * dt);
+      const regenBase = this.controller.isGrounded || this.activeVehicle
+        ? ECONOMY.stamina.regenPerSecond : ECONOMY.stamina.airRegenPerSecond;
+      const sanctuaryMult = this.stats.zoneId === 'sanctuary'
+        ? ECONOMY.stamina.sanctuaryRegenMultiplier : 1.0;
+      this.stats.stamina = Math.min(this.stats.maxStamina, this.stats.stamina + regenBase * sanctuaryMult * survivalDebuffs(this.survival).staminaRegenMultiplier * dt);
     }
+
+    // Hunger, thirst and scent (survival.ts, shared with the 3D game).
+    // Sanctuary is safe ground; sprinting/fighting depletes faster and
+    // smells stronger. Debuffs floor HP at 1 — they weaken, never kill.
+    this.survivalActivity = this.recentShotTimer > 0 || horizSpeed > 6.5
+      ? 1 : horizSpeed > 0.6 ? 0.35 : 0;
+    const survivalWind = windAt(this.survival.elapsed, this.weather);
+    tickFieldTools(this.stats.fieldTools, dt);
+    tickGathering(this.stats.gathering, dt);
+    const survivalDebuff = tickSurvival(this.survival, dt, {
+      activity: this.survivalActivity,
+      weather: this.weather,
+      safe: this.stats.zoneId === 'sanctuary',
+      wind: survivalWind,
+    });
+    if (survivalDebuff.label !== this.survivalDebuffLabel) {
+      if (['Starving', 'Dehydrated', 'Very hungry', 'Very thirsty']
+        .includes(survivalDebuff.label)) {
+        this.callbacks.onCipherComms('REBIND',
+          `${survivalDebuff.label} — eat [7] or drink [8] before the road takes more from you.`);
+      }
+      this.survivalDebuffLabel = survivalDebuff.label;
+      this.syncControllerSpeed();
+    }
+    if (survivalDebuff.hpDrainPerSecond > 0) {
+      this.stats.hp = Math.max(1, this.stats.hp - survivalDebuff.hpDrainPerSecond * dt);
+    }
+    this.scentEmitTimer -= dt;
+    if (this.stats.zoneId !== 'sanctuary') {
+      const moved = this.lastScentPoint
+        ? Math.hypot(this.controller.position.x - this.lastScentPoint.x,
+          this.controller.position.z - this.lastScentPoint.z)
+        : Infinity;
+      if (moved >= 2.4 || this.scentEmitTimer <= 0) {
+        emitScentTrail(this.survival, this.controller.position, this.survivalActivity);
+        this.lastScentPoint = {
+          x: this.controller.position.x, z: this.controller.position.z,
+        };
+        this.scentEmitTimer = 1.5;
+      }
+    }
+    this.syncSurvivalStats();
+    this.syncSurvivalMarkers();
+    this.syncGatheringMarkers();
 
     // Mount stamina: boost (Shift at speed) drains the mount's pool;
     // cruising, idling and being dismounted all refill it.
@@ -3508,6 +4569,31 @@ export class FiveSleevesEngine {
       this.lastZoneAnnounced = currentZone;
       const zMeta = WORLD_ZONES[currentZone];
       this.callbacks.onCipherComms('REBIND', `Entered ${zMeta.name} — ${zMeta.subtitle}`);
+    }
+
+    // Disaster harm + crosswind push (active + unsheltered only; the
+    // watch/warning phases are the player's chance to reach cover).
+    const disasterNow = this.getDisaster();
+    if (disasterNow.damagePerSecond > 0 && currentZone !== 'sanctuary') {
+      const resist = Math.min(0.75, Math.max(
+        this.armourExploration.weatherResist || 0,
+        this.armourExploration.coldResist || 0,
+        this.armourExploration.heatResist || 0));
+      this.disasterDamageCarry += disasterNow.damagePerSecond * (1 - resist) * dt;
+      if (this.disasterDamageCarry >= 1) {
+        const damage = Math.floor(this.disasterDamageCarry);
+        this.disasterDamageCarry -= damage;
+        this.stats.hp = Math.max(1, this.stats.hp - damage);
+        this.callbacks.onCipherComms('REBIND', `${disasterNow.label} harm — seek shelter!`);
+      }
+    } else this.disasterDamageCarry = 0;
+    if (disasterNow.push > 0 && !this.mountedMount) {
+      const drift = this.atmospherePlan?.particles.leaves;
+      const dx = drift?.driftX ?? 1;
+      const dz = drift?.driftZ ?? 0;
+      const len = Math.hypot(dx, dz) || 1;
+      this.controller.position.x += (dx / len) * disasterNow.push * dt;
+      this.controller.position.z += (dz / len) * disasterNow.push * dt;
     }
 
     // Rechargeable Battery Pack Auto-Recharge
@@ -3562,6 +4648,14 @@ export class FiveSleevesEngine {
         candidateDisease = 'chill-fever';
       }
 
+      // Natural disasters: exposed players accumulate contamination;
+      // shelter (sanctuary/cover) negates it entirely.
+      const disaster = this.getDisaster();
+      if (disaster.contaminationPerSecond > 0) {
+        hazardRate += disaster.contaminationPerSecond;
+        candidateDisease = disaster.kind === 'blizzard' || disaster.kind === 'acid-rain'
+          ? 'chill-fever' : 'ash-rot';
+      }
       if (this.stats.ownedUpgrades.includes('bio-filter')) {
         hazardRate *= 0.4;
       }
@@ -3575,7 +4669,7 @@ export class FiveSleevesEngine {
           this.stats.disease = candidateDisease;
           this.syncControllerSpeed();
           const dInfo = DISEASE_INFO[candidateDisease];
-          this.callbacks.onCipherComms('CIPHER', `Bio-Alert: Contracted ${dInfo.name}! (${dInfo.effect})`);
+          this.callbacks.onCipherComms('REBIND', `Bio-Alert: Contracted ${dInfo.name}! (${dInfo.effect})`);
         }
       } else if (hazardRate === 0 && this.stats.disease === 'none' && this.stats.contamination > 0) {
         this.stats.contamination = Math.max(0, this.stats.contamination - dt * 3.5);
@@ -3627,7 +4721,7 @@ export class FiveSleevesEngine {
         this.wallRunNotified = true;
         this.awardXp(60);
         this.emitMissions();
-        this.callbacks.onCipherComms('CIPHER', 'Wall-run & climb mastery unlocked. Keep moving toward the Tower.');
+        this.callbacks.onCipherComms('REBIND', 'Wall-run & climb mastery unlocked. Keep moving toward the Tower.');
       }
     }
 
@@ -3664,6 +4758,13 @@ export class FiveSleevesEngine {
 
       const groundY = groundHeightAt(this.controller.position.x, this.controller.position.z);
       this.playerShadow.position.set(this.controller.position.x, groundY + 0.03, this.controller.position.z);
+      if (this.armourLantern && this.armourLantern.intensity > 0) {
+        this.armourLantern.position.set(
+          this.controller.position.x,
+          this.controller.position.y + 1.6,
+          this.controller.position.z,
+        );
+      }
       const heightGap = Math.max(0, this.controller.position.y - groundY);
       const shadowScale = Math.max(0.35, 1 - heightGap * 0.18);
       this.playerShadow.scale.setScalar(shadowScale);
@@ -3699,6 +4800,7 @@ export class FiveSleevesEngine {
       this.applyActiveEmote(this.playerRig);
     }
 
+    this.cipherCompanionOrb.visible = this.mode === 'story' && this.stats.towerStabilized;
     const orbGoalX = this.controller.position.x - Math.cos(this.controller.yaw) * 0.75;
     const orbGoalZ = this.controller.position.z + Math.sin(this.controller.yaw) * 0.75;
     const orbGoalY = this.controller.position.y + 1.75 + Math.sin(elapsed * 2.8) * 0.12;
@@ -3717,7 +4819,7 @@ export class FiveSleevesEngine {
         coin.collected = true;
         coin.mesh.visible = false;
         this.stats.coins += 1;
-        this.awardXp(30);
+        this.awardXp(10);
         soundFX.playCoin();
         this.spawnSparks(coin.position, coin.isDrop ? 0xa855f7 : 0x22c55e, 12);
         this.emitDamageNumber(coin.position, '+1 SHARD', '#4ade80');
@@ -3818,10 +4920,21 @@ export class FiveSleevesEngine {
       },
       partyOrders: Object.fromEntries(this.party.members.map((m) => [m.id, { command: m.command, slot: m.slot }])),
       playerYaw: this.controller.yaw,
+      scent: {
+        // Quiet Soles: scent-masked footwear lowers what enemies read.
+        strength: scentStrengthAfterNoise(
+          playerScentStrength(this.survival, this.survivalActivity),
+          this.armourAbilityList),
+        trail: this.survival.trail,
+        wind: windAt(this.survival.elapsed, this.weather),
+        weather: this.weather,
+      },
       playerSpeed: this.activeVehicle
         ? Math.abs(this.activeVehicle.speed)
         : Math.hypot(this.controller.velocity.x, this.controller.velocity.z),
       difficulty: this.difficulty,
+      hour: this.atmospherePlan?.hour ?? 12,
+      reducedMotion: this.atmosphereReducedMotion,
       onPartySupport: () => {
         if (this.partySupportCooldown > 0 || this.stats.hp >= this.stats.maxHp) return;
         const profile = difficultyProfile(this.difficulty);
@@ -3866,7 +4979,7 @@ export class FiveSleevesEngine {
     if (this.activeVehicle) {
       nextPrompt = { type: 'vehicle', targetId: this.activeVehicle.id, label: `[E] Exit ${this.activeVehicle.name}` };
     } else if (distCipher < 3.5) {
-      nextPrompt = { type: 'cipher', label: '[E] Open Cipher Terminal' };
+      nextPrompt = { type: 'cipher', label: this.stats.towerStabilized ? '[E] Open Cipher Terminal' : '[E] Dormant Terminal (Cipher after first tower)' };
     } else if (distTower < 5.5) {
       nextPrompt = {
         type: 'tower',
@@ -3875,11 +4988,73 @@ export class FiveSleevesEngine {
     }
 
     if (!nextPrompt.type) {
+      const hearthBuilding = usableCookingStation(
+        this.world.blueprint.enterableBuildings,
+        this.controller.position.x, this.controller.position.z);
+      if (hearthBuilding) {
+        nextPrompt = {
+          type: 'cooking',
+          targetId: hearthBuilding.cookingStation!.id,
+          label: hearthView(hearthBuilding, this.stats.fieldTools).label,
+        };
+      }
+    }
+    if (!nextPrompt.type) {
+      const forgeBuilding = usableWorkbenchStation(
+        this.world.blueprint.enterableBuildings,
+        this.controller.position.x, this.controller.position.z);
+      if (forgeBuilding) {
+        nextPrompt = {
+          type: 'workbench',
+          targetId: forgeBuilding.workbenchStation!.id,
+          label: workbenchView(forgeBuilding, this.stats.materials).label,
+        };
+      }
+    }
+    if (!nextPrompt.type) {
       for (const crate of this.world.crates) {
         if (!crate.opened && Math.hypot(this.controller.position.x - crate.position.x, this.controller.position.z - crate.position.z) < 3.4) {
           nextPrompt = { type: 'crate', targetId: crate.id, label: `[E] Loot ${crate.label}` };
           break;
         }
+      }
+    }
+    if (!nextPrompt.type) {
+      const node = nearestGatherNode(
+        this.stats.gathering, this.controller.position, SURVIVAL_BOUNDS);
+      if (node) {
+        nextPrompt = {
+          type: 'gathering',
+          targetId: node.id,
+          label: node.cooldownSeconds > 0
+            ? `${node.label} — ${node.kind === 'dig-spot' ? 'hole refilling' : 'recovering'} (${Math.ceil(node.cooldownSeconds)}s)`
+            : node.kind === 'garden-plot'
+              ? node.plotStage === 'ready'
+                ? `[E] Harvest ${node.plotCrop?.name ?? 'crop'} — ${node.label}`
+                : node.plotStage && node.plotStage !== 'empty'
+                  ? `${node.plotCrop?.name ?? 'Crop'} ${node.plotStage} (${Math.ceil(node.plotSecondsLeft ?? 0)}s) — ${node.label}`
+                  : `[E] Plant seed — ${node.label} (hoe + seed; buy seed in the shop [B])`
+              : node.kind === 'dig-spot'
+                ? `[E] Dig — ${node.label} (marked spot only; hole refills)`
+                : `[E] Gather — ${node.label}`,
+        };
+      }
+    }
+    if (!nextPrompt.type) {
+      const source = nearestSurvivalSource(
+        this.survival, this.controller.position, SURVIVAL_BOUNDS);
+      if (source) {
+        nextPrompt = {
+          type: 'survival',
+          targetId: source.id,
+          label: source.cooldownSeconds > 0
+            ? `${source.label} — ${source.kind === 'forage' ? 'regrowing' : 'settling'} (${Math.ceil(source.cooldownSeconds)}s)`
+            : source.kind === 'forage'
+              ? `[E] Forage — ${source.label}`
+              : source.kind === 'well'
+                ? `[E] Drink & refill — ${source.label} (wells are for drinking; fish at a pond/spring)`
+                : `[E] Drink & refill · [0] Fish with ${bestRod(this.stats.fieldTools)?.name ?? 'a rod (buy one in the shop [B])'} — ${source.label}`,
+        };
       }
     }
     if (!nextPrompt.type) {
@@ -4022,6 +5197,9 @@ export class FiveSleevesEngine {
           x: w.position.x,
           z: w.position.z,
           kind: w.kind,
+          region: w.region,
+          variantId: w.variantId,
+          state: w.state,
         })),
         crates: this.world.crates.filter((cr) => !cr.opened).map((cr) => ({
           x: cr.position.x,
@@ -4061,7 +5239,7 @@ export class FiveSleevesEngine {
         | (this.f2CastTimer > 0 ? GHOST_FLAGS.p2Cast : 0)
         | (this.f2HitFlash > 0 ? GHOST_FLAGS.p2Hit : 0)
         | (this.f1Facing > 0 ? GHOST_FLAGS.p1FacingRight : 0)
-        | ((Math.min(3, Math.max(1, this.fightState.round)) - 1) << 9),
+        | ((Math.min(5, Math.max(1, this.fightState.round)) - 1) << 9),
       ]);
     }
 
@@ -4398,7 +5576,7 @@ export class FiveSleevesEngine {
 
   private animateAmbientWorld(dt: number, elapsed: number): void {
     if (!this.world) return;
-    this.world.updateTerrain(elapsed);
+    this.world.updateTerrain(elapsed, this.atmosphereReducedMotion);
     this.world.towerCore.rotation.y += dt * 1.1;
     this.world.towerCore.position.y = 6.2 + Math.sin(elapsed * 2) * 0.28;
     const targetBeamColor = this.stats.towerStabilized ? 0x22c55e : 0xa855f7;
@@ -4413,27 +5591,66 @@ export class FiveSleevesEngine {
     });
 
     for (const cNpc of this.world.cipherNpcs) {
+      // Cipher's hologram appears only after the first tower is stabilised;
+      // before that the terminal pedestal/ring sit dormant.
+      if (cNpc.children[1]) cNpc.children[1].visible = this.stats.towerStabilized;
+      if (cNpc.children[2]) cNpc.children[2].visible = this.stats.towerStabilized;
       const orb = cNpc.children[2];
       if (orb) {
         orb.position.y = 1.85 + Math.sin(elapsed * 2.5) * 0.1;
       }
     }
 
-    if (this.weather !== 'clear') {
-      this.world.rainPoints.position.set(this.camera.position.x, 0, this.camera.position.z);
-      const posAttr = this.world.rainPoints.geometry.attributes.position as THREE.BufferAttribute;
-      const fallSpeed = this.weather === 'rain' ? 22 : this.weather === 'ash-storm' ? 7 : 3.6;
-      const driftX = this.weather === 'ash-storm' ? 9 : this.weather === 'snow' ? Math.sin(elapsed * 1.4) * 1.6 : 0;
-      for (let i = 0; i < posAttr.count; i++) {
-        let px = posAttr.getX(i) + dt * driftX;
-        let py = posAttr.getY(i) - dt * fallSpeed;
-        if (py < 0) py = 24;
-        if (px > 26) px -= 52;
-        if (px < -26) px += 52;
-        posAttr.setX(i, px);
-        posAttr.setY(i, py);
-      }
-      posAttr.needsUpdate = true;
+    // Shared atmosphere: living clock (presets pin the hour), blended
+    // fronts, Blueprint A region flavour from the prototype zone unless
+    // the host locked a region, disaster machine + ambience at ~1Hz.
+    this.atmosphereElapsed += dt;
+    if (!this.atmosphereRegionLocked) {
+      this.atmosphereRegion = this.stats.zoneId === 'ashlands' ? 'fire'
+        : this.stats.zoneId === 'hydro-basin' ? 'water'
+        : this.stats.zoneId === 'tower-sector' ? 'dark'
+        : this.stats.zoneId === 'corridor' ? 'wind' : 'centre';
+    }
+    this.announceDisasterEvents(advanceDisaster(this.disasterState, dt, {
+      elapsedSeconds: this.atmosphereElapsed, region: this.atmosphereRegion }));
+    const pinnedHour = this.atmosphere === 'daylight' ? 10
+      : this.atmosphere === 'dusk' ? 18.7
+      : this.atmosphere === 'cipher-night' ? 23 : null;
+    const target = atmosphereAt({
+      hour: pinnedHour ?? hourAt(this.atmosphereElapsed),
+      weather: this.weather, region: this.atmosphereRegion,
+      quality: this.isSoftwareGl ? 'performance' : this.atmosphereQuality,
+      reducedMotion: this.atmosphereReducedMotion,
+      elapsedSeconds: this.atmosphereElapsed,
+      disaster: this.disasterState.kind ? { kind: this.disasterState.kind,
+        phase: this.disasterState.phase, intensity: this.disasterState.intensity } : null,
+    });
+    this.atmospherePlan = blendAtmosphere(this.atmospherePlan, target, dt);
+    this.applyAtmospherePlan(this.atmospherePlan, dt, elapsed);
+    // Blueprint polish layer: culling + lit windows/torches/rings
+    // answer the same atmosphere plan (darkness/weather/disaster).
+    this.world.updateBlueprint(elapsed, {
+      player: { x: this.controller.position.x, z: this.controller.position.z },
+      quality: this.isSoftwareGl ? 'performance' : this.atmosphereQuality,
+      darkness: 1 - this.atmospherePlan.daylight,
+      weather: this.atmospherePlan.weather,
+      disasterKind: this.disasterState.kind,
+      reducedMotion: this.atmosphereReducedMotion,
+    });
+    this.ambienceTimer -= dt;
+    if (this.ambienceTimer <= 0) {
+      this.ambienceTimer = 1;
+      soundFX.setAmbience(this.atmospherePlan);
+      this.syncControllerSpeed();
+      const snap = this.getDisaster();
+      const changed = this.stats.disasterKind !== snap.kind
+        || this.stats.disasterPhase !== snap.phase
+        || this.stats.disasterSheltered !== snap.sheltered;
+      this.stats.disasterKind = snap.kind;
+      this.stats.disasterPhase = snap.phase;
+      this.stats.disasterSecondsLeft = snap.secondsLeft;
+      this.stats.disasterSheltered = snap.sheltered;
+      if (changed || snap.phase !== 'none') this.callbacks.onStatsChange({ ...this.stats });
     }
   }
 

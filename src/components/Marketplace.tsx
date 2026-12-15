@@ -10,6 +10,8 @@ import {
   type MarketplaceResult, type MarketplaceState,
 } from '../game/marketplace';
 import { UnityBackground } from './UnityBackground';
+import { RarityTag, rarityFrameStyle } from './RarityTag';
+import { RARITY_LIST, type RarityId } from '../game/rarity';
 import { useFocusTrap } from './accessibility';
 
 type MarketTab = 'inventory' | 'board' | 'watchlist';
@@ -46,6 +48,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({ state, stats, onChange
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<MarketCategory | 'all'>('all');
   const [affinity, setAffinity] = useState<MarketAffinity | 'all'>('all');
+  const [rarity, setRarity] = useState<RarityId | 'all'>('all');
   const [ownedOnly, setOwnedOnly] = useState(false);
   const [sort, setSort] = useState<InventorySort>('category');
   const [offerId, setOfferId] = useState(TRADABLE_ITEMS[0].id);
@@ -59,8 +62,8 @@ export const Marketplace: React.FC<MarketplaceProps> = ({ state, stats, onChange
   const view = useMemo(() => inventoryView(stats), [stats]);
   const summary = useMemo(() => inventorySummary(view), [view]);
   const visible = useMemo(
-    () => filterInventory(view, { query, category, affinity, ownedOnly, sort }),
-    [view, query, category, affinity, ownedOnly, sort],
+    () => filterInventory(view, { query, category, affinity, rarity, ownedOnly, sort }),
+    [view, query, category, affinity, rarity, ownedOnly, sort],
   );
   const watched = state.watchlist
     .map((id) => view.find((entry) => entry.id === id))
@@ -88,7 +91,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({ state, stats, onChange
   const itemRow = (entry: (typeof view)[number]) => {
     const isWatched = state.watchlist.includes(entry.id);
     return (
-      <li key={entry.id} className={`sleeves-row sleeves-market-row ${entry.owned > 0 ? 'sleeves-row-done' : ''}`}>
+      <li key={entry.id} className={`sleeves-row sleeves-market-row ${entry.owned > 0 ? 'sleeves-row-done' : ''}`} style={rarityFrameStyle(entry.rarity)}>
         <span
           className="sleeves-market-dot"
           style={{ background: affinityColor(entry.affinity) }}
@@ -97,6 +100,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({ state, stats, onChange
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-2">
             <strong className="text-sm text-white">{entry.name}</strong>
+            <RarityTag rarity={entry.rarity} />
             <span className="sleeves-tier">{categoryLabel(entry.category)}</span>
             <span className="text-[11px]" style={{ color: affinityColor(entry.affinity) }}>
               {affinityLabel(entry.affinity)}
@@ -263,6 +267,20 @@ export const Marketplace: React.FC<MarketplaceProps> = ({ state, stats, onChange
                 />
               </span>
               <span className="sleeves-guild-field sleeves-guild-field-tag">
+                <label htmlFor="marketplace-rarity">Rarity</label>
+                <select
+                  id="marketplace-rarity"
+                  value={rarity}
+                  onChange={(e) => setRarity(e.target.value as RarityId | 'all')}
+                  className="sleeves-select"
+                >
+                  <option value="all">All rarities</option>
+                  {RARITY_LIST.map((tier) => (
+                    <option key={tier.id} value={tier.id}>{tier.label}</option>
+                  ))}
+                </select>
+              </span>
+              <span className="sleeves-guild-field sleeves-guild-field-tag">
                 <label htmlFor="marketplace-sort">Sort</label>
                 <select
                   id="marketplace-sort"
@@ -273,6 +291,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({ state, stats, onChange
                   <option value="category">Category</option>
                   <option value="name">Name</option>
                   <option value="owned-desc">Most owned</option>
+                  <option value="rarity-desc">Rarity, highest first</option>
                 </select>
               </span>
               <button

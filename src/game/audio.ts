@@ -1,5 +1,7 @@
 import { ElementDomain, MusicTrackId } from '../types/game';
 import { BGM_CUES, type BgmCue } from './presentation';
+import type { AtmospherePlan } from './worldAtmosphere';
+import { playSfx as playCatalogueSfxRecipe } from './animIconsAudio';
 
 // Manual track selection maps onto the same Platinum Assets cues as the
 // per-mode BGM: settlement=Sakura Haze, tower=Darkness Awaits,
@@ -39,7 +41,27 @@ const TRACK_PATTERNS: Record<Exclude<MusicTrackId, 'off'>, { bpm: number; bass: 
   },
 };
 
-class SoundFXManager {
+/**
+ * Guild host BGM state (guildBridge.ts, guild.game v1). Non-persisted: it
+ * only scales BGM output by `factor` and never rewrites the player's mute
+ * or musicVolume, so `playing` always restores their own volume exactly.
+ */
+export type GuildBgmMode = 'playing' | 'paused' | 'ducked';
+export type GuildBgmStateInput =
+  | GuildBgmMode
+  | { mode: 'playing' }
+  | { mode: 'paused' }
+  | { mode: 'ducked'; duckLevel?: number };
+export interface GuildBgmStateSnapshot {
+  mode: GuildBgmMode;
+  /** Output scale applied over the player's musicVolume (0 paused, 1 playing). */
+  factor: number;
+  duckLevel: number | null;
+  paused: boolean;
+  ducked: boolean;
+}
+
+export class SoundFXManager {
   private ctx: AudioContext | null = null;
   private muted = false;
   private musicTrack: MusicTrackId = 'off';
@@ -55,6 +77,17 @@ class SoundFXManager {
   private realLoadAborts = new Map<string, AbortController>();
   private musicLoadToken = 0;
   private oneShotPlayedFor: string | null = null;
+  // Guild BGM overlay (see setGuildBgmState): factor scales realGain and
+  // the synth loop gains; paused additionally stops synth advancement.
+  private guildBgmMode: GuildBgmMode = 'playing';
+  private guildBgmFactor = 1;
+  private currentCue: BgmCue | null = null;
+  private realLoopActive = false;
+  private guildDeferredStart = false;
+  private pendingRealCue: BgmCue | null = null;
+  private ambienceNodes: { bus: GainNode; layers: Record<string, { source: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode }> } | null = null;
+  private ambienceThunderStrike = -1;
+  private ambienceChirpAt = 0;
 
   private ensureContext(): AudioContext | null {
     if (this.muted) return null;
@@ -74,15 +107,119 @@ class SoundFXManager {
   }
 
   public setMuted(m: boolean): void {
+    const wasMuted = this.muted;
     this.muted = m;
     if (m) {
       this.musicLoadToken += 1;
       this.abortRealLoads();
       this.stopMusicLoop();
       this.stopRealTrack();
+      this.guildDeferredStart = false;
+      this.pendingRealCue = null;
+      if (this.ambienceNodes && this.ctx) {
+        this.ambienceNodes.bus.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.05);
+      }
+    } else if (this.guildBgmMode === 'paused') {
+      // Unmuting under a Guild pause stays silent until bgm-resume. A
+      // repeated setMuted(false) (settings effect) must not disturb the
+      // preserved real track; a real unmute defers a fresh start.
+      if (wasMuted) this.guildDeferredStart = this.musicTrack !== 'off';
     } else if (this.musicTrack !== 'off') {
       this.startMusicLoop();
-      void this.startRealTrackFor(this.cueForTrack(this.musicTrack));
+      void this.startRealTrackFor(this.currentCue ?? this.cueForTrack(this.musicTrack));
+    }
+  }
+
+  public getGuildBgmState(): GuildBgmStateSnapshot {
+    return {
+      mode: this.guildBgmMode,
+      factor: this.guildBgmFactor,
+      duckLevel: this.guildBgmMode === 'ducked' ? this.guildBgmFactor : null,
+      paused: this.guildBgmMode === 'paused',
+      ducked: this.guildBgmMode === 'ducked',
+    };
+  }
+
+  /**
+   * Apply a Guild host BGM command. Non-persisted and orthogonal to the
+   * player's mute/musicVolume (neither is read into storage nor rewritten):
+   * - paused: factor 0, synth loop stops advancing (step preserved), the
+   *   real track is silenced at gain 0 but kept, so resume restores it.
+   * - ducked: factor = duckLevel clamped 0..1 (default 0.25), scaling both
+   *   realGain and synth loop gains; playback keeps advancing.
+   * - playing: factor 1, restoring the player's own musicVolume.
+   * Track/cue changes made while paused are recorded (see setMusicTrack /
+   * setBgmCue) and only start on the next duck/resume.
+   */
+  public setGuildBgmState(next: GuildBgmStateInput): GuildBgmStateSnapshot {
+    const mode = typeof next === 'string' ? next : next?.mode;
+    if (mode !== 'playing' && mode !== 'paused' && mode !== 'ducked') {
+      return this.getGuildBgmState();
+    }
+    if (mode === 'paused') {
+      if (this.guildBgmMode !== 'paused') {
+        this.guildBgmMode = 'paused';
+        this.guildBgmFactor = 0;
+        this.stopMusicLoop();
+        this.applyRealGain(0.03);
+      }
+      return this.getGuildBgmState();
+    }
+    const wasPaused = this.guildBgmMode === 'paused';
+    const duckLevel = typeof next === 'object' && 'duckLevel' in next
+      ? next.duckLevel
+      : undefined;
+    this.guildBgmMode = mode;
+    this.guildBgmFactor = mode === 'ducked'
+      ? (typeof duckLevel === 'number' && Number.isFinite(duckLevel)
+        ? Math.min(1, Math.max(0, duckLevel))
+        : 0.25)
+      : 1;
+    if (wasPaused) this.resumeFromGuildPause();
+    else this.applyRealGain();
+    return this.getGuildBgmState();
+  }
+
+  /** Restart whatever a Guild pause suspended, at the current factor. */
+  private resumeFromGuildPause(): void {
+    if (this.muted || this.musicTrack === 'off') {
+      // Selection stays recorded; unmute / next track change starts it.
+      this.guildDeferredStart = false;
+      this.pendingRealCue = null;
+      return;
+    }
+    if (this.guildDeferredStart) {
+      // Track/cue (or unmute) arrived while paused: start it now.
+      this.guildDeferredStart = false;
+      this.pendingRealCue = null;
+      this.startMusicLoop();
+      void this.startRealTrackFor(this.currentCue ?? this.cueForTrack(this.musicTrack));
+      return;
+    }
+    // Preserved real track (if any) just regains its scaled gain; the synth
+    // bed restarts unless a looping real track had replaced it.
+    this.applyRealGain();
+    if (this.pendingRealCue) {
+      const cue = this.pendingRealCue;
+      this.pendingRealCue = null;
+      if (!this.realLoopActive) this.startMusicLoop();
+      void this.startRealTrackFor(cue);
+    } else if (!this.realLoopActive) {
+      this.startMusicLoop();
+    }
+  }
+
+  /** Real-track gain target: player volume scaled by the Guild factor. */
+  private effectiveRealGain(): number {
+    if (this.guildBgmFactor === 0) return 0;
+    return Math.max(0.001, 0.9 * this.musicVolume * this.guildBgmFactor);
+  }
+
+  private applyRealGain(timeConstant = 0.06): void {
+    if (this.realGain && this.ctx) {
+      this.realGain.gain.setTargetAtTime(
+        this.effectiveRealGain(), this.ctx.currentTime, timeConstant,
+      );
     }
   }
 
@@ -92,6 +229,8 @@ class SoundFXManager {
 
   public setMusicTrack(track: MusicTrackId): void {
     this.musicTrack = track;
+    this.currentCue = this.cueForTrack(track);
+    this.pendingRealCue = null;
     this.musicStep = 0;
     this.oneShotPlayedFor = null;
     this.musicLoadToken += 1;
@@ -101,24 +240,34 @@ class SoundFXManager {
     this.abortRealLoads(this.cueForTrack(track)?.uri ?? undefined);
     this.stopMusicLoop();
     this.stopRealTrack();
-    if (track !== 'off' && !this.muted) {
+    if (this.guildBgmMode === 'paused') {
+      // Recorded only: stays silent until bgm-duck / bgm-resume.
+      this.guildDeferredStart = track !== 'off';
+    } else if (track !== 'off' && !this.muted) {
+      this.guildDeferredStart = false;
       // Synth bed starts immediately; the verified real rendition
       // replaces it once fetched + hash-checked (KungFu stays synth).
       this.startMusicLoop();
-      void this.startRealTrackFor(this.cueForTrack(track));
+      void this.startRealTrackFor(this.currentCue);
     }
   }
 
   /** Per-mode BGM entry point: real rendition when eligible, synth fallback. */
   public setBgmCue(cue: BgmCue): void {
     this.musicTrack = cue.fallbackTrack;
+    this.currentCue = cue;
+    this.pendingRealCue = null;
     this.musicStep = 0;
     this.oneShotPlayedFor = null;
     this.musicLoadToken += 1;
     this.abortRealLoads(cue.uri ?? undefined);
     this.stopMusicLoop();
     this.stopRealTrack();
-    if (!this.muted) {
+    if (this.guildBgmMode === 'paused') {
+      // Recorded only: stays silent until bgm-duck / bgm-resume.
+      this.guildDeferredStart = cue.fallbackTrack !== 'off';
+    } else if (!this.muted) {
+      this.guildDeferredStart = false;
       this.startMusicLoop();
       void this.startRealTrackFor(cue);
     }
@@ -135,6 +284,7 @@ class SoundFXManager {
     try { this.realGain?.disconnect(); } catch { /* noop */ }
     this.realSource = null;
     this.realGain = null;
+    this.realLoopActive = false;
   }
 
   /** Abort in-flight rendition fetches (except `keepUri`, the incoming cue). */
@@ -187,11 +337,20 @@ class SoundFXManager {
 
   private async startRealTrackFor(cue: BgmCue | null): Promise<boolean> {
     if (!cue || this.muted) return false;
+    if (this.guildBgmMode === 'paused') {
+      // Defer (do not consume one-shots silently); resume starts it.
+      this.pendingRealCue = cue;
+      return false;
+    }
     if (!cue.loop && this.oneShotPlayedFor === cue.context) return false;
     const token = this.musicLoadToken;
     const buffer = await this.loadVerifiedBuffer(cue);
     // Superseded by a newer track/mute while loading: do not start.
     if (!buffer || token !== this.musicLoadToken || this.muted) return false;
+    if (this.getGuildBgmState().paused) {
+      this.pendingRealCue = cue;
+      return false;
+    }
     const ctx = this.ensureContext();
     if (!ctx) return false;
     this.stopRealTrack();
@@ -200,7 +359,7 @@ class SoundFXManager {
     source.buffer = buffer;
     source.loop = cue.loop;
     gain.gain.setValueAtTime(0.001, ctx.currentTime);
-    gain.gain.linearRampToValueAtTime(Math.max(0.001, 0.9 * this.musicVolume), ctx.currentTime + 0.8);
+    gain.gain.linearRampToValueAtTime(this.effectiveRealGain(), ctx.currentTime + 0.8);
     source.connect(gain);
     gain.connect(ctx.destination);
     if (cue.loop) {
@@ -209,20 +368,131 @@ class SoundFXManager {
     } else {
       this.oneShotPlayedFor = cue.context;
       source.onended = () => {
-        if (this.realSource === source) { this.realSource = null; this.realGain = null; }
+        if (this.realSource === source) {
+          this.realSource = null;
+          this.realGain = null;
+          this.realLoopActive = false;
+        }
       };
     }
     source.start();
     this.realSource = source;
     this.realGain = gain;
+    this.realLoopActive = cue.loop;
+    if (this.pendingRealCue === cue) this.pendingRealCue = null;
     return true;
+  }
+
+  /**
+   * Shared world-atmosphere ambience (worldAtmosphere.ts plan): filtered
+   * noise layers (rain/wind/embers/water/disaster), synth birds/crickets,
+   * scheduled thunder. Personal-media hooks are ineligible (no hash-pinned
+   * Platinum rendition yet) — synth only, zero requests. Call ~1Hz.
+   */
+  public setAmbience(plan: AtmospherePlan): void {
+    if (this.muted || !plan?.ambience) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    if (!this.ambienceNodes) {
+      const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      let seed = 22222;
+      for (let i = 0; i < data.length; i++) {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        data[i] = (seed / 1073741824 - 1) * 0.6;
+      }
+      const bus = ctx.createGain();
+      bus.gain.value = 0.5;
+      bus.connect(ctx.destination);
+      const layers: Record<string, { source: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode }> = {};
+      for (const name of ['rain', 'wind', 'embers', 'water', 'disaster']) {
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.loop = true;
+        source.playbackRate.value = name === 'wind' ? 0.5 : name === 'disaster' ? 0.35 : 1;
+        const filter = ctx.createBiquadFilter();
+        filter.type = name === 'rain' ? 'lowpass' : 'bandpass';
+        const gain = ctx.createGain();
+        gain.gain.value = 0;
+        source.connect(filter);
+        filter.connect(gain);
+        gain.connect(bus);
+        source.start();
+        layers[name] = { source, filter, gain };
+      }
+      this.ambienceNodes = { bus, layers };
+    }
+    const now = ctx.currentTime;
+    const duck = Math.min(1, Math.max(0, plan.ambience.duckUnderMusic ?? 0.55));
+    this.ambienceNodes.bus.gain.setTargetAtTime(duck * this.sfxVolume, now, 0.4);
+    for (const [name, layer] of Object.entries(this.ambienceNodes.layers)) {
+      const spec = (plan.ambience as unknown as Record<string, { level: number; filterHz: number }>)[name];
+      if (!spec) continue;
+      layer.gain.gain.setTargetAtTime(Math.min(1, Math.max(0, spec.level)) * 0.32, now, 0.5);
+      layer.filter.frequency.setTargetAtTime(Math.min(8000, Math.max(60, spec.filterHz)), now, 0.5);
+    }
+    const lightning = plan.lightning;
+    if (lightning.stormy && lightning.secondsUntilStrike !== null
+      && lightning.secondsUntilStrike < 1.2
+      && this.ambienceThunderStrike !== lightning.strikeId) {
+      this.ambienceThunderStrike = lightning.strikeId;
+      window.setTimeout(() => this.playThunder(),
+        (lightning.secondsUntilStrike + lightning.thunderDelaySeconds) * 1000);
+    }
+    const chirp = plan.ambience.birds.level > 0.18 ? plan.ambience.birds
+      : plan.ambience.crickets.level > 0.18 ? plan.ambience.crickets : null;
+    if (chirp && now >= this.ambienceChirpAt) {
+      this.ambienceChirpAt = now + 2.5 + (1 - chirp.level) * 6;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.setValueAtTime(chirp.filterHz, now);
+      osc.frequency.exponentialRampToValueAtTime(chirp.filterHz * 1.35, now + 0.09);
+      osc.frequency.exponentialRampToValueAtTime(chirp.filterHz * 0.9, now + 0.18);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.028 * chirp.level * this.sfxVolume, now + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.22);
+    }
+  }
+
+  public playThunder(): void {
+    if (this.muted || !this.ambienceNodes) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const source = ctx.createBufferSource();
+    source.buffer = this.ambienceNodes.layers.wind.source.buffer;
+    source.playbackRate.value = 0.22;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 140;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.5 * this.sfxVolume, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 2.4);
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    source.start(now);
+    source.stop(now + 2.5);
+  }
+
+  /** Two-tone disaster warning siren (watch = soft single, warning = triple). */
+  public playDisasterWarning(level: 'watch' | 'warning' = 'warning'): void {
+    if (this.muted) return;
+    const tones = level === 'watch' ? [660] : [880, 660, 880];
+    tones.forEach((freq, i) => {
+      window.setTimeout(() => this.playTone(freq, freq, 0.24, 'triangle', 0.09), i * 280);
+    });
   }
 
   public setMusicVolume(v: number): void {
     this.musicVolume = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.8;
-    if (this.realGain && this.ctx) {
-      this.realGain.gain.setTargetAtTime(Math.max(0.001, 0.9 * this.musicVolume), this.ctx.currentTime, 0.06);
-    }
+    // Scaled by the Guild factor: changing volume while paused/ducked
+    // updates the stored player volume without breaking the silence/duck.
+    this.applyRealGain();
   }
   public setSfxVolume(v: number): void { this.sfxVolume = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.9; }
 
@@ -239,12 +509,13 @@ class SoundFXManager {
 
   private startMusicLoop(): void {
     this.stopMusicLoop();
-    if (this.musicTrack === 'off') return;
+    if (this.musicTrack === 'off' || this.guildBgmMode === 'paused') return;
     const cfg = TRACK_PATTERNS[this.musicTrack];
     const stepMs = (60 / cfg.bpm / 2) * 1000;
 
     this.musicTimer = window.setInterval(() => {
-      if (this.muted || this.musicTrack === 'off') return;
+      // Guild pause stops advancement too: the step does not move.
+      if (this.muted || this.musicTrack === 'off' || this.guildBgmMode === 'paused') return;
       const ctx = this.ensureContext();
       if (!ctx) return;
 
@@ -259,7 +530,7 @@ class SoundFXManager {
         bOsc.type = 'triangle';
         bOsc.frequency.setValueAtTime(bassFreq, now);
         bGain.gain.setValueAtTime(0.001, now);
-        bGain.gain.linearRampToValueAtTime(0.045 * this.musicVolume, now + 0.02);
+        bGain.gain.linearRampToValueAtTime(Math.max(0.0001, 0.045 * this.musicVolume * this.guildBgmFactor), now + 0.02);
         bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
         bOsc.connect(bGain);
         bGain.connect(ctx.destination);
@@ -274,7 +545,7 @@ class SoundFXManager {
       lOsc.type = cfg.wave;
       lOsc.frequency.setValueAtTime(leadFreq, now);
       lGain.gain.setValueAtTime(0.001, now);
-      lGain.gain.linearRampToValueAtTime(0.024 * this.musicVolume, now + 0.015);
+      lGain.gain.linearRampToValueAtTime(Math.max(0.0001, 0.024 * this.musicVolume * this.guildBgmFactor), now + 0.015);
       lGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
       lOsc.connect(lGain);
       lGain.connect(ctx.destination);
@@ -308,6 +579,15 @@ class SoundFXManager {
     gain.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + duration + 0.02);
+  }
+
+  /** Catalogue synth SFX (animIconsAudio.ts): ui/combat/ability/weather
+   *  recipes, through the same mute + sfx volume as every other effect. */
+  public playCatalogueSfx(id: string): boolean {
+    if (this.muted) return false;
+    const ctx = this.ensureContext();
+    if (!ctx) return false;
+    return playCatalogueSfxRecipe(ctx, id, null, this.sfxVolume);
   }
 
   public playJump(): void {

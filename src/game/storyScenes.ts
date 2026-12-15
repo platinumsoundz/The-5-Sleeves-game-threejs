@@ -10,7 +10,9 @@ import type { BackgroundSlot } from './presentation';
  *
  * Canon guards (validated by validateStoryScenes):
  *  - Four elemental domains only: Wind, Water, Earth, Fire.
- *  - Cipher is a distinct ally identity — not a domain, not selectable.
+ *  - Cipher is a distinct ally identity — not a domain, not selectable,
+ *    and she speaks/appears only after the first tower is stabilised
+ *    (Chapter VI 'scene-holding' here; enforced by the validator).
  *  - Dark is a Darkness-spirit / Cipher-adjacent identity — not a domain,
  *    not selectable, no faction/save change.
  *  - Ajaye's green Sleeve is on his LEFT forearm; staging never mirrors
@@ -101,15 +103,15 @@ export const STORY_SCENES: StoryScene[] = [
       line('narrator', '2036, roughly five years after the collapse. Rebind stabilises the world; it does not fix it.', 'wide'),
       line('scout', 'Start with the green corridor walls — sprint, jump, and let the Sleeve carry your momentum.', 'two-shot'),
       line('ajaye', 'Left forearm forward, then. Same as always.', 'close-up'),
-      line('cipher', 'Not Valerie. Not a copy. Cipher. I will watch the corridor harmonics while you run.', 'over-shoulder'),
+      line('narrator', 'The corridor harmonics hold — for now. Cipher appears only after the first tower is stabilised.', 'over-shoulder'),
     ],
   },
   {
     id: 'scene-four-domains', title: 'Four Domains', chapter: 'Chapter II', questId: 'pylons',
     background: 'loading', backgroundLabel: 'Settlement gate artwork', skippable: true,
     lines: [
-      line('scout', 'Wind, Water, Earth, Fire. Four pylons, four domains. Cipher guides us; she is not a fifth.', 'wide', [
-        { id: 'ask-cipher', label: 'Ask about Cipher', responseSpeakerId: 'cipher', responseText: 'I am a distinct ally, Ajaye — holographic blue, purple orb, matrix-green text. Not a domain you select.' },
+      line('scout', 'Wind, Water, Earth, Fire. Four pylons, four domains. Cipher is not a fifth.', 'wide', [
+        { id: 'ask-cipher', label: 'Ask about Cipher', responseSpeakerId: 'scout', responseText: 'A distinct ally, not a domain you select — and not here yet. She appears only after the first tower is stabilised.' },
         { id: 'ask-dark', label: 'Ask about Dark', responseSpeakerId: 'scout', responseText: 'Dark is a Darkness-spirit beside Cipher, not a domain and not something you can pick. Watch, do not chase.' },
       ]),
       line('quartermaster', 'Each pylon pays out. Spend the Shards in the Supply Shop before you push north.', 'two-shot'),
@@ -120,7 +122,7 @@ export const STORY_SCENES: StoryScene[] = [
     id: 'scene-hold-settlement', title: 'Hold the Settlement', chapter: 'Chapter III', questId: 'enemies',
     background: 'pause', backgroundLabel: 'Settlement pause artwork', skippable: true,
     lines: [
-      line('sentry', 'Perimeter sensors agree with Cipher: clear the corrupted threats and we can hold the plaza.', 'two-shot'),
+      line('sentry', 'Perimeter sensors agree: clear the corrupted threats and we can hold the plaza.', 'two-shot'),
       line('medic', 'If you are clearing threats, carry a Trauma Kit. I would rather patch a plan than a casualty.', 'close-up'),
       line('ajaye', 'Three threats, then the north route. Stay behind the line.', 'over-shoulder'),
     ],
@@ -131,14 +133,14 @@ export const STORY_SCENES: StoryScene[] = [
     lines: [
       line('scout', 'The Warden owns the tower approach. Do not trade blows — bait the heavy attack, then punish it.', 'tower-look'),
       line('sensei', 'Steady, Ajaye. A Sleeve answers a calm hand, not a hurried one.', 'two-shot'),
-      line('cipher', 'Its telegraphs are readable. Dodge the marked strike, then answer.', 'close-up'),
+      line('scout', 'Its telegraphs are readable. Dodge the marked strike, then answer.', 'close-up'),
     ],
   },
   {
     id: 'scene-stabilise', title: 'Stabilise, Do Not Fix', chapter: 'Chapter V', questId: 'tower',
     background: 'arena', backgroundLabel: 'Tower exterior artwork', skippable: true,
     lines: [
-      line('cipher', 'Beacon harmonics are peaking. Stabilise Tower 01 — holding is enough.', 'tower-look'),
+      line('narrator', 'Beacon harmonics are peaking. Stabilise Tower 01 — holding is enough.', 'tower-look'),
       line('ajaye', 'Rebind stabilises the world. It does not fix it. I remember.', 'close-up'),
       line('narrator', 'Tower 01 is holding. The settlement breathes again — for now.', 'wide'),
     ],
@@ -150,6 +152,7 @@ export const STORY_SCENES: StoryScene[] = [
       line('scout', 'Tower 01 is holding, so the corrupted are testing us instead. Our patrols hold the line with you.', 'wide'),
       line('medic', 'You are sixteen, Ajaye — patrol in shifts and rest between them.', 'two-shot'),
       line('sensei', 'Wind, Water, Earth and Fire are the four domains. Train for the long hold; the scanner stays locked until the bond is earned.', 'close-up'),
+      line('cipher', 'Not Valerie. Not a copy. Cipher. Tower 01 is holding, so now I can speak with you — a distinct ally, never a domain you select.', 'over-shoulder'),
     ],
   },
 ];
@@ -219,6 +222,9 @@ export function validateStoryScenes(scenes: readonly StoryScene[] = STORY_SCENES
     if (scene.lines.length === 0) errors.push(`${scene.id} has no lines`);
     for (const l of scene.lines) {
       if (!SPEAKERS[l.speakerId]) errors.push(`${scene.id}: unknown speaker ${l.speakerId}`);
+      if (l.speakerId === 'cipher' && scene.id !== 'scene-holding') {
+        errors.push(`${scene.id}: Cipher appears only after the first tower (scene-holding)`);
+      }
       if (!CAMERA_SHOTS[l.shot]) errors.push(`${scene.id}: unknown shot ${l.shot}`);
       if (!l.text.trim()) errors.push(`${scene.id}: empty line`);
       const lower = l.text.toLowerCase();
@@ -227,6 +233,9 @@ export function validateStoryScenes(scenes: readonly StoryScene[] = STORY_SCENES
       }
       for (const choice of l.choices ?? []) {
         if (!SPEAKERS[choice.responseSpeakerId]) errors.push(`${scene.id}: choice ${choice.id} unknown speaker`);
+        if (choice.responseSpeakerId === 'cipher' && scene.id !== 'scene-holding') {
+          errors.push(`${scene.id}: Cipher appears only after the first tower (scene-holding)`);
+        }
         if (domains.includes(choice.id)) errors.push(`${scene.id}: choice must not select a domain`);
       }
     }

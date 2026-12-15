@@ -13,9 +13,12 @@ import { modelManager } from './assetLoader';
 import { PlatformBox } from './controller';
 import {
   TerrainSurfacesHandle, TerrainSurfaceSample, buildTerrainSurfaces,
-  terrainHeightAt, terrainSurfaceAt,
+  terrainHeightAt, terrainSurfaceAt, terrainVertexColorAt,
 } from './terrainWaterLava';
 import { BuiltInterior, buildInteriors } from './interiors';
+import { BlueprintWorldHandle, buildBlueprintWorld, type BlueprintUpdateEnv } from './blueprintWorld';
+import { PARTICLE_KINDS, seedParticleField, type ParticleKind } from './worldAtmosphere';
+import { createWildlifeAgent, type WildlifeRegionId } from './wildlife';
 
 export interface CollectibleCoin {
   id: string;
@@ -77,8 +80,11 @@ export interface WorldHandles {
     horizonColor: { value: THREE.Color };
     groundColor: { value: THREE.Color };
     sunDir: { value: THREE.Vector3 };
+    moonDir: { value: THREE.Vector3 };
+    starIntensity: { value: number };
   };
-  rainPoints: THREE.Points;
+  /** Shared-atmosphere particle fields (rain/snow/leaves/embers/mist). */
+  particleFields: Record<ParticleKind, { points: THREE.Points; positions: Float32Array }>;
   colliders: PlatformBox[];
   coins: CollectibleCoin[];
   medPods: MedPod[];
@@ -104,7 +110,14 @@ export interface WorldHandles {
   /** Dressed dojo/lodge interiors; colliders already merged above. */
   interiors: BuiltInterior[];
   /** Animate water/lava materials; called from the engine ambient loop. */
-  updateTerrain: (elapsed: number) => void;
+  updateTerrain: (elapsed: number, reducedMotion?: boolean) => void;
+  /**
+   * Blueprint A disc scene (roads, settlements, towers, environment,
+   * dungeons, camps, safe zones, shops) + host query data.
+   */
+  blueprint: BlueprintWorldHandle;
+  /** Animate blueprint crystals/beams/water; engine ambient loop. */
+  updateBlueprint: (elapsed: number, env?: BlueprintUpdateEnv) => void;
 }
 
 // Heightfield lives in terrainWaterLava.ts: the incumbent hills
@@ -179,6 +192,8 @@ function createProceduralSkyDome() {
     horizonColor: { value: new THREE.Color(0xcbd5e1) },
     groundColor: { value: new THREE.Color(0x334155) },
     sunDir: { value: new THREE.Vector3(0.45, 0.52, 0.42).normalize() },
+    moonDir: { value: new THREE.Vector3(-0.4, 0.6, -0.4).normalize() },
+    starIntensity: { value: 0 },
   };
   const skyGeo = new THREE.SphereGeometry(185, 32, 20);
   const skyMat = new THREE.ShaderMaterial({
@@ -199,6 +214,8 @@ function createProceduralSkyDome() {
       uniform vec3 horizonColor;
       uniform vec3 groundColor;
       uniform vec3 sunDir;
+      uniform vec3 moonDir;
+      uniform float starIntensity;
       varying vec3 vWorldPos;
       void main() {
         vec3 dir = normalize(vWorldPos);
@@ -211,6 +228,13 @@ function createProceduralSkyDome() {
         float sunAmt = max(dot(dir, sunDir), 0.0);
         col += vec3(1.0, 0.92, 0.75) * pow(sunAmt, 48.0) * 0.75;
         col += vec3(1.0, 0.88, 0.65) * pow(sunAmt, 8.0) * 0.16;
+        float moonAmt = max(dot(dir, moonDir), 0.0);
+        col += vec3(0.75, 0.82, 1.0) * pow(moonAmt, 220.0) * 0.9 * starIntensity;
+        col += vec3(0.5, 0.6, 0.9) * pow(moonAmt, 10.0) * 0.08 * starIntensity;
+        vec3 cell = floor(dir * 140.0);
+        float starHash = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+        float star = step(0.997, starHash) * smoothstep(0.02, 0.3, h);
+        col += vec3(0.9, 0.95, 1.0) * star * starIntensity;
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -218,26 +242,26 @@ function createProceduralSkyDome() {
   return { skyDome: new THREE.Mesh(skyGeo, skyMat), skyUniforms };
 }
 
-function createRainSystem(): THREE.Points {
-  const count = 900;
-  const positions = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) {
-    positions[i * 3] = (Math.random() - 0.5) * 44;
-    positions[i * 3 + 1] = Math.random() * 24;
-    positions[i * 3 + 2] = (Math.random() - 0.5) * 44;
+// Five shared-atmosphere fields, seeded deterministically by the core
+// (worldAtmosphere.ts) — the engine steps/recolours them from the plan,
+// so disasters turn rain acid-green, embers lava-orange, etc.
+function createParticleFields(): WorldHandles['particleFields'] {
+  const caps: Record<ParticleKind, number> = { rain: 900, snow: 700, leaves: 280, embers: 340, mist: 150 };
+  const seeds: Record<ParticleKind, number> = { rain: 11, snow: 23, leaves: 37, embers: 41, mist: 53 };
+  const fields = {} as WorldHandles['particleFields'];
+  for (const kind of PARTICLE_KINDS) {
+    const positions = seedParticleField(caps[kind], { seed: seeds[kind] });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
+    const points = new THREE.Points(geo, new THREE.PointsMaterial({
+      color: 0xffffff, size: 0.15, transparent: true, opacity: 0, depthWrite: false,
+    }));
+    points.visible = false;
+    points.frustumCulled = false;
+    points.name = `atmosphere-${kind}`;
+    fields[kind] = { points, positions };
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  const mat = new THREE.PointsMaterial({
-    color: 0xbae6fd,
-    size: 0.14,
-    transparent: true,
-    opacity: 0.58,
-    depthWrite: false,
-  });
-  const pts = new THREE.Points(geo, mat);
-  pts.visible = false;
-  return pts;
+  return fields;
 }
 
 export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldHandles> {
@@ -256,24 +280,54 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
   const cipherNpcs: THREE.Group[] = [];
 
   const { skyDome, skyUniforms } = createProceduralSkyDome();
-  const rainPoints = createRainSystem();
+  const particleFields = createParticleFields();
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
   const groundTex = createGroundTexture(maxAniso);
   const shadowTex = createContactShadowTexture();
 
-  // 1. Large Open-World Terrain Mesh (420x420 Basin)
-  const terrainGeo = new THREE.PlaneGeometry(420, 420, 112, 112);
+  // 1. Large Open-World Terrain Mesh (420x420 Basin). 210 segments
+  // (2-unit cells) keeps the drawn surface within ~0.12 of the
+  // analytic height the controller walks on inside the reachable
+  // disc; at 112 the mesh and the feet disagreed by up to 0.31.
+  const terrainGeo = new THREE.PlaneGeometry(420, 420, 210, 210);
   terrainGeo.rotateX(-Math.PI / 2);
   const posAttr = terrainGeo.attributes.position;
+  // Heights first, then biome vertex colours: slope grade comes from
+  // neighbouring grid heights (free) instead of extra height calls.
+  const gridSize = 211;
+  const gridHeights = new Float32Array(posAttr.count);
   for (let i = 0; i < posAttr.count; i++) {
     const vx = posAttr.getX(i);
     const vz = posAttr.getZ(i);
-    posAttr.setY(i, groundHeightAt(vx, vz));
+    gridHeights[i] = groundHeightAt(vx, vz);
+    posAttr.setY(i, gridHeights[i]);
   }
+  const terrainColors = new Float32Array(posAttr.count * 3);
+  for (let i = 0; i < posAttr.count; i++) {
+    const vx = posAttr.getX(i);
+    const vz = posAttr.getZ(i);
+    const row = Math.floor(i / gridSize), col = i % gridSize;
+    const axis = (a: number | null, b: number | null) =>
+      a !== null && b !== null ? (a - b) / 4
+        : a !== null ? (a - gridHeights[i]) / 2
+          : b !== null ? (gridHeights[i] - b) / 2 : 0;
+    const grade = Math.hypot(
+      axis(col + 1 < gridSize ? gridHeights[i + 1] : null,
+        col > 0 ? gridHeights[i - 1] : null),
+      axis(row + 1 < gridSize ? gridHeights[i + gridSize] : null,
+        row > 0 ? gridHeights[i - gridSize] : null));
+    const [cr, cg, cb] = terrainVertexColorAt(vx, vz, gridHeights[i], grade);
+    terrainColors[i * 3] = cr;
+    terrainColors[i * 3 + 1] = cg;
+    terrainColors[i * 3 + 2] = cb;
+  }
+  terrainGeo.setAttribute('color',
+    new THREE.BufferAttribute(terrainColors, 3));
   terrainGeo.computeVertexNormals();
 
   const terrainMat = new THREE.MeshStandardMaterial({
     map: groundTex,
+    vertexColors: true,
     roughness: 0.92,
     metalness: 0.04,
   });
@@ -291,10 +345,30 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     colliders.push(...interior.colliders);
   }
 
+  // Blueprint A disc at diorama scale around the incumbent sector:
+  // spoke roads, dressed settlements/towers, region dressing (all 5),
+  // environment features, enterable dungeons, enemy camps, safe
+  // zones and NPC shops. Colliders merge into the world list.
+  const spriteLoader = new THREE.TextureLoader();
+  const spriteCache = new Map<string, THREE.Texture>();
+  const blueprint = buildBlueprintWorld({
+    groundHeightAt,
+    loadSprite: (spriteUri) => {
+      const cached = spriteCache.get(spriteUri);
+      if (cached) return cached;
+      const texture = spriteLoader.load(`${import.meta.env.BASE_URL}${spriteUri}`);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      spriteCache.set(spriteUri, texture);
+      return texture;
+    },
+  });
+  storyGroup.add(blueprint.group);
+  colliders.push(...blueprint.colliders);
+
   // Sector 01 Extended Transit Highways (North Citadel Spine, South Vehicle Highway, East-West Basin Link)
   const roadMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85, metalness: 0.1 });
-  const nsRoad = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.06, 118), roadMat);
-  nsRoad.position.set(0, 0.02, 5);
+  const nsRoad = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.06, 112), roadMat);
+  nsRoad.position.set(0, 0.02, 2);
   nsRoad.receiveShadow = true;
   const ewRoad = new THREE.Mesh(new THREE.BoxGeometry(114, 0.06, 5.6), roadMat);
   ewRoad.position.set(0, 0.02, 5.5);
@@ -306,7 +380,7 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     new THREE.CylinderGeometry(11.5, 12.2, 0.14, 32),
     new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.78, metalness: 0.12 }),
   );
-  plazaRing.position.set(0, 0.04, 14);
+  plazaRing.position.set(0, -0.03, 14);
   plazaRing.receiveShadow = true;
   storyGroup.add(plazaRing);
 
@@ -327,7 +401,7 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     new THREE.CylinderGeometry(2.8, 3.0, 0.12, 24),
     new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.7 }),
   );
-  trainingPad.position.set(7.4, 0.08, 17.5);
+  trainingPad.position.set(7.4, 0.0, 17.5);
   const trainingBorder = new THREE.Mesh(
     new THREE.TorusGeometry(2.9, 0.06, 6, 32),
     new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.9 }),
@@ -479,6 +553,10 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     pGroup.add(ring);
 
     storyGroup.add(pGroup);
+    colliders.push({
+      minX: pc.x - 1.0, maxX: pc.x + 1.0, minY: gy, maxY: gy + 0.7,
+      minZ: pc.z - 1.0, maxZ: pc.z + 1.0, climbable: false,
+    });
     pylons.push({
       domain: pc.domain,
       mesh: pGroup,
@@ -630,6 +708,7 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     yOffset = 0,
     parent: THREE.Group = storyGroup,
     tintHex?: number,
+    colliderScale = 0,
   ): Promise<THREE.Group | null> => {
     const model = await modelManager.load(url, { scale, tintHex });
     if (!model) return null;
@@ -638,17 +717,31 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     model.position.set(x, groundY - box.min.y + yOffset, z);
     model.rotation.y = rotY;
     parent.add(model);
+    if (colliderScale > 0 && parent === storyGroup) {
+      // Solid props (tents, crates, columns, trees, rocks) block
+      // movement; bridges/doorways/corridors stay walk-through.
+      const size = box.getSize(new THREE.Vector3());
+      const half = THREE.MathUtils.clamp(
+        (Math.max(size.x, size.z) / 2) * colliderScale, 0.35, 2.4,
+      );
+      colliders.push({
+        minX: x - half, maxX: x + half,
+        minY: groundY, maxY: groundY + Math.min(size.y, 3.2),
+        minZ: z - half, maxZ: z + half,
+        climbable: false,
+      });
+    }
     return model;
   };
 
   await Promise.all([
     // South Sanctuary Camp & Gateways
-    placeGlb(MODEL_CATALOG.env.tent, -10.5, 20, 2.2, 0.6),
-    placeGlb(MODEL_CATALOG.env.tent, 10.5, 21, 2.2, -0.7),
-    placeGlb(MODEL_CATALOG.env.tent, -7.5, 25, 1.9, 0.2),
+    placeGlb(MODEL_CATALOG.env.tent, -10.5, 20, 2.2, 0.6, 0, storyGroup, undefined, 0.8),
+    placeGlb(MODEL_CATALOG.env.tent, 10.5, 21, 2.2, -0.7, 0, storyGroup, undefined, 0.8),
+    placeGlb(MODEL_CATALOG.env.tent, -7.5, 25, 1.9, 0.2, 0, storyGroup, undefined, 0.8),
     placeGlb(MODEL_CATALOG.env.doorway, 0, 27.5, 2.2, 0),
-    placeGlb(MODEL_CATALOG.env.crate, -9, 13, 1.6, 0.3),
-    placeGlb(MODEL_CATALOG.env.crate, 9.5, 13, 1.6, -0.2),
+    placeGlb(MODEL_CATALOG.env.crate, -9, 13, 1.6, 0.3, 0, storyGroup, undefined, 0.8),
+    placeGlb(MODEL_CATALOG.env.crate, 9.5, 13, 1.6, -0.2, 0, storyGroup, undefined, 0.8),
     // North Citadel & Tower Approach
     placeGlb(MODEL_CATALOG.env.corridor, -4, -15, 2.0, 0),
     placeGlb(MODEL_CATALOG.env.corridor, 4, -15, 2.0, 0),
@@ -656,49 +749,74 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     placeGlb(MODEL_CATALOG.env.cables, -2.5, -13, 1.8, 0.4),
     placeGlb(MODEL_CATALOG.env.cables, 2.5, -13, 1.8, -0.4),
     placeGlb(MODEL_CATALOG.env.button, 0, -12.6, 2.0, 0, 0.04),
-    placeGlb(MODEL_CATALOG.env.column, -8, -17, 2.2, 0),
-    placeGlb(MODEL_CATALOG.env.column, 8, -17, 2.2, 0),
-    placeGlb(MODEL_CATALOG.env.column, -12, -29, 2.4, 0),
-    placeGlb(MODEL_CATALOG.env.column, 12, -29, 2.4, 0),
+    placeGlb(MODEL_CATALOG.env.column, -8, -17, 2.2, 0, 0, storyGroup, undefined, 0.8),
+    placeGlb(MODEL_CATALOG.env.column, 8, -17, 2.2, 0, 0, storyGroup, undefined, 0.8),
+    placeGlb(MODEL_CATALOG.env.column, -12, -29, 2.4, 0, 0, storyGroup, undefined, 0.8),
+    placeGlb(MODEL_CATALOG.env.column, 12, -29, 2.4, 0, 0, storyGroup, undefined, 0.8),
     // West Ashlands & East Forge Bridges + Ruin Outposts
     placeGlb(MODEL_CATALOG.env.bridge, -20.5, 5.5, 2.4, Math.PI / 2),
     placeGlb(MODEL_CATALOG.env.bridge, 20.5, 5.5, 2.4, Math.PI / 2),
-    placeGlb(MODEL_CATALOG.env.tent, -33, 21, 2.2, 0.9),
-    placeGlb(MODEL_CATALOG.env.crate, -33, -2, 1.8, 0.5),
+    placeGlb(MODEL_CATALOG.env.tent, -33, 21, 2.2, 0.9, 0, storyGroup, undefined, 0.8),
+    placeGlb(MODEL_CATALOG.env.crate, -33, -2, 1.8, 0.5, 0, storyGroup, undefined, 0.8),
     placeGlb(MODEL_CATALOG.env.cables, 29, 1, 2.1, 0.8),
-    placeGlb(MODEL_CATALOG.env.junction, 34, 10, 2.0, 0),
+    placeGlb(MODEL_CATALOG.env.junction, 34, 10, 2.0, 0, 0, storyGroup, undefined, 0.8),
     placeGlb(MODEL_CATALOG.env.doorway, -20.5, -16, 2.0, 0.3),
     placeGlb(MODEL_CATALOG.env.doorway, 20.5, -16, 2.0, -0.3),
     // Outer Open-World Districts (South Highway, West Crater Camp, East Hydro Docks, North Perimeter)
     placeGlb(MODEL_CATALOG.env.doorway, 0, 46, 2.4, 0),
-    placeGlb(MODEL_CATALOG.env.tent, -48, 12, 2.4, 0.7),
-    placeGlb(MODEL_CATALOG.env.tent, -51, 20, 2.1, -0.5),
+    placeGlb(MODEL_CATALOG.env.tent, -48, 12, 2.4, 0.7, 0, storyGroup, undefined, 0.8),
+    placeGlb(MODEL_CATALOG.env.tent, -51, 20, 2.1, -0.5, 0, storyGroup, undefined, 0.8),
     placeGlb(MODEL_CATALOG.env.bridge, 42, 5.5, 2.6, Math.PI / 2),
     placeGlb(MODEL_CATALOG.env.bridge, -42, 5.5, 2.6, Math.PI / 2),
     placeGlb(MODEL_CATALOG.env.corridor, 49, 14, 2.2, 0.4),
-    placeGlb(MODEL_CATALOG.env.junction, 52, -4, 2.2, 0),
-    placeGlb(MODEL_CATALOG.env.column, -24, -46, 2.5, 0),
-    placeGlb(MODEL_CATALOG.env.column, 24, -46, 2.5, 0),
+    placeGlb(MODEL_CATALOG.env.junction, 52, -4, 2.2, 0, 0, storyGroup, undefined, 0.8),
+    placeGlb(MODEL_CATALOG.env.column, -24, -46, 2.5, 0, 0, storyGroup, undefined, 0.8),
+    placeGlb(MODEL_CATALOG.env.column, 24, -46, 2.5, 0, 0, storyGroup, undefined, 0.8),
     placeGlb(MODEL_CATALOG.env.corridor, 0, -49, 2.4, 0),
   ]);
 
-  // Outer Perimeter Forest & Crater Ridges (Expanded 60..92m Ring)
+  // Outer Perimeter Forest & Crater Ridges (Expanded 60..92m Ring).
+  // Placement is nudged around the circle until clear of the five
+  // spoke roads and the settlement/tower anchors, so the ring
+  // never plants a tree in the carriageway or a plaza.
+  const spokeBearings = [0, 72, 144, 216, 288];
+  const clearOfPaths = (x: number, z: number): boolean => {
+    for (const bearing of spokeBearings) {
+      const rad = (bearing * Math.PI) / 180;
+      const along = x * Math.sin(rad) - z * Math.cos(rad);
+      const across = Math.abs(x * Math.cos(rad) + z * Math.sin(rad));
+      if (along > 40 && across < 5) return false;
+      const settlement = { x: Math.sin(rad) * 75, z: -Math.cos(rad) * 75 };
+      if (Math.hypot(x - settlement.x, z - settlement.z) < 19) return false;
+    }
+    return true;
+  };
+  const natureSpot = (angle: number, radius: number): { x: number; z: number; angle: number } => {
+    let a = angle;
+    for (let attempt = 0; attempt < 24; attempt++) {
+      const x = Math.cos(a) * radius;
+      const z = Math.sin(a) * radius;
+      if (clearOfPaths(x, z)) return { x, z, angle: a };
+      a += 0.07;
+    }
+    return { x: Math.cos(a) * radius, z: Math.sin(a) * radius, angle: a };
+  };
   const naturePromises: Promise<THREE.Group | null>[] = [];
   for (let i = 0; i < 64; i++) {
-    const angle = (i / 64) * Math.PI * 2;
     const radius = 62 + (i % 6) * 6;
-    const tx = Math.cos(angle) * radius;
-    const tz = Math.sin(angle) * radius;
+    const spot = natureSpot((i / 64) * Math.PI * 2, radius);
     const treeUrl = i % 2 === 0 ? MODEL_CATALOG.env.treeHigh : MODEL_CATALOG.env.tree;
-    naturePromises.push(placeGlb(treeUrl, tx, tz, 2.6 + (i % 3) * 0.5, angle));
+    naturePromises.push(placeGlb(
+      treeUrl, spot.x, spot.z, 2.6 + (i % 3) * 0.5, spot.angle, 0, storyGroup, undefined, 0.32,
+    ));
   }
   for (let i = 0; i < 36; i++) {
-    const angle = (i / 36) * Math.PI * 2 + 0.15;
     const radius = 56 + (i % 4) * 7;
-    const rx = Math.cos(angle) * radius;
-    const rz = Math.sin(angle) * radius;
+    const spot = natureSpot((i / 36) * Math.PI * 2 + 0.15, radius);
     const rockUrl = i % 2 === 0 ? MODEL_CATALOG.env.rocksHigh : MODEL_CATALOG.env.rocksLow;
-    naturePromises.push(placeGlb(rockUrl, rx, rz, 2.2 + (i % 3) * 0.4, angle * 1.3));
+    naturePromises.push(placeGlb(
+      rockUrl, spot.x, spot.z, 2.2 + (i % 3) * 0.4, spot.angle * 1.3, 0, storyGroup, undefined, 0.55,
+    ));
   }
   await Promise.all(naturePromises);
 
@@ -746,6 +864,10 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
   cipherTerminal.add(matrixRing);
 
   storyGroup.add(cipherTerminal);
+  colliders.push({
+    minX: -4.8 - 0.7, maxX: -4.8 + 0.7, minY: 0, maxY: 0.9,
+    minZ: 12.5 - 0.7, maxZ: 12.5 + 0.7, climbable: false,
+  });
   cipherNpcs.push(cipherTerminal);
 
   const scoutPosition = new THREE.Vector3(5.5, 0, 14.5);
@@ -824,26 +946,45 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     });
   }
 
-  // Autonomous Roaming Wildlife (Deer Herds, Timber Wolves, Sky Falcons)
-  const wildlifeConfigs: { kind: WildlifeKind; name: string; x: number; z: number; speed: number; alt: number }[] = [
-    { kind: 'deer', name: 'Basin Stag', x: -18, z: 34, speed: 3.1, alt: 0 },
-    { kind: 'deer', name: 'Settlement Doe', x: -14, z: 38, speed: 2.9, alt: 0 },
-    { kind: 'deer', name: 'Hydro Meadow Stag', x: 38, z: 22, speed: 3.2, alt: 0 },
-    { kind: 'deer', name: 'Hydro Meadow Doe', x: 42, z: 26, speed: 2.9, alt: 0 },
-    { kind: 'wolf', name: 'Ashlands Timber Wolf', x: -38, z: -12, speed: 3.8, alt: 0 },
-    { kind: 'wolf', name: 'Crater Stalker Wolf', x: -45, z: 16, speed: 3.9, alt: 0 },
-    { kind: 'wolf', name: 'Ridge Runner Wolf', x: 42, z: -16, speed: 3.7, alt: 0 },
-    { kind: 'falcon', name: 'Sanctuary Sky Falcon', x: 0, z: 12, speed: 4.5, alt: 10.5 },
-    { kind: 'falcon', name: 'Ashlands Horizon Falcon', x: -34, z: -6, speed: 4.5, alt: 12.0 },
-    { kind: 'falcon', name: 'Citadel Spire Falcon', x: 24, z: -22, speed: 4.5, alt: 13.0 },
+  // Autonomous roaming wildlife — shared design (wildlife.ts, mirrored with
+  // the 3D game): region variants (centre/wind/water/earth/fire/dark; Dark is
+  // a region, not a domain), wander/graze/flee + predator stalk/chase,
+  // day/night activity and weather sheltering via aiHandler.updateWildlife.
+  const wildlifeConfigs: {
+    kind: WildlifeKind; region: WildlifeRegionId; name: string;
+    x: number; z: number; speed: number; alt: number;
+  }[] = [
+    { kind: 'deer', region: 'centre', name: 'Basin Stag', x: -18, z: 34, speed: 3.1, alt: 0 },
+    { kind: 'deer', region: 'centre', name: 'Settlement Doe', x: -14, z: 38, speed: 2.9, alt: 0 },
+    { kind: 'deer', region: 'water', name: 'Hydro Meadow Stag', x: 38, z: 22, speed: 3.2, alt: 0 },
+    { kind: 'deer', region: 'water', name: 'Hydro Meadow Doe', x: 42, z: 26, speed: 2.9, alt: 0 },
+    { kind: 'deer', region: 'earth', name: 'Basalt Hart', x: -30, z: 44, speed: 2.8, alt: 0 },
+    { kind: 'deer', region: 'dark', name: 'Shade Hart', x: -52, z: -34, speed: 2.9, alt: 0 },
+    { kind: 'wolf', region: 'fire', name: 'Ashlands Timber Wolf', x: -38, z: -12, speed: 3.8, alt: 0 },
+    { kind: 'wolf', region: 'earth', name: 'Crater Stalker Wolf', x: -45, z: 16, speed: 3.9, alt: 0 },
+    { kind: 'wolf', region: 'wind', name: 'Ridge Runner Wolf', x: 42, z: -16, speed: 3.7, alt: 0 },
+    { kind: 'wolf', region: 'dark', name: 'Shade Wolf', x: -48, z: -28, speed: 3.8, alt: 0 },
+    { kind: 'falcon', region: 'centre', name: 'Sanctuary Sky Falcon', x: 0, z: 12, speed: 4.5, alt: 10.5 },
+    { kind: 'falcon', region: 'fire', name: 'Ashlands Horizon Falcon', x: -34, z: -6, speed: 4.5, alt: 12.0 },
+    { kind: 'falcon', region: 'wind', name: 'Citadel Spire Falcon', x: 24, z: -22, speed: 4.5, alt: 13.0 },
+    { kind: 'falcon', region: 'dark', name: 'Night Falcon', x: -44, z: -38, speed: 4.5, alt: 11.0 },
+    { kind: 'ash-rat', region: 'fire', name: 'Cinder Rat', x: -40, z: -18, speed: 2.2, alt: 0 },
+    { kind: 'ash-rat', region: 'water', name: 'Bank Rat', x: 46, z: 18, speed: 2.1, alt: 0 },
+    { kind: 'ash-rat', region: 'centre', name: 'Meadow Rat', x: 10, z: 30, speed: 2.2, alt: 0 },
+    { kind: 'ash-rat', region: 'dark', name: 'Shade Rat', x: -50, z: -40, speed: 2.2, alt: 0 },
   ];
 
   for (let i = 0; i < wildlifeConfigs.length; i++) {
     const wc = wildlifeConfigs[i];
-    const built = createWildlifeMesh(wc.kind);
+    const built = createWildlifeMesh(wc.kind, wc.region);
     const gy = groundHeightAt(wc.x, wc.z) + wc.alt;
     built.mesh.position.set(wc.x, gy, wc.z);
     storyGroup.add(built.mesh);
+    const agent = createWildlifeAgent({
+      id: `wild-${i}`, kind: wc.kind, region: wc.region, x: wc.x, z: wc.z,
+      yaw: (i * 2.399963) % (Math.PI * 2), seed: 5000 + i,
+      home: { x: wc.x, z: wc.z }, altitude: wc.alt,
+    });
     wildlife.push({
       id: `wild-${i}`,
       kind: wc.kind,
@@ -854,11 +995,15 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
       position: new THREE.Vector3(wc.x, gy, wc.z),
       homePosition: new THREE.Vector3(wc.x, gy, wc.z),
       velocity: new THREE.Vector3(),
-      yaw: Math.random() * Math.PI * 2,
+      yaw: agent.yaw,
       speed: wc.speed,
       state: wc.kind === 'falcon' ? 'circle' : 'roam',
-      stateTimer: 2 + Math.random() * 3,
+      stateTimer: agent.stateTimer,
       altitudeOffset: wc.alt,
+      region: wc.region,
+      variantId: agent.variantId,
+      agent,
+      built: built.built,
     });
   }
 
@@ -1144,7 +1289,7 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     fightingGroup,
     skyDome,
     skyUniforms,
-    rainPoints,
+    particleFields,
     colliders,
     coins,
     medPods,
@@ -1166,6 +1311,9 @@ export async function buildWorlds(renderer: THREE.WebGLRenderer): Promise<WorldH
     terrainSurfaces,
     terrainSurfaceAt,
     interiors,
-    updateTerrain: (elapsed: number) => terrainSurfaces.update(elapsed),
+    updateTerrain: (elapsed: number, reducedMotion = false) =>
+      terrainSurfaces.update(elapsed, reducedMotion),
+    blueprint,
+    updateBlueprint: (elapsed: number, env?: BlueprintUpdateEnv) => blueprint.update(elapsed, env),
   };
 }

@@ -172,7 +172,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setVsMode('local-2p')}
+                onClick={() => { setVsMode('local-2p'); if (selectedOpponent === 'cipher') setSelectedOpponent('sensei'); }}
                 className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
                   vsMode === 'local-2p'
                     ? 'border-purple-400 bg-purple-950/40 text-purple-300'
@@ -312,13 +312,14 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                   <ol className="mt-2 space-y-1.5 text-xs text-zinc-300">
                     <li>1. Tower Sentinel (Fire Carbine)</li>
                     <li>2. MK-V Rebind Unit (Hydro Surge)</li>
-                    <li>3. Cipher (Holographic Pulse)</li>
-                    <li className="font-bold text-amber-300">4. FINAL BOSS: Sensei (Guild Sanctuary Master)</li>
+                    <li>3. Cipher (sparring hologram only — non-playable, not a domain)</li>
+                    <li className="font-bold text-amber-300">4. FINAL BOUT: Sensei — first to 3 clean touches, nonlethal</li>
                   </ol>
                 </div>
               ) : (
                 <div className="mt-2 max-h-52 space-y-2 overflow-y-auto pr-1">
-                  {FIGHTER_ROSTER.map((opp) => (
+                  {/* Canon: Cipher is non-playable — AI hologram opponent only, never Player 2. */}
+                  {FIGHTER_ROSTER.filter((opp) => vsMode !== 'local-2p' || opp.id !== 'cipher').map((opp) => (
                     <button
                       key={opp.id}
                       type="button"

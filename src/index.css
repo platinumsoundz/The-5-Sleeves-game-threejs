@@ -558,6 +558,32 @@ img,canvas,video{max-width:100%}
 .sleeves-lantern-card:hover:not(:disabled), .sleeves-lantern-card:focus-visible { border-color: var(--sleeves-gold); outline: 2px solid rgba(103,232,249,.5); outline-offset: 2px; }
 @media (max-width: 640px) { .sleeves-lantern-grid { grid-template-columns: repeat(3, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .sleeves-lantern-card { animation: none; transition: none; } }
+.sleeves-wayline-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.sleeves-wayline-cell { min-height: 52px; border-radius: 10px; border: 1px solid rgba(103,232,249,.28); background: linear-gradient(160deg, rgba(27,23,64,.9), rgba(13,23,48,.9)); color: #8fd8e8; font-size: 20px; font-weight: 800; cursor: default; }
+.sleeves-wayline-reachable { border-color: rgba(103,232,249,.65); cursor: pointer; }
+.sleeves-wayline-visited { background: linear-gradient(160deg, rgba(44,37,96,.9), rgba(20,34,74,.9)); }
+.sleeves-wayline-current { border-color: var(--sleeves-gold); color: var(--sleeves-gold); box-shadow: 0 0 12px rgba(232,198,111,.35); }
+.sleeves-wayline-waymark, .sleeves-wayline-gate { color: var(--sleeves-gold); }
+.sleeves-wayline-waymark-found { color: #f5ecd8; background: linear-gradient(160deg, rgba(77,58,20,.9), rgba(36,31,77,.9)); }
+.sleeves-wayline-seam { color: #a08b6d; background: repeating-linear-gradient(45deg, #241a12, #241a12 6px, #191008 6px, #191008 12px); }
+.sleeves-wayline-cell:hover:not(:disabled), .sleeves-wayline-cell:focus-visible { border-color: var(--sleeves-gold); outline: 2px solid rgba(103,232,249,.5); outline-offset: 2px; }
+@media (max-width: 640px) { .sleeves-wayline-cell { min-height: 46px; } }
+@media (prefers-reduced-motion: reduce) { .sleeves-wayline-cell { animation: none; transition: none; } }
+
 .sleeves-pulse-flash { margin: 0 auto; width: 72px; height: 72px; display: grid; place-items: center; border-radius: 50%; border: 1px solid rgba(103,232,249,.45); background: linear-gradient(160deg, rgba(36,31,77,.9), rgba(16,28,61,.9)); color: #8fd8e8; font-size: 32px; }
 .sleeves-pulse-lit { border-color: var(--sleeves-gold); color: var(--sleeves-gold); background: linear-gradient(160deg, rgba(77,58,20,.9), rgba(36,31,77,.9)); box-shadow: 0 0 22px rgba(232,198,111,.55); }
 @media (prefers-reduced-motion: reduce) { .sleeves-pulse-flash { animation: none; transition: none; } }
+.sleeves-stonepath-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.sleeves-stonepath-stone { min-height: 56px; border-radius: 10px; border: 1px solid rgba(103,232,249,.45); background: linear-gradient(160deg, rgba(36,31,77,.9), rgba(16,28,61,.9)); color: #8fd8e8; font-size: 16px; font-weight: 800; cursor: pointer; }
+.sleeves-stonepath-preview { border-color: var(--sleeves-gold); color: var(--sleeves-gold); background: linear-gradient(160deg, rgba(77,58,20,.9), rgba(36,31,77,.9)); box-shadow: 0 0 18px rgba(232,198,111,.45); }
+.sleeves-stonepath-cracked { border-color: #e88a7a; color: #e8a79a; }
+.sleeves-stonepath-stone:hover:not(:disabled), .sleeves-stonepath-stone:focus-visible { border-color: var(--sleeves-gold); outline: 2px solid rgba(103,232,249,.5); outline-offset: 2px; }
+.sleeves-stonepath-stone:disabled { opacity: .55; cursor: default; }
+@media (max-width: 640px) { .sleeves-stonepath-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .sleeves-stonepath-stone { animation: none; transition: none; } }
+
+.sleeves-trial-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.sleeves-trial-choice { min-height: 56px; border-radius: 10px; border: 1px solid rgba(103,232,249,.45); background: linear-gradient(160deg, rgba(36,31,77,.9), rgba(16,28,61,.9)); color: #cfeef7; font-size: 15px; font-weight: 800; cursor: pointer; padding: 6px; }
+.sleeves-trial-choice:hover:not(:disabled), .sleeves-trial-choice:focus-visible { border-color: var(--sleeves-gold); outline: 2px solid rgba(103,232,249,.5); outline-offset: 2px; }
+@media (max-width: 640px) { .sleeves-trial-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .sleeves-trial-choice { animation: none; transition: none; } }

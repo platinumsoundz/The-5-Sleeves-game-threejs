@@ -235,7 +235,7 @@ const ROLE_PREFIX: Record<NpcRole, string> = {
 const ROLE_QUEST_LINES: Record<NpcRole, Partial<Record<string, string>>> = {
   scout: {
     'wall-run': 'Start with the green corridor walls — sprint, jump, and let the Sleeve carry your momentum.',
-    pylons: 'Wind, Water, Earth, Fire. Four pylons, four domains. Cipher guides us; she is not a fifth.',
+    pylons: 'Wind, Water, Earth, Fire. Four pylons, four domains. Cipher is not a fifth — she appears only after the first tower is stabilised.',
     enemies: 'Corrupted threats are probing the settlement again. Clear three and the north route opens up.',
     boss: 'The Warden owns the tower approach. Do not trade blows — bait the heavy attack, then punish it.',
     tower: 'Beacon is north. Stabilise it, Ajaye. Remember what Rebind can and cannot do.',
@@ -260,7 +260,7 @@ const ROLE_QUEST_LINES: Record<NpcRole, Partial<Record<string, string>>> = {
     'holding-skills': 'Wind, Water, Earth, Fire — four domains, and Cipher is none of them. Spend Skill Points in [T]; her scanner stays locked until the bond is earned.',
   },
   sentry: {
-    enemies: 'Perimeter sensors agree with Cipher: clear the corrupted threats and we can hold the plaza.',
+    enemies: 'Perimeter sensors agree: clear the corrupted threats and we can hold the plaza.',
     boss: 'Warden movement confirmed north. We will cover the settlement; the tower approach is yours.',
     tower: 'Once Tower 01 is stabilised, our patrols can push the corridor again. Holding, not fixed — understood.',
     'holding-patrol': 'Holding line roster is yours until eight threats are cleared. We cover the plaza; the districts are yours.',

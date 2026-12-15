@@ -14,6 +14,17 @@ import { MOUNTS_KEY, isMountSave } from './mounts';
 import { MINIGAMES_KEY, isMinigamesSave } from './minigames';
 import { BATTLE_PASS_KEY, isBattlePassSave } from './battlePass';
 import { NPC_STORY_STORAGE_KEY, isNpcStorySave } from './npcStory';
+import { SOCIAL_DAILY_KEY, isSocialDailySave } from './socialDaily';
+import { ARMOURY_KEY, isArmourySave } from './armourAccessories';
+import { SPOKE_CARAVAN_KEY } from './spokeCaravans';
+import { TUTORIAL_STORAGE_KEY } from './tutorial';
+import { COURSE_TRIALS_KEY } from './courseTrials';
+import { LANTERN_DRIFT_KEY } from './lanternDrift';
+import { PULSE_BELL_KEY } from './pulseBell';
+import { STONEPATH_KEY } from './stonepathSteps';
+import { WAYLINE_WEAVE_KEY } from './waylineWeave';
+import { EXPEDITION_KEY } from './expeditionStamps';
+import { GHOST_ENABLED_KEY } from './replay';
 
 export const SAVE_BUNDLE_FORMAT = 'five-sleeves-save';
 export const SAVE_BUNDLE_VERSION = 1;
@@ -25,6 +36,9 @@ export interface SaveSlotDef {
   /** Minimal shape check on the parsed value; deep sanitising still happens
    *  in each slot's own loader when the game reads it back. */
   validate: (value: unknown) => boolean;
+  /** Stored value is not JSON (e.g. ghost toggle 'on'/'off'); validate
+   *  receives the raw string instead of the parsed value. */
+  raw?: boolean;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -143,6 +157,15 @@ export const SAVE_SLOTS: SaveSlotDef[] = [
     validate: isGuildSocialSave,
   },
   {
+    // Optional in old bundles: pre-social-daily exports omit this slot and
+    // still import (empty party plan/drafts/gift queue, fresh daily quests).
+    // Display-only local shell — drafts and queued gifts are unsent by
+    // construction, grant nothing, and credits never convert on import.
+    key: SOCIAL_DAILY_KEY,
+    label: 'Party plan, drafts, gifts & daily quests (local shell)',
+    validate: isSocialDailySave,
+  },
+  {
     // Optional in old bundles: pre-marketplace exports omit this slot and
     // still import (no drafts/watchlist on that device); the marketplace
     // loader sanitises the deep shape on read-back. Display-only local
@@ -200,6 +223,51 @@ export const SAVE_SLOTS: SaveSlotDef[] = [
     label: 'NPC dialogue & region chapters (display-only)',
     validate: isNpcStorySave,
   },
+  {
+    // Optional in old bundles: pre-armoury exports omit this slot and
+    // still import (no pieces owned). The armoury loader sanitises to
+    // known catalogue ids; worn bonuses are re-derived by the engine,
+    // never stored, so import cannot inflate stats beyond the catalogue.
+    key: ARMOURY_KEY,
+    label: 'Armoury (armour & accessories)',
+    validate: isArmourySave,
+  },
+  {
+    key: TUTORIAL_STORAGE_KEY,
+    label: 'Tutorial progress',
+    validate: (v) => isRecord(v) && typeof v.seen === 'boolean',
+  },
+  {
+    key: GHOST_ENABLED_KEY,
+    label: 'Ghost racer toggle',
+    raw: true,
+    validate: (v) => v === 'on' || v === 'off',
+  },
+  // Minigame record sub-slots (display-only; each loader sanitises and
+  // clamps to what its scoring rules can produce).
+  { key: COURSE_TRIALS_KEY, label: 'Parkour course trials records', validate: isRecord },
+  { key: LANTERN_DRIFT_KEY, label: 'Lantern Drift records', validate: isRecord },
+  { key: PULSE_BELL_KEY, label: 'Pylon Pulse records', validate: isRecord },
+  { key: STONEPATH_KEY, label: 'Basalt Breaker records', validate: isRecord },
+  { key: WAYLINE_WEAVE_KEY, label: 'Wayline Weave records', validate: isRecord },
+  { key: EXPEDITION_KEY, label: 'Expedition stamps', validate: isRecord },
+  {
+    // Relief-caravan aid ledger (display-only titles; the loader
+    // sanitises). Aid rewards are granted live by the host, never by
+    // importing this slot.
+    key: SPOKE_CARAVAN_KEY,
+    label: 'Spoke relief caravan ledger',
+    validate: (v) => isRecord(v) && isFiniteNumber(v.deliveries),
+  },
+  {
+    // Cross-game progression display record (cloudSaveBridge.ts via
+    // hostLinks.ts). Monotonic merge, grants nothing by itself; no
+    // currency/entitlement fields are ever accepted (see bridge guard).
+    key: 'sleeves-threejs.cross-game-progression.v1',
+    label: 'Cross-game progression (display-only)',
+    validate: (v) => isRecord(v) && isFiniteNumber(v.level)
+      && isRecord(v.achievements) && Array.isArray(v.completedQuests),
+  },
 ];
 
 const SLOT_BY_KEY = new Map(SAVE_SLOTS.map((s) => [s.key, s]));
@@ -251,7 +319,7 @@ export function collectSaveBundle(
     }
     if (raw === null) continue;
     try {
-      if (!slot.validate(JSON.parse(raw))) throw new Error('shape');
+      if (!slot.validate(slot.raw ? raw : JSON.parse(raw))) throw new Error('shape');
     } catch {
       skippedInvalid.push(slot.label);
       continue;
@@ -308,7 +376,7 @@ export function parseSaveBundle(text: string): SaveImportResult {
       return { ok: false, error: `Save slot "${slot.label}" is malformed; nothing was imported.` };
     }
     try {
-      if (!slot.validate(JSON.parse(value))) throw new Error('shape');
+      if (!slot.validate(slot.raw ? value : JSON.parse(value))) throw new Error('shape');
     } catch {
       return { ok: false, error: `Save slot "${slot.label}" failed validation; nothing was imported.` };
     }

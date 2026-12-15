@@ -1,4 +1,8 @@
 import type { AtlasId } from '../game/atlasMirror';
+import type { SurvivalState } from '../game/survival';
+import type { RarityId } from '../game/rarity';
+
+export type { RarityId };
 
 export type GameMode = 'menu' | 'story' | 'fighting' | 'customizer' | 'arena' | 'boss-rush' | 'raid';
 
@@ -22,7 +26,7 @@ export interface FightMatchOptions {
 
 export type FightingStageId = 'rebind-rooftop' | 'tower-spire' | 'sanctuary-dojo';
 
-export type AtmospherePreset = 'daylight' | 'dusk' | 'cipher-night';
+export type AtmospherePreset = 'cycle' | 'daylight' | 'dusk' | 'cipher-night';
 
 export type WeatherKind = 'clear' | 'rain' | 'ash-storm' | 'snow';
 
@@ -39,7 +43,8 @@ export type ModuleId =
   | 'dynamo-battery'
   | 'aero-thruster'
   | 'cryo-filter'
-  | 'tactical-scanner';
+  | 'tactical-scanner'
+  | 'warden-toolkit';
 
 export type WildlifeKind = 'deer' | 'wolf' | 'falcon' | 'ash-rat';
 export type NpcRole = 'scout' | 'medic' | 'quartermaster' | 'sentry';
@@ -85,6 +90,8 @@ export interface WeaponInfo {
   weaponModelPath: string;
   description: string;
   requiredSkill?: SkillId;
+  /** Rarity tier (game/rarity.ts): label + colour on every surface. */
+  rarity: RarityId;
 }
 
 export interface ModuleDef {
@@ -93,6 +100,8 @@ export interface ModuleDef {
   cost: number;
   summary: string;
   statLabel: string;
+  /** Tools carry rarity tiers too (game/rarity.ts). */
+  rarity: RarityId;
 }
 
 export interface TrainingDrillDef {
@@ -137,6 +146,7 @@ export interface ShopItem {
   cost: number;
   kind: 'consumable' | 'upgrade';
   statEffect: string;
+  rarity: RarityId;
 }
 
 export interface MissionObjective {
@@ -167,6 +177,19 @@ export interface PlayerStats {
   stamina: number;
   maxStamina: number;
   staminaBoostTimer: number;
+  /** Hunger/thirst meters 0..100 (game/survival.ts, shared with 3D). */
+  hunger: number;
+  thirst: number;
+  /** Carried food/water/scent-mask counts by survival item id. */
+  survivalItems: Record<string, number>;
+  /** Field tools & fishing state (game/fieldTools.ts, shared with 3D). */
+  fieldTools: import('../game/fieldTools').FieldToolsState;
+  /** Digging/gardening/gathering state (game/gathering.ts, shared with 3D). */
+  gathering: import('../game/gathering').GatheringState;
+  /** Scent indicator label, e.g. "Scent noticeable · wind → SE". */
+  scentLabel: string;
+  /** Active hunger/thirst debuff label, '' when fed and watered. */
+  survivalDebuff: string;
   batteryCharge: number;
   xp: number;
   level: number;
@@ -193,6 +216,11 @@ export interface PlayerStats {
   immunityTimer: number;
   zoneId: WorldZoneId;
   weather: WeatherKind;
+  /** Shared-atmosphere disaster warning (optional; engine-maintained). */
+  disasterKind?: string | null;
+  disasterPhase?: string;
+  disasterSecondsLeft?: number;
+  disasterSheltered?: boolean;
   dashCooldown: number;
   kickCooldown: number;
   slamCooldown: number;
@@ -250,7 +278,7 @@ export interface MinimapSnapshot {
   covers?: { x: number; z: number }[];
   vehicles?: { x: number; z: number; occupied: boolean }[];
   npcs?: { x: number; z: number; role: NpcRole; id?: string; name?: string; activity?: string; clockLabel?: string }[];
-  wildlife?: { x: number; z: number; kind: WildlifeKind }[];
+  wildlife?: { x: number; z: number; kind: WildlifeKind; region?: string; variantId?: string; state?: string }[];
   crates?: { x: number; z: number; opened: boolean }[];
 }
 
@@ -303,7 +331,7 @@ export interface FightingState {
 }
 
 export interface NearbyPrompt {
-  type: 'cipher' | 'tower' | 'scout' | 'npc' | 'pylon' | 'vehicle' | 'crate' | null;
+  type: 'cipher' | 'tower' | 'scout' | 'npc' | 'pylon' | 'vehicle' | 'crate' | 'survival' | 'gathering' | 'cooking' | 'workbench' | null;
   label: string;
   targetId?: string;
 }
@@ -346,4 +374,11 @@ export interface StorySaveData {
   /** NG+ prestige tier mirrored from the prestige slot. Optional so
    *  pre-prestige saves load unchanged (missing/corrupt = tier 0). */
   prestigeTier?: number;
+  /** Hunger/thirst/scent survival block; absent on old saves (defaults
+   *  apply) and sanitised on load. The scent trail is never persisted. */
+  survival?: Omit<SurvivalState, 'trail'>;
+  /** Field tools/fishing; absent on old saves (starter rod applies). */
+  fieldTools?: import('../game/fieldTools').FieldToolsState;
+  /** Digging/gardening/gathering; absent on old saves (starter kit applies). */
+  gathering?: import('../game/gathering').GatheringState;
 }

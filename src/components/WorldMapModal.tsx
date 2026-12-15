@@ -14,6 +14,10 @@ import { useFocusTrap } from './accessibility';
 import { UnityBackground } from './UnityBackground';
 import { RegionLoadingArt } from './HandoverMedia';
 import { NAV_MAP_REGIONS, handoverMediaUri, navMapSlot, type NavMapRegion } from '../game/presentation';
+import {
+  dioramaDiscPercent, headingDegFromYaw, tacticalDiameterPercent, tacticalPercent,
+} from '../game/mapProjection';
+import { atlasToDiorama, ATLAS_SETTLEMENTS } from '../game/atlasMirror';
 
 interface WorldMapModalProps {
   stats: PlayerStats;
@@ -21,10 +25,10 @@ interface WorldMapModalProps {
   onClose: () => void;
 }
 
-const WORLD_MIN_X = -68;
-const WORLD_MAX_X = 68;
-const WORLD_MIN_Z = -64;
-const WORLD_MAX_Z = 60;
+// Tactical bounds come from mapProjection: a square +/-84, one
+// scale for x and z, covering the on-foot clamp (r82) and every
+// settlement (r75). The old 136x124 rectangle stretched distances
+// and headings, and clamped the player to the edge at settlements.
 
 // Locked Blueprint A disc for the display-only atlas below: exact atlas
 // coordinates from atlasMirror, not this sector's local world coordinates.
@@ -41,7 +45,7 @@ const FAST_TRAVEL_DESTINATIONS = fastTravelDestinations();
 const DISC_RING_SETTLEMENTS = (ATLAS_DISC.settlementRingRadius / ATLAS_DISC.radius) * 50;
 const DISC_RING_TOWERS = (ATLAS_DISC.towerRingRadius / ATLAS_DISC.radius) * 50;
 
-// Region dressing (Water -> Earth -> Fire -> Dark): display-only scenery
+// Region dressing (Wind -> Water -> Earth -> Fire -> Dark): display-only scenery
 // placements, enemy markers and quest previews from game/regionDressing.
 // Nothing here spawns, unlocks or rewards; Dark is not a domain.
 const DRESSING_DOTS = REGION_DRESSING.flatMap((dressing) => [
@@ -63,10 +67,21 @@ const DRESSING_DOTS = REGION_DRESSING.flatMap((dressing) => [
 const spriteSrc = (spriteUri: string): string => `${import.meta.env.BASE_URL}${spriteUri}`;
 
 function mapPercent(x: number, z: number): { left: string; top: string } {
-  const px = Math.min(98, Math.max(2, ((x - WORLD_MIN_X) / (WORLD_MAX_X - WORLD_MIN_X)) * 100));
-  const py = Math.min(98, Math.max(2, ((z - WORLD_MIN_Z) / (WORLD_MAX_Z - WORLD_MIN_Z)) * 100));
-  return { left: `${px.toFixed(2)}%`, top: `${py.toFixed(2)}%` };
+  const { left, top } = tacticalPercent(x, z);
+  return { left, top };
 }
+
+// Settlement markers on the tactical map (diorama positions, r75).
+const TACTICAL_SETTLEMENTS = ATLAS_SETTLEMENTS.filter((entry) => !entry.isCentre).map(
+  (entry) => ({ id: entry.id, label: entry.label, ...atlasToDiorama(entry.position) }),
+);
+// Spoke roads centre -> rim, as tactical-map line endpoints.
+const TACTICAL_ROADS = ATLAS_ROADS.map((road) => {
+  const end = atlasToDiorama(road.points[road.points.length - 1]);
+  const start = tacticalPercent(0, 0);
+  const finish = tacticalPercent(end.x, end.z);
+  return { id: road.id, label: road.label, start, finish };
+});
 
 export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, onClose }) => {
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -80,8 +95,8 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
   const weatherMeta = WEATHER_OPTIONS.find((w) => w.id === stats.weather) ?? WEATHER_OPTIONS[0];
   const diseaseMeta = DISEASE_INFO[stats.disease];
   const playerPt = mapPercent(minimap.playerX, minimap.playerZ);
-  const headingDeg =
-    (Math.atan2(Math.sin(minimap.playerYaw), -Math.cos(minimap.playerYaw)) * 180) / Math.PI;
+  const headingDeg = headingDegFromYaw(minimap.playerYaw);
+  const playerDisc = dioramaDiscPercent(minimap.playerX, minimap.playerZ);
   const towerPt = mapPercent(0, -20);
   const cipherPt = mapPercent(-4.8, 12.5);
   const scoutPt = mapPercent(5.5, 14.5);
@@ -130,15 +145,50 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
               }}
             />
 
-            {/* Sector Transit Roadways */}
+            {/* Sector Transit Roadways at their true world extents:
+                NS x[-3,3] z[-54,58], EW x[-57,57] z[2.7,8.3] */}
             <div
               className="pointer-events-none absolute bg-zinc-800/75"
-              style={{ left: '47%', top: '6%', width: '6%', height: '86%' }}
+              style={{
+                left: mapPercent(-3, 0).left, top: mapPercent(0, -54).top,
+                width: `${tacticalDiameterPercent(3)}%`,
+                height: `${((58 + 54) / 168) * 100}%`,
+              }}
             />
             <div
               className="pointer-events-none absolute bg-zinc-800/75"
-              style={{ left: '8%', top: '56%', width: '84%', height: '6%' }}
+              style={{
+                left: mapPercent(-57, 0).left, top: mapPercent(0, 2.7).top,
+                width: `${(114 / 168) * 100}%`,
+                height: `${(5.6 / 168) * 100}%`,
+              }}
             />
+            {/* Blueprint A spoke roads + settlements (diorama scale) */}
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
+              {TACTICAL_ROADS.map((road) => (
+                <line
+                  key={road.id}
+                  x1={road.start.xPercent} y1={road.start.yPercent}
+                  x2={road.finish.xPercent} y2={road.finish.yPercent}
+                  className="stroke-cyan-300/35" strokeWidth={0.7}
+                >
+                  <title>{road.label}</title>
+                </line>
+              ))}
+            </svg>
+            {TACTICAL_SETTLEMENTS.map((settlement) => (
+              <div
+                key={settlement.id}
+                className="absolute -translate-x-1/2 -translate-y-1/2 text-center"
+                style={mapPercent(settlement.x, settlement.z)}
+                title={settlement.label}
+              >
+                <div className="mx-auto h-3 w-3 rounded-full border-2 border-white bg-emerald-500 shadow" />
+                <span className="mt-0.5 block whitespace-nowrap text-[9px] font-bold text-emerald-200">
+                  {settlement.label.replace(' Settlement', '').replace(' (Darkness-spirit identity — not a domain)', '')}
+                </span>
+              </div>
+            ))}
 
             {/* North Tower Sector 01 Zone */}
             <div
@@ -172,8 +222,8 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
               style={{
                 left: sanctuaryPt.left,
                 top: sanctuaryPt.top,
-                width: '28%',
-                height: '30%',
+                width: `${tacticalDiameterPercent(12.1)}%`,
+                height: `${tacticalDiameterPercent(12.1)}%`,
               }}
             >
               <div className="mt-1.5 text-center text-[10px] font-bold text-emerald-300">
@@ -608,6 +658,11 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
                   </text>
                 </g>
               ))}
+              <g transform={`translate(${playerDisc.xPercent} ${playerDisc.yPercent}) rotate(${headingDeg})`}>
+                <polygon points="0,-3.2 2.1,2.5 0,1.3 -2.1,2.5" className="fill-white stroke-zinc-900" strokeWidth={0.5}>
+                  <title>Your position on the disc</title>
+                </polygon>
+              </g>
             </svg>
             </div>
             <div>
@@ -647,14 +702,14 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
           </div>
         </section>
 
-        {/* Region dressing Water -> Earth -> Fire -> Dark: display only. */}
+        {/* Region dressing Wind -> Water -> Earth -> Fire -> Dark: display only. */}
         <section
-          aria-label={`Region dressing previews in roadmap order: Water, Earth, Fire, Dark. ${REGION_DRESSING_TOTALS.placements} scenery placements, ${REGION_DRESSING_TOTALS.enemyMarkers} enemy markers and ${REGION_DRESSING_TOTALS.questPreviews} locked quest previews. Display only: nothing spawns, unlocks or rewards. Dark is a Darkness-spirit identity, not a domain.`}
+          aria-label={`Region dressing previews in roadmap order: Wind, Water, Earth, Fire, Dark. ${REGION_DRESSING_TOTALS.placements} scenery placements, ${REGION_DRESSING_TOTALS.enemyMarkers} enemy markers and ${REGION_DRESSING_TOTALS.questPreviews} locked quest previews. Display only: nothing spawns, unlocks or rewards. Dark is a Darkness-spirit identity, not a domain.`}
           className="mt-4 rounded-xl border border-zinc-800 bg-zinc-900/70 p-3.5"
         >
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h4 className="text-xs font-bold text-zinc-200">
-              Region Dressing — Water → Earth → Fire → Dark
+              Region Dressing — Wind → Water → Earth → Fire → Dark
             </h4>
             <span className="text-[11px] text-zinc-400">
               {REGION_DRESSING_TOTALS.placements} placements ·{' '}

@@ -63,7 +63,7 @@ export const INPUT_BITS = {
 } as const;
 export const INPUT_MASK_MAX = 2047;
 
-/** Ghost-frame action flags; round (1..3) is packed in bits 9-10. */
+/** Ghost-frame action flags; round (1..5, Sensei first-to-3) is packed in bits 9-11. */
 export const GHOST_FLAGS = {
   p1Block: 1, p1Attack: 2, p1Cast: 4, p1Hit: 8,
   p2Block: 16, p2Attack: 32, p2Cast: 64, p2Hit: 128,
@@ -421,7 +421,7 @@ export function sampleGhostAt(frames: GhostFrame[], tMs: number): GhostSample {
     p1x: lerp(1), p1y: lerp(2), p2x: lerp(3), p2y: lerp(4),
     p1Hp: lerp(5), p2Hp: lerp(6), p1Energy: lerp(7), p2Energy: lerp(8),
     flags,
-    round: Math.min(3, ((flags >> 9) & 3) + 1),
+    round: Math.min(5, ((flags >> 9) & 7) + 1),
     p1Speed: Math.abs(b[1] - a[1]) / (span / 1000),
     p2Speed: Math.abs(b[3] - a[3]) / (span / 1000),
     finished: t >= last[0],

@@ -18,7 +18,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 // existing docks and canvas drag.
 
 export type TouchAction =
-  | 'jump' | 'melee' | 'cast' | 'interact' | 'dash'
+  | 'jump' | 'melee' | 'cast' | 'interact' | 'dash' | 'fish'
   | 'throw' | 'launcher' | 'super' | 'blaster';
 
 interface TouchControlsProps {
@@ -194,6 +194,9 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
     btn('melee', 'ATK', 'Attack', tapProps('melee')),
     btn('cast', 'SLEEVE', 'Use Sleeve ability', tapProps('cast')),
     btn('interact', 'USE', 'Use or interact', tapProps('interact')),
+    // Fishing was keyboard-only ([0]) on touch devices; FISH casts at a
+    // pond/spring exactly like [0] (engine.castFishingHere, via App).
+    btn('fish', 'FISH', 'Fish at a pond or spring', tapProps('fish')),
     btn('dash', 'DASH', 'Phantom dash', tapProps('dash')),
     btn('sprint', 'RUN', 'Hold to run', holdProps('sprint', 'sprint')),
   ];

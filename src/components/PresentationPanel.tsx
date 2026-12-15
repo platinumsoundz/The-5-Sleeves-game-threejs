@@ -18,9 +18,12 @@ import {
   DIFFICULTIES, difficultyEffectsLine, difficultyProfile, type DifficultyId,
 } from '../game/difficulty';
 import { DailyLoginPanel } from './DailyLogin';
+import { RanksCheatsPanel } from './RanksCheatsPanel';
 import type { DailyLoginState } from '../game/dailyLogin';
+import { HostLinksPanel } from './HostLinksPanel';
+import type { GameMode } from '../types/game';
 
-export type PanelTab = 'settings' | 'achievements' | 'daily' | 'codex';
+export type PanelTab = 'settings' | 'achievements' | 'daily' | 'codex' | 'links';
 
 interface Props {
   tab: PanelTab;
@@ -36,6 +39,14 @@ interface Props {
   dailyLogin: DailyLoginState;
   onClaimDailyLogin: () => void;
   dailyLoginNotice: string;
+  /** Achievement-unlocked cheats (ranksCheats.ts); App owns the session. */
+  activeCheatIds?: readonly string[];
+  cheatAssisted?: boolean;
+  onToggleCheat?: (cheatId: string) => void;
+  /** Achievement ids frozen at first cheat use (achievements paused). */
+  frozenAchievementIds?: readonly string[] | null;
+  /** Current mode, for host-link gates (caravan aid is Story-only). */
+  mode?: GameMode;
 }
 
 const TABS: { id: PanelTab; labelKey: MessageKey }[] = [
@@ -43,19 +54,25 @@ const TABS: { id: PanelTab; labelKey: MessageKey }[] = [
   { id: 'achievements', labelKey: 'common.achievements' },
   { id: 'daily', labelKey: 'common.daily' },
   { id: 'codex', labelKey: 'common.codex' },
+  // Label is not localised yet; 'common.codex' is only a type placeholder
+  // and the links tab renders its literal label below.
+  { id: 'links', labelKey: 'common.codex' },
 ];
 
 export const PresentationPanel: React.FC<Props> = ({
   tab, onTabChange, onClose, settings, onSettingsChange, stats, fightState,
   carriedAchievementIds = [], dailyLogin, onClaimDailyLogin, dailyLoginNotice,
+  activeCheatIds = [], cheatAssisted = false, onToggleCheat, frozenAchievementIds = null, mode = 'menu',
 }) => {
   const [codexId, setCodexId] = useState(CODEX[0].id);
   // Carried (NG+) achievements stay unlocked even though the story stats
   // they were derived from reset with each prestige.
-  const unlocked = new Set([
-    ...carriedAchievementIds.filter((id) => ACHIEVEMENTS.some((a) => a.id === id)),
-    ...unlockedAchievements(stats, fightState),
-  ]);
+  const unlocked = new Set(frozenAchievementIds
+    ? frozenAchievementIds.filter((id) => ACHIEVEMENTS.some((a) => a.id === id))
+    : [
+      ...carriedAchievementIds.filter((id) => ACHIEVEMENTS.some((a) => a.id === id)),
+      ...unlockedAchievements(stats, fightState),
+    ]);
   const daily = dailyChallenge();
   const entry = CODEX.find((e) => e.id === codexId) ?? CODEX[0];
   const set = (patch: Partial<PresentationSettings>) => onSettingsChange({ ...settings, ...patch });
@@ -100,7 +117,7 @@ export const PresentationPanel: React.FC<Props> = ({
                 onClick={() => onTabChange(tabDef.id)}
                 className={`sleeves-chip ${tab === tabDef.id ? 'sleeves-chip-active' : ''}`}
               >
-                {t(tabDef.labelKey)}
+                {tabDef.id === 'links' ? 'Host Links' : t(tabDef.labelKey)}
               </button>
             ))}
           </div>
@@ -268,6 +285,14 @@ export const PresentationPanel: React.FC<Props> = ({
                 </li>
               ))}
             </ul>
+            {onToggleCheat && (
+              <RanksCheatsPanel
+                unlockedAchievementIds={[...unlocked]}
+                activeCheatIds={activeCheatIds}
+                cheatAssisted={cheatAssisted}
+                onToggleCheat={onToggleCheat}
+              />
+            )}
           </div>
         )}
 
@@ -285,6 +310,18 @@ export const PresentationPanel: React.FC<Props> = ({
               state={dailyLogin}
               onClaim={onClaimDailyLogin}
               notice={dailyLoginNotice}
+            />
+          </div>
+        )}
+
+        {tab === 'links' && (
+          <div id="sleeves-tabpanel-links" role="tabpanel" aria-labelledby="sleeves-tab-links" className="mt-5 max-h-[70vh] overflow-y-auto pr-1">
+            <HostLinksPanel
+              mode={mode}
+              settings={settings}
+              onSettingsChange={onSettingsChange}
+              stats={stats}
+              achievementIds={[...unlocked]}
             />
           </div>
         )}

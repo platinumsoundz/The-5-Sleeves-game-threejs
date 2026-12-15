@@ -372,3 +372,450 @@ export function parseDeepLink(
   }
   return { ok: true, url: url.toString(), target, params };
 }
+
+// --- Tiered save model (platinum directive 2026-12-15, mirrored in the
+// 3D game's cloud-save.js — same ids, labels and rules; do not fork) ---
+//
+// 1. OFFLINE/story/local: LOCAL FIRST. The on-device save is the source
+//    of truth and always works with no account. Email-account cloud save
+//    (Sanctuary-issued email account / SmartHub ranks) is SECONDARY and
+//    optional: a sync copy only, endpoint null/disabled until Ashley +
+//    platinum approve. Cloud never blocks play and never overwrites a
+//    newer local save — revision, then checksum, decides (below).
+// 2. ONLINE (peer-to-peer host/lobbies until a persistent server): the
+//    HOST holds the authoritative session save snapshot per player,
+//    checksum-verified. Guests get an export on session end and the
+//    whole store exports for host migration, so nobody loses data when
+//    the host leaves. When persistent servers + email login go live,
+//    host-saved data is claimed/imported into the email account —
+//    verified by checksum+revision, once only, never duplicated.
+// 3. Client-claimed rank/credits are never trusted and never carried in
+//    a tiered save; credits never convert to the paid/unified balance.
+//    The cheat-assisted flag travels with the save and merge can only
+//    set it, never clear it. Canon holds via sanitizeProgression (Dark
+//    is a region/identity, not a domain; Cipher is never selectable).
+
+export const SAVE_TIERS = [
+  'local-primary', 'email-cloud-secondary', 'host-online',
+] as const;
+export type SaveTier = (typeof SAVE_TIERS)[number];
+export type SaveMode = 'offline' | 'online';
+export type SaveOrigin = 'local' | 'host' | 'email-cloud';
+export const SAVE_TIER_FORMAT = 'five-sleeves.tiered-save';
+export const SAVE_TIER_VERSION = 1;
+
+export interface SaveTierConfig {
+  offline: {
+    primary: 'local-primary'; secondary: 'email-cloud-secondary';
+    accountRequired: false; emailSyncEnabled: boolean; endpoint: string | null;
+  };
+  online: {
+    primary: 'host-online'; futurePrimary: 'email-cloud-secondary';
+    persistentServerLive: boolean; endpoint: string | null;
+  };
+  clientRankTrusted: false;
+  clientCreditsTrusted: false;
+  creditsConvertToPaidBalance: false;
+}
+
+export const SAVE_TIER_CONFIG: SaveTierConfig = {
+  offline: {
+    primary: 'local-primary',
+    secondary: 'email-cloud-secondary',
+    accountRequired: false,
+    // Secondary sync is prep only: no endpoint exists or is invented.
+    emailSyncEnabled: false,
+    endpoint: null,
+  },
+  online: {
+    primary: 'host-online',
+    futurePrimary: 'email-cloud-secondary',
+    persistentServerLive: false,
+    endpoint: null,
+  },
+  clientRankTrusted: false,
+  clientCreditsTrusted: false,
+  creditsConvertToPaidBalance: false,
+};
+
+export interface TieredSave {
+  format: typeof SAVE_TIER_FORMAT;
+  version: number;
+  mode: SaveMode;
+  tier: SaveTier;
+  origin: SaveOrigin;
+  revision: number;
+  updatedAt: string;
+  cheatAssisted: boolean;
+  progression: CrossGameProgression;
+  sessionId?: string;
+  playerSlot?: string;
+  checksum: string;
+}
+
+const TIER_FOR_MODE: Record<SaveMode, SaveTier> = {
+  offline: 'local-primary', online: 'host-online',
+};
+const TIER_ORIGINS: readonly string[] = ['local', 'host', 'email-cloud'];
+
+function cleanRevision(v: unknown): number | null {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null;
+}
+
+function cleanSlotId(v: unknown): string | null {
+  // Session/player-slot ids are opaque local ids — never an email/PII.
+  if (typeof v !== 'string') return null;
+  const id = v.trim().toLowerCase();
+  return /^[a-z0-9][a-z0-9:_-]{0,63}$/.test(id) ? id : null;
+}
+
+function cleanUpdatedAt(v: unknown, fallbackMs: number): string {
+  const ms = typeof v === 'number' ? v
+    : typeof v === 'string' ? Date.parse(v) : NaN;
+  return new Date(Number.isFinite(ms) && ms >= 0 ? ms : fallbackMs).toISOString();
+}
+
+/**
+ * Build a tiered save envelope around the sanitised, display-only
+ * progression. Rank/credits/balance fields in the input are dropped by
+ * sanitisation and never emitted; cheatAssisted is carried explicitly.
+ */
+export function createTieredSave(opts: {
+  mode: SaveMode; progression: unknown; revision?: number;
+  cheatAssisted?: boolean; origin?: SaveOrigin; sessionId?: string;
+  playerSlot?: string; updatedAt?: string | number; now?: () => number;
+}): TieredSave {
+  const tier = TIER_FOR_MODE[opts.mode];
+  if (!tier) throw new Error(`Unknown save mode: ${String(opts.mode)}`);
+  const revision = cleanRevision(opts.revision ?? 0);
+  if (revision === null) throw new Error('Tiered save revision must be a non-negative integer');
+  const base: Omit<TieredSave, 'checksum'> = {
+    format: SAVE_TIER_FORMAT,
+    version: SAVE_TIER_VERSION,
+    mode: opts.mode,
+    tier,
+    origin: opts.origin && TIER_ORIGINS.includes(opts.origin)
+      ? opts.origin : (opts.mode === 'online' ? 'host' : 'local'),
+    revision,
+    updatedAt: cleanUpdatedAt(opts.updatedAt, (opts.now ?? Date.now)()),
+    cheatAssisted: opts.cheatAssisted === true,
+    progression: sanitizeProgression(opts.progression),
+  };
+  const session = cleanSlotId(opts.sessionId);
+  const slot = cleanSlotId(opts.playerSlot);
+  if (session) base.sessionId = session;
+  if (slot) base.playerSlot = slot;
+  return { ...base, checksum: bundleChecksum(base) };
+}
+
+export type TieredSaveResult =
+  | { ok: true; save: TieredSave }
+  | { ok: false; error: string };
+
+/** Validate an untrusted tiered save. All-or-nothing, like bundles. */
+export function validateTieredSave(raw: unknown): TieredSaveResult {
+  if (!isRecord(raw)) return { ok: false, error: 'not-an-object' };
+  if (hasForbiddenKey(raw)) return { ok: false, error: 'forbidden-field' };
+  if (raw.format !== SAVE_TIER_FORMAT) return { ok: false, error: 'wrong-format' };
+  if (raw.version !== SAVE_TIER_VERSION) return { ok: false, error: 'unsupported-version' };
+  if (raw.mode !== 'offline' && raw.mode !== 'online') return { ok: false, error: 'bad-mode' };
+  if (raw.tier !== TIER_FOR_MODE[raw.mode]) return { ok: false, error: 'tier-mode-mismatch' };
+  if (typeof raw.origin !== 'string' || !TIER_ORIGINS.includes(raw.origin)) {
+    return { ok: false, error: 'bad-origin' };
+  }
+  const revision = cleanRevision(raw.revision);
+  if (revision === null) return { ok: false, error: 'bad-revision' };
+  const updatedMs = typeof raw.updatedAt === 'string' ? Date.parse(raw.updatedAt) : NaN;
+  if (!Number.isFinite(updatedMs) || updatedMs < 0) return { ok: false, error: 'bad-updated-at' };
+  if (typeof raw.checksum !== 'string') return { ok: false, error: 'missing-checksum' };
+  const base: Omit<TieredSave, 'checksum'> = {
+    format: SAVE_TIER_FORMAT,
+    version: SAVE_TIER_VERSION,
+    mode: raw.mode,
+    tier: raw.tier as SaveTier,
+    origin: raw.origin as SaveOrigin,
+    revision,
+    updatedAt: new Date(updatedMs).toISOString(),
+    cheatAssisted: raw.cheatAssisted === true,
+    progression: sanitizeProgression(raw.progression),
+  };
+  const session = cleanSlotId(raw.sessionId);
+  const slot = cleanSlotId(raw.playerSlot);
+  if (raw.sessionId !== undefined && !session) return { ok: false, error: 'bad-session-id' };
+  if (raw.playerSlot !== undefined && !slot) return { ok: false, error: 'bad-player-slot' };
+  if (session) base.sessionId = session;
+  if (slot) base.playerSlot = slot;
+  if (bundleChecksum(base) !== raw.checksum.toLowerCase()) {
+    return { ok: false, error: 'checksum-mismatch' };
+  }
+  return { ok: true, save: { ...base, checksum: raw.checksum.toLowerCase() } };
+}
+
+export type TieredConflictResult =
+  | { ok: true; save: TieredSave; source: 'local' | 'incoming'; conflict: boolean; action: string }
+  | { ok: false; error: string };
+
+/**
+ * Revision/checksum conflict resolution between a local save and an
+ * incoming one (email-cloud copy, host snapshot or import):
+ * - higher revision wins; a lower-revision cloud copy NEVER overwrites
+ *   newer local progress (action says to push local up instead);
+ * - equal revision + equal checksum = identical, no conflict;
+ * - equal revision + different checksum = conflict: local stays the
+ *   source of truth offline; online, the host snapshot wins because the
+ *   host is authoritative for the session;
+ * - progression merges monotonically and cheatAssisted only ever sets.
+ */
+export function resolveTieredConflict(
+  localRaw: unknown, incomingRaw: unknown,
+): TieredConflictResult {
+  const local = validateTieredSave(localRaw);
+  const incoming = validateTieredSave(incomingRaw);
+  if (!local.ok) return incoming.ok
+    ? { ok: true, save: incoming.save, source: 'incoming', conflict: false, action: 'accept-incoming' }
+    : incoming;
+  if (!incoming.ok) {
+    return { ok: true, save: local.save, source: 'local', conflict: false, action: 'keep-local' };
+  }
+  const a = local.save;
+  const b = incoming.save;
+  if (a.mode !== b.mode) return { ok: false, error: 'mode-mismatch' };
+  if (a.revision === b.revision && a.checksum === b.checksum) {
+    return { ok: true, save: a, source: 'local', conflict: false, action: 'identical' };
+  }
+  let winner: TieredSave;
+  let action: string;
+  let conflict = false;
+  if (b.revision > a.revision) {
+    winner = b; action = 'accept-incoming';
+  } else if (a.revision > b.revision) {
+    winner = a;
+    action = b.origin === 'email-cloud' ? 'keep-local-push-to-cloud' : 'keep-local';
+  } else {
+    conflict = true;
+    const hostWins = a.mode === 'online' && b.origin === 'host' && a.origin !== 'host';
+    winner = hostWins ? b : a;
+    action = hostWins ? 'accept-host-equal-revision' : 'keep-local-equal-revision';
+  }
+  const merged = createTieredSave({
+    mode: winner.mode,
+    progression: mergeProgression(a.progression, b.progression),
+    revision: Math.max(a.revision, b.revision),
+    cheatAssisted: a.cheatAssisted || b.cheatAssisted,
+    origin: winner.origin,
+    sessionId: winner.sessionId,
+    playerSlot: winner.playerSlot,
+    updatedAt: winner.updatedAt,
+  });
+  return {
+    ok: true, save: merged,
+    source: winner === a ? 'local' : 'incoming', conflict, action,
+  };
+}
+
+/**
+ * Where a save goes, in order, under the shipped config. Email sync and
+ * the persistent server are disabled (endpoint null), so offline routes
+ * local-only and online routes host-only today; the future legs appear
+ * only when a caller passes an approved config with them live AND the
+ * session is server-validated (client claims never count).
+ */
+export function planSaveRoute(opts: {
+  mode: SaveMode; serverValidated?: boolean; config?: SaveTierConfig;
+}): Record<string, unknown> {
+  const config = opts.config ?? SAVE_TIER_CONFIG;
+  if (opts.mode === 'offline') {
+    const emailLive = config.offline.emailSyncEnabled === true
+      && typeof config.offline.endpoint === 'string'
+      && opts.serverValidated === true;
+    return {
+      mode: 'offline',
+      route: emailLive ? ['local-primary', 'email-cloud-secondary'] : ['local-primary'],
+      accountRequired: false,
+      emailSync: emailLive ? 'secondary-sync' : 'disabled-endpoint-null',
+      localIsSourceOfTruth: true,
+    };
+  }
+  if (opts.mode === 'online') {
+    const serverLive = config.online.persistentServerLive === true
+      && typeof config.online.endpoint === 'string'
+      && opts.serverValidated === true;
+    return {
+      mode: 'online',
+      route: serverLive ? ['email-cloud-secondary'] : ['host-online'],
+      accountRequired: serverLive,
+      emailSync: serverLive ? 'primary-after-login' : 'claim-after-server-live',
+      hostIsAuthority: !serverLive,
+      exportOnSessionEnd: !serverLive,
+    };
+  }
+  return { ok: false, error: 'bad-mode' };
+}
+
+export interface HostSaveSnapshot {
+  format: 'five-sleeves.host-save-snapshot';
+  version: number;
+  sessionId: string;
+  saves: TieredSave[];
+}
+
+/**
+ * Host-authoritative online session store (prep): the host records one
+ * checksum-verified snapshot per player slot; stale revisions refuse,
+ * re-recording the identical snapshot is idempotent (no duplication).
+ * exportFor gives a guest their data at session end; exportAll /
+ * importSnapshot move the whole store to a new host (migration).
+ */
+export function createHostSaveStore(opts: { sessionId: string }) {
+  const session = cleanSlotId(opts.sessionId);
+  if (!session) throw new Error('Host save store needs a valid session id');
+  const bySlot = new Map<string, TieredSave>();
+  const store = {
+    sessionId: session,
+    record(playerSlot: string, rawSave: unknown):
+      { ok: true; save: TieredSave; duplicate: boolean } | { ok: false; error: string } {
+      const slot = cleanSlotId(playerSlot);
+      if (!slot) return { ok: false, error: 'bad-player-slot' };
+      const checked = validateTieredSave(rawSave);
+      if (!checked.ok) return checked;
+      const save = checked.save;
+      if (save.mode !== 'online') return { ok: false, error: 'not-online-save' };
+      if (save.sessionId && save.sessionId !== session) {
+        return { ok: false, error: 'wrong-session' };
+      }
+      const stored = createTieredSave({
+        mode: save.mode, progression: save.progression, revision: save.revision,
+        cheatAssisted: save.cheatAssisted, origin: 'host',
+        sessionId: session, playerSlot: slot, updatedAt: save.updatedAt,
+      });
+      const existing = bySlot.get(slot);
+      if (existing) {
+        if (save.revision < existing.revision) return { ok: false, error: 'stale-revision' };
+        if (save.revision === existing.revision) {
+          return stored.checksum === existing.checksum
+            ? { ok: true, save: existing, duplicate: true }
+            : { ok: false, error: 'equal-revision-conflict' };
+        }
+      }
+      bySlot.set(slot, stored);
+      return { ok: true, save: stored, duplicate: false };
+    },
+    exportFor(playerSlot: string):
+      { ok: true; save: TieredSave } | { ok: false; error: string } {
+      const slot = cleanSlotId(playerSlot);
+      const save = slot ? bySlot.get(slot) : undefined;
+      return save ? { ok: true, save: { ...save } } : { ok: false, error: 'no-save-for-slot' };
+    },
+    exportAll(): HostSaveSnapshot {
+      return {
+        format: 'five-sleeves.host-save-snapshot',
+        version: SAVE_TIER_VERSION,
+        sessionId: session,
+        saves: [...bySlot.values()].map((save) => ({ ...save })),
+      };
+    },
+    importSnapshot(snapshot: unknown):
+      { ok: true; imported: number; duplicates: number } | { ok: false; error: string } {
+      if (!isRecord(snapshot)
+        || snapshot.format !== 'five-sleeves.host-save-snapshot'
+        || snapshot.version !== SAVE_TIER_VERSION
+        || !Array.isArray(snapshot.saves)) {
+        return { ok: false, error: 'bad-snapshot' };
+      }
+      let imported = 0;
+      let duplicates = 0;
+      for (const raw of snapshot.saves) {
+        const slot = isRecord(raw) ? cleanSlotId(raw.playerSlot) : null;
+        if (!slot) return { ok: false, error: 'bad-player-slot' };
+        // Re-home to this session on migration; checksum recomputes over
+        // the re-homed envelope, progression/revision/flag unchanged.
+        const checked = validateTieredSave(raw);
+        if (!checked.ok) return checked;
+        const result = store.record(slot, createTieredSave({
+          mode: checked.save.mode, progression: checked.save.progression,
+          revision: checked.save.revision, cheatAssisted: checked.save.cheatAssisted,
+          origin: checked.save.origin, sessionId: session, playerSlot: slot,
+          updatedAt: checked.save.updatedAt,
+        }));
+        if (!result.ok) return result;
+        if (result.duplicate) duplicates += 1; else imported += 1;
+      }
+      return { ok: true, imported, duplicates };
+    },
+    slots(): string[] { return [...bySlot.keys()].sort(); },
+  };
+  return store;
+}
+
+/**
+ * Future claim path: host-saved online data imports into the player's
+ * email account once persistent servers + email login are live. Under
+ * the shipped config this always refuses; a checksum already claimed
+ * refuses again so data can never duplicate into credits/rewards.
+ */
+export function planHostSaveClaim(rawSave: unknown, opts: {
+  serverValidated?: boolean; claimedChecksums?: string[]; config?: SaveTierConfig;
+} = {}): Record<string, unknown> {
+  const checked = validateTieredSave(rawSave);
+  if (!checked.ok) return { ...checked };
+  const save = checked.save;
+  if (save.mode !== 'online' || save.origin !== 'host') {
+    return { ok: false, error: 'not-host-online-save' };
+  }
+  const config = opts.config ?? SAVE_TIER_CONFIG;
+  if (config.online.persistentServerLive !== true
+    || typeof config.online.endpoint !== 'string') {
+    return { ok: false, error: 'persistent-server-not-live' };
+  }
+  if (opts.serverValidated !== true) return { ok: false, error: 'email-login-required' };
+  if (Array.isArray(opts.claimedChecksums)
+    && opts.claimedChecksums.includes(save.checksum)) {
+    return { ok: false, error: 'already-claimed-no-duplication' };
+  }
+  return {
+    ok: true,
+    action: 'import-to-email-account',
+    checksum: save.checksum,
+    revision: save.revision,
+    cheatAssisted: save.cheatAssisted,
+    rankSource: 'server-only',
+    creditsExcluded: true,
+    creditsConvertToPaidBalance: false,
+  };
+}
+
+/** Email-cloud sync prep: refuses while the endpoint is disabled. */
+export async function attemptEmailCloudSync(
+  rawSave: unknown, opts: { config?: SaveTierConfig } = {},
+): Promise<{ ok: false; synced: false; error: string }> {
+  const checked = validateTieredSave(rawSave);
+  if (!checked.ok) return { ok: false, synced: false, error: checked.error };
+  const config = opts.config ?? SAVE_TIER_CONFIG;
+  if (config.offline.emailSyncEnabled !== true
+    || typeof config.offline.endpoint !== 'string') {
+    return { ok: false, synced: false, error: 'endpoint-not-configured' };
+  }
+  // Deliberately unimplemented: real sync belongs behind the approved
+  // Sanctuary/SmartHub auth service; this client never sends tokens.
+  return { ok: false, synced: false, error: 'sync-not-implemented' };
+}
+
+/** Honest save-status copy for menus (mirrored verbatim in the 3D game). */
+export function saveTierStatus(opts: { mode?: SaveMode } = {}): {
+  mode: SaveMode; tier: SaveTier; accountRequired: false; label: string;
+} {
+  if (opts.mode === 'online') {
+    return {
+      mode: 'online', tier: 'host-online', accountRequired: false,
+      label: 'Online progress is saved by the session host until proper '
+        + 'servers and email login are live — you keep an export when the '
+        + 'session ends, then it can be claimed to your email account.',
+    };
+  }
+  return {
+    mode: 'offline', tier: 'local-primary', accountRequired: false,
+    label: 'Saved on this device first — no account needed. Email cloud '
+      + 'save via your Sanctuary/SmartHub account is optional, secondary, '
+      + 'and not connected yet; it will never overwrite newer local progress.',
+  };
+}
