@@ -15,10 +15,20 @@ namespace The5Sleeves
 
     public enum WeaponId
     {
-        PulseBlaster,
-        ScatterShotgun,
-        ThermalCarbine,
-        CipherRail
+        Unarmed,
+        Katana,
+        BoStaff,
+        BluntMaul,
+        GunMode
+    }
+
+    public enum GunModuleId
+    {
+        SidearmModule,
+        SmgModule,
+        RifleModule,
+        ShotgunModule,
+        RailModule
     }
 
     public enum SkillBranch
@@ -34,9 +44,9 @@ namespace The5Sleeves
         SeismicSlam,
         CriticalFocus,
         FiveSleevesOverdrive,
-        ScatterShotgun,
-        ThermalCarbine,
-        RailCannon,
+        KatanaMastery,
+        BluntMaulBreaker,
+        GunsmithCapacitor,
         AmberOvercharge,
         PhantomDash,
         DoubleJump,
@@ -63,6 +73,7 @@ namespace The5Sleeves
     public enum WorldZoneId
     {
         Sanctuary,
+        Wilderness,
         Corridor,
         Ashlands,
         HydroBasin,
@@ -79,7 +90,7 @@ namespace The5Sleeves
         SuperArt
     }
 
-    public enum ModuleId
+    public enum HardwareModuleId
     {
         KineticRecoil,
         DynamoBattery,
@@ -101,7 +112,9 @@ namespace The5Sleeves
         Scout,
         Medic,
         Quartermaster,
-        Sentry
+        Sentry,
+        Villager,
+        Lorekeeper
     }
 
     public enum VehicleKind
@@ -116,12 +129,28 @@ namespace The5Sleeves
     {
         public WeaponId id;
         public string displayName;
-        public float damageMultiplier;
-        public float energyCost;
+        public int cashCost;
+        public float baseDamage;
+        public float reach;
         public float cooldown;
+        public float knockback;
+    }
+
+    [Serializable]
+    public struct GunModuleDefinition
+    {
+        public GunModuleId id;
+        public string displayName;
+        public int cashCost;
+        public float damage;
         public int pellets;
         public float spreadRadians;
+        public float fireRateSeconds;
+        public bool automatic;
+        public float range;
         public float projectileSpeed;
+        public int magSize;
+        public float reloadSeconds;
         public Color boltColor;
     }
 
@@ -154,7 +183,7 @@ namespace The5Sleeves
     [Serializable]
     public struct ModuleDefinition
     {
-        public ModuleId id;
+        public HardwareModuleId id;
         public string displayName;
         public int cost;
         public string statLabel;
@@ -164,8 +193,8 @@ namespace The5Sleeves
     [Serializable]
     public class OperativeStats
     {
-        public float hp = 100f;
-        public float maxHp = 100f;
+        public float hp = 120f;
+        public float maxHp = 120f;
         public float energy = 100f;
         public float maxEnergy = 100f;
         public float stamina = 100f;
@@ -176,20 +205,27 @@ namespace The5Sleeves
         public int level = 1;
         public int nextLevelXp = 100;
         public int skillPoints = 1;
-        public int shards = 0;
-        public float attack = 18f;
+        public int cash = 150;
+        public float attack = 16f;
         public float defense = 4f;
         public float speedBonus = 0f;
         public int wantedLevel = 0;
+        public int comboStep = 0;
+        public int chestsOpened = 0;
 
-        public int medPacks = 1;
+        public int medPacks = 2;
         public int traumaKits = 1;
         public int staminaBoosts = 1;
         public int energyCells = 1;
         public int antidotes = 1;
 
         public ElementDomain activeDomain = ElementDomain.Wind;
-        public WeaponId activeWeapon = WeaponId.PulseBlaster;
+        public WeaponId activeWeapon = WeaponId.Unarmed;
+        public GunModuleId activeGunModule = GunModuleId.SidearmModule;
+        public int gunAmmo = 12;
+        public int gunMaxAmmo = 12;
+        public float gunReloadTimer = 0f;
+
         public WeatherKind weather = WeatherKind.Clear;
         public DiseaseKind disease = DiseaseKind.None;
         public WorldZoneId zoneId = WorldZoneId.Sanctuary;
@@ -202,9 +238,10 @@ namespace The5Sleeves
         public bool inVehicle = false;
         public string vehicleName = string.Empty;
         public List<SkillId> unlockedSkills = new List<SkillId>();
-        public List<ModuleId> unlockedModules = new List<ModuleId>();
-        public List<ModuleId> equippedModules = new List<ModuleId>();
-        public List<WeaponId> unlockedWeapons = new List<WeaponId> { WeaponId.PulseBlaster };
+        public List<HardwareModuleId> unlockedModules = new List<HardwareModuleId>();
+        public List<HardwareModuleId> equippedModules = new List<HardwareModuleId>();
+        public List<WeaponId> unlockedWeapons = new List<WeaponId> { WeaponId.Unarmed, WeaponId.GunMode };
+        public List<GunModuleId> unlockedGunModules = new List<GunModuleId> { GunModuleId.SidearmModule };
         public List<string> ownedUpgrades = new List<string>();
     }
 
@@ -220,99 +257,113 @@ namespace The5Sleeves
         public static readonly Dictionary<WeaponId, WeaponDefinition> Weapons = new Dictionary<WeaponId, WeaponDefinition>
         {
             {
-                WeaponId.PulseBlaster,
-                new WeaponDefinition
+                WeaponId.Unarmed,
+                new WeaponDefinition { id = WeaponId.Unarmed, displayName = "Bare-Knuckle Combos", cashCost = 0, baseDamage = 18f, reach = 2.5f, cooldown = 0.24f, knockback = 4.2f }
+            },
+            {
+                WeaponId.Katana,
+                new WeaponDefinition { id = WeaponId.Katana, displayName = "Rebind Katana", cashCost = 140, baseDamage = 26f, reach = 3.2f, cooldown = 0.28f, knockback = 4.6f }
+            },
+            {
+                WeaponId.BoStaff,
+                new WeaponDefinition { id = WeaponId.BoStaff, displayName = "Ironwood Bo Staff", cashCost = 110, baseDamage = 22f, reach = 3.6f, cooldown = 0.26f, knockback = 6.2f }
+            },
+            {
+                WeaponId.BluntMaul,
+                new WeaponDefinition { id = WeaponId.BluntMaul, displayName = "Ash-Breaker Blunt Maul", cashCost = 180, baseDamage = 35f, reach = 3.0f, cooldown = 0.45f, knockback = 9.0f }
+            },
+            {
+                WeaponId.GunMode,
+                new WeaponDefinition { id = WeaponId.GunMode, displayName = "Firearm Module Rig", cashCost = 0, baseDamage = 18f, reach = 42f, cooldown = 0.24f, knockback = 2.0f }
+            }
+        };
+
+        public static readonly Dictionary<GunModuleId, GunModuleDefinition> GunModules = new Dictionary<GunModuleId, GunModuleDefinition>
+        {
+            {
+                GunModuleId.SidearmModule,
+                new GunModuleDefinition
                 {
-                    id = WeaponId.PulseBlaster,
-                    displayName = "Rebind Pulse Blaster",
-                    damageMultiplier = 1.15f,
-                    energyCost = 8f,
-                    cooldown = 0.22f,
-                    pellets = 1,
-                    spreadRadians = 0f,
-                    projectileSpeed = 30f,
-                    boltColor = new Color(0.22f, 0.74f, 0.97f)
+                    id = GunModuleId.SidearmModule, displayName = "9mm Sidearm Module", cashCost = 0,
+                    damage = 18f, pellets = 1, spreadRadians = 0.015f, fireRateSeconds = 0.26f, automatic = false,
+                    range = 40f, projectileSpeed = 38f, magSize = 12, reloadSeconds = 1.15f,
+                    boltColor = new Color(0.96f, 0.88f, 0.45f)
                 }
             },
             {
-                WeaponId.ScatterShotgun,
-                new WeaponDefinition
+                GunModuleId.SmgModule,
+                new GunModuleDefinition
                 {
-                    id = WeaponId.ScatterShotgun,
-                    displayName = "Arc Scatter Shotgun",
-                    damageMultiplier = 0.72f,
-                    energyCost = 16f,
-                    cooldown = 0.52f,
-                    pellets = 5,
-                    spreadRadians = 0.22f,
-                    projectileSpeed = 26f,
-                    boltColor = new Color(0.96f, 0.62f, 0.04f)
+                    id = GunModuleId.SmgModule, displayName = "Viper SMG Module", cashCost = 160,
+                    damage = 12f, pellets = 1, spreadRadians = 0.065f, fireRateSeconds = 0.11f, automatic = true,
+                    range = 34f, projectileSpeed = 40f, magSize = 30, reloadSeconds = 1.45f,
+                    boltColor = new Color(0.32f, 0.85f, 0.96f)
                 }
             },
             {
-                WeaponId.ThermalCarbine,
-                new WeaponDefinition
+                GunModuleId.RifleModule,
+                new GunModuleDefinition
                 {
-                    id = WeaponId.ThermalCarbine,
-                    displayName = "Thermal Twin Carbine",
-                    damageMultiplier = 0.85f,
-                    energyCost = 10f,
-                    cooldown = 0.16f,
-                    pellets = 2,
-                    spreadRadians = 0.05f,
-                    projectileSpeed = 34f,
-                    boltColor = new Color(0.98f, 0.45f, 0.09f)
+                    id = GunModuleId.RifleModule, displayName = "Vanguard Assault Rifle Module", cashCost = 260,
+                    damage = 22f, pellets = 1, spreadRadians = 0.025f, fireRateSeconds = 0.17f, automatic = true,
+                    range = 52f, projectileSpeed = 48f, magSize = 24, reloadSeconds = 1.6f,
+                    boltColor = new Color(0.98f, 0.56f, 0.15f)
                 }
             },
             {
-                WeaponId.CipherRail,
-                new WeaponDefinition
+                GunModuleId.ShotgunModule,
+                new GunModuleDefinition
                 {
-                    id = WeaponId.CipherRail,
-                    displayName = "Cipher Rail-Cannon",
-                    damageMultiplier = 2.85f,
-                    energyCost = 26f,
-                    cooldown = 0.68f,
-                    pellets = 1,
-                    spreadRadians = 0f,
-                    projectileSpeed = 44f,
-                    boltColor = new Color(0.66f, 0.33f, 0.97f)
+                    id = GunModuleId.ShotgunModule, displayName = "Breacher Shotgun Module", cashCost = 210,
+                    damage = 11f, pellets = 6, spreadRadians = 0.22f, fireRateSeconds = 0.58f, automatic = false,
+                    range = 24f, projectileSpeed = 34f, magSize = 8, reloadSeconds = 1.75f,
+                    boltColor = new Color(0.96f, 0.36f, 0.22f)
+                }
+            },
+            {
+                GunModuleId.RailModule,
+                new GunModuleDefinition
+                {
+                    id = GunModuleId.RailModule, displayName = "Cipher Rail Rifle Module", cashCost = 360,
+                    damage = 54f, pellets = 1, spreadRadians = 0f, fireRateSeconds = 0.72f, automatic = false,
+                    range = 68f, projectileSpeed = 60f, magSize = 6, reloadSeconds = 1.9f,
+                    boltColor = new Color(0.68f, 0.36f, 0.98f)
                 }
             }
         };
 
         public static readonly SkillNodeDefinition[] SkillTree = new[]
         {
-            new SkillNodeDefinition { id = SkillId.HurricaneKick, branch = SkillBranch.Brawler, displayName = "Hurricane Sweep [U]", cost = 1, hasPrerequisite = false, description = "360-degree spinning sweep with knockback." },
+            new SkillNodeDefinition { id = SkillId.HurricaneKick, branch = SkillBranch.Brawler, displayName = "Hurricane Sweep [U]", cost = 1, hasPrerequisite = false, description = "360-degree spinning kick sweep with knockback." },
             new SkillNodeDefinition { id = SkillId.SeismicSlam, branch = SkillBranch.Brawler, displayName = "Seismic Nova Slam [X]", cost = 1, hasPrerequisite = true, prerequisite = SkillId.HurricaneKick, description = "Heavy shockwave slam in Story & Arena." },
             new SkillNodeDefinition { id = SkillId.CriticalFocus, branch = SkillBranch.Brawler, displayName = "Master Crit Focus", cost = 1, hasPrerequisite = true, prerequisite = SkillId.HurricaneKick, description = "25% Crit chance (1.6x damage) and +6 Attack." },
             new SkillNodeDefinition { id = SkillId.FiveSleevesOverdrive, branch = SkillBranch.Brawler, displayName = "5-Sleeves Overdrive [Z]", cost = 2, hasPrerequisite = true, prerequisite = SkillId.SeismicSlam, description = "Fires all five Sleeve domain orbs simultaneously." },
 
-            new SkillNodeDefinition { id = SkillId.ScatterShotgun, branch = SkillBranch.Arsenal, displayName = "Arc Scatter Shotgun", cost = 1, hasPrerequisite = false, description = "Unlocks 5-pellet close-range spread weapon." },
-            new SkillNodeDefinition { id = SkillId.ThermalCarbine, branch = SkillBranch.Arsenal, displayName = "Thermal Twin Carbine", cost = 1, hasPrerequisite = true, prerequisite = SkillId.ScatterShotgun, description = "Unlocks rapid twin-bolt assault carbine." },
-            new SkillNodeDefinition { id = SkillId.RailCannon, branch = SkillBranch.Arsenal, displayName = "Cipher Rail-Cannon", cost = 2, hasPrerequisite = true, prerequisite = SkillId.ThermalCarbine, description = "Unlocks high-velocity 2.85x precision railgun." },
-            new SkillNodeDefinition { id = SkillId.AmberOvercharge, branch = SkillBranch.Arsenal, displayName = "Sleeve Capacitor Mastery", cost = 1, hasPrerequisite = true, prerequisite = SkillId.ScatterShotgun, description = "-30% weapon Energy cost and +40% passive Energy regen." },
+            new SkillNodeDefinition { id = SkillId.KatanaMastery, branch = SkillBranch.Arsenal, displayName = "Katana & Staff Mastery", cost = 1, hasPrerequisite = false, description = "Unlocks the Rebind Katana & Ironwood Bo Staff (+15% melee dmg)." },
+            new SkillNodeDefinition { id = SkillId.BluntMaulBreaker, branch = SkillBranch.Arsenal, displayName = "Maul Armor Breaker", cost = 1, hasPrerequisite = true, prerequisite = SkillId.KatanaMastery, description = "Unlocks the Ash-Breaker Blunt Maul with heavy stagger." },
+            new SkillNodeDefinition { id = SkillId.GunsmithCapacitor, branch = SkillBranch.Arsenal, displayName = "Ballistic Gunsmith", cost = 2, hasPrerequisite = true, prerequisite = SkillId.BluntMaulBreaker, description = "-30% Reload time and +25% Gun Module damage." },
+            new SkillNodeDefinition { id = SkillId.AmberOvercharge, branch = SkillBranch.Arsenal, displayName = "Sleeve Capacitor Mastery", cost = 1, hasPrerequisite = true, prerequisite = SkillId.KatanaMastery, description = "+40% passive Sleeve Energy regen for elemental casts." },
 
             new SkillNodeDefinition { id = SkillId.PhantomDash, branch = SkillBranch.Tactician, displayName = "Phantom Dodge Dash [R]", cost = 1, hasPrerequisite = false, description = "Tactical directional dash with brief i-frames." },
             new SkillNodeDefinition { id = SkillId.DoubleJump, branch = SkillBranch.Tactician, displayName = "Aero Double Jump [Space]", cost = 1, hasPrerequisite = true, prerequisite = SkillId.PhantomDash, description = "Jump a second time in mid-air." },
             new SkillNodeDefinition { id = SkillId.HardlightCover, branch = SkillBranch.Tactician, displayName = "Deploy Hardlight Cover [Y]", cost = 1, hasPrerequisite = true, prerequisite = SkillId.PhantomDash, description = "Constructs a 16s Rebind shield barrier with +2.5 HP/s aura." },
-            new SkillNodeDefinition { id = SkillId.ScavengerInstinct, branch = SkillBranch.Tactician, displayName = "Sector Scavenger", cost = 1, hasPrerequisite = true, prerequisite = SkillId.HardlightCover, description = "+1 Shard per kill, +25% XP, and +4 Defense." }
+            new SkillNodeDefinition { id = SkillId.ScavengerInstinct, branch = SkillBranch.Tactician, displayName = "Sector Scavenger", cost = 1, hasPrerequisite = true, prerequisite = SkillId.HardlightCover, description = "+$20 Cash per kill, +25% XP, and +4 Defense." }
         };
 
         public static readonly TrainingDrillDefinition[] TrainingDrills = new[]
         {
-            new TrainingDrillDefinition { id = "sparring", displayName = "Shadow Martial Sparring", energyCost = 20f, cooldownSeconds = 18f, xpReward = 45, attackBonus = 2 },
-            new TrainingDrillDefinition { id = "target-range", displayName = "Blaster Range Calibration", energyCost = 20f, cooldownSeconds = 18f, xpReward = 40, maxEnergyBonus = 5f },
-            new TrainingDrillDefinition { id = "endurance-run", displayName = "Sector Parkour & Bio-Drill", energyCost = 15f, cooldownSeconds = 18f, xpReward = 50, maxHpBonus = 5f, cleanseAmount = 40f }
+            new TrainingDrillDefinition { id = "sparring", displayName = "4-Hit Unarmed & Kata Sparring", energyCost = 20f, cooldownSeconds = 18f, xpReward = 45, attackBonus = 2 },
+            new TrainingDrillDefinition { id = "target-range", displayName = "Module Ballistics Calibration", energyCost = 20f, cooldownSeconds = 18f, xpReward = 40, maxEnergyBonus = 5f },
+            new TrainingDrillDefinition { id = "endurance-run", displayName = "Wilderness Parkour & Bio-Drill", energyCost = 15f, cooldownSeconds = 18f, xpReward = 50, maxHpBonus = 5f, cleanseAmount = 40f }
         };
 
         public static readonly ModuleDefinition[] Modules = new[]
         {
-            new ModuleDefinition { id = ModuleId.KineticRecoil, displayName = "Kinetic Recoil Stabiliser", cost = 3, statLabel = "+15% Damage & Fire Rate", summary = "Boosts weapon & melee power and tightens rapid-fire cycling." },
-            new ModuleDefinition { id = ModuleId.DynamoBattery, displayName = "Dynamo Battery Module", cost = 3, statLabel = "+60% Battery Charge & +25 Eng", summary = "Auto-trickles charge into your Rechargeable Battery Pack [I]." },
-            new ModuleDefinition { id = ModuleId.AeroThruster, displayName = "Aero Micro-Thrusters", cost = 3, statLabel = "+18% Agility & -40% Stamina Cost", summary = "Reduces Stamina drain while sprinting/gliding and boosts agility." },
-            new ModuleDefinition { id = ModuleId.CryoFilter, displayName = "Cryo-Bio Scrub Module", cost = 3, statLabel = "+5 Defense & -45% Contagion", summary = "Hardens Sleeve plating against storms and Ash-Rot spores." },
-            new ModuleDefinition { id = ModuleId.TacticalScanner, displayName = "Cipher Pulse Scanner", cost = 2, statLabel = "+20% XP & Full Recon Ping", summary = "Reveals wildlife, vehicles, NPCs, and Supply Crates on Sector Radar." }
+            new ModuleDefinition { id = HardwareModuleId.KineticRecoil, displayName = "Kinetic Recoil Stabiliser", cost = 3, statLabel = "+15% Melee & Gun Damage", summary = "Boosts punch combos, melee weapons, and firearm module velocity." },
+            new ModuleDefinition { id = HardwareModuleId.DynamoBattery, displayName = "Dynamo Battery Module", cost = 3, statLabel = "+60% Battery Charge & +25 Eng", summary = "Auto-trickles charge into your Rechargeable Battery Pack [I]." },
+            new ModuleDefinition { id = HardwareModuleId.AeroThruster, displayName = "Aero Micro-Thrusters", cost = 3, statLabel = "+18% Agility & -40% Stamina Cost", summary = "Reduces Stamina drain while sprinting/gliding and boosts agility." },
+            new ModuleDefinition { id = HardwareModuleId.CryoFilter, displayName = "Cryo-Bio Scrub Module", cost = 3, statLabel = "+5 Defense & -45% Contagion", summary = "Hardens Sleeve plating against storms and Ash-Rot spores." },
+            new ModuleDefinition { id = HardwareModuleId.TacticalScanner, displayName = "Cipher Pulse Scanner", cost = 2, statLabel = "+20% XP & Full Recon Ping", summary = "Reveals Loot Chests, wildlife, vehicles, and NPCs on Sector Radar." }
         };
     }
 }

@@ -1,17 +1,17 @@
 using System;
-using System.Collections.Generic;
 using UnityEngine;
 
 namespace The5Sleeves
 {
     /// <summary>
-    /// Drop-in Unity 6 manager for XP/Level-ups, 3-branch Skill Tree, Weapon Arsenal [Tab],
-    /// Sanctuary Training Drills, Combat Abilities ([R] Dash, [U] Sweep, [X] Slam, [Z] Overdrive),
-    /// Fortnite-style Deployable Hardlight Cover [Y], GTA Threat Stars, Consumables, and PlayerPrefs Save/Load.
+    /// Drop-in Unity 6 manager for XP/Level-ups, 3-branch Skill Tree,
+    /// Unarmed 4-hit Punch &amp; Kick Combos + Katana/Bo Staff/Blunt Maul hotbar [1-5],
+    /// Module-Activated Normal Ballistic Gunfire (Sidearm/SMG/Rifle/Shotgun/Rail, hold-to-fire &amp; [Q] reload),
+    /// Sanctuary Training Drills, Combat Abilities ([R]/[U]/[X]/[Z]/[Y]), Cash ($) economy, and PlayerPrefs Save/Load.
     /// </summary>
     public class SleeveProgressionManager : MonoBehaviour
     {
-        private const string SaveKey = "FiveSleeves_UnitySave_v1";
+        private const string SaveKey = "FiveSleeves_UnitySave_v2";
 
         [Header("Operative References")]
         public OperativeStats stats = new OperativeStats();
@@ -25,7 +25,8 @@ namespace The5Sleeves
         public Action<OperativeStats> OnStatsChanged;
         public Action<string> OnCommsAlert;
 
-        private float blasterCooldown;
+        private float attackCooldown;
+        private float comboResetTimer;
         private float dashCooldown;
         private float kickCooldown;
         private float slamCooldown;
@@ -43,7 +44,10 @@ namespace The5Sleeves
         private void Update()
         {
             float dt = Time.deltaTime;
-            blasterCooldown = Mathf.Max(0f, blasterCooldown - dt);
+            attackCooldown = Mathf.Max(0f, attackCooldown - dt);
+            comboResetTimer = Mathf.Max(0f, comboResetTimer - dt);
+            if (comboResetTimer <= 0f && stats.comboStep != 0) stats.comboStep = 0;
+
             dashCooldown = Mathf.Max(0f, dashCooldown - dt);
             kickCooldown = Mathf.Max(0f, kickCooldown - dt);
             slamCooldown = Mathf.Max(0f, slamCooldown - dt);
@@ -52,13 +56,26 @@ namespace The5Sleeves
             drillCooldown = Mathf.Max(0f, drillCooldown - dt);
             dashIframes = Mathf.Max(0f, dashIframes - dt);
 
+            if (stats.gunReloadTimer > 0f)
+            {
+                stats.gunReloadTimer = Mathf.Max(0f, stats.gunReloadTimer - dt);
+                if (stats.gunReloadTimer <= 0f)
+                {
+                    var gun = FiveSleevesCatalog.GunModules[stats.activeGunModule];
+                    stats.gunMaxAmmo = gun.magSize;
+                    stats.gunAmmo = gun.magSize;
+                    OnCommsAlert?.Invoke($"{gun.displayName} Reloaded.");
+                    OnStatsChanged?.Invoke(stats);
+                }
+            }
+
             float energyRegen = stats.unlockedSkills.Contains(SkillId.AmberOvercharge) ? 14.5f : 10.2f;
             if (stats.disease == DiseaseKind.StaticBlight) energyRegen *= 0.5f;
             stats.energy = Mathf.Min(stats.maxEnergy, stats.energy + energyRegen * dt);
 
             stats.staminaBoostTimer = Mathf.Max(0f, stats.staminaBoostTimer - dt);
             bool sprinting = Input.GetKey(KeyCode.LeftShift) && (Mathf.Abs(Input.GetAxisRaw("Horizontal")) > 0.1f || Mathf.Abs(Input.GetAxisRaw("Vertical")) > 0.1f);
-            float staminaCost = stats.equippedModules.Contains(ModuleId.AeroThruster) ? 10f : 16f;
+            float staminaCost = stats.equippedModules.Contains(HardwareModuleId.AeroThruster) ? 10f : 16f;
             if (stats.staminaBoostTimer > 0f)
             {
                 stats.stamina = stats.maxStamina;
@@ -74,7 +91,7 @@ namespace The5Sleeves
 
             float batteryRate = stats.zoneId == WorldZoneId.Sanctuary ? 4.8f : 1.7f;
             if (stats.hasBatteryOverhaul) batteryRate *= 1.8f;
-            if (stats.equippedModules.Contains(ModuleId.DynamoBattery)) batteryRate *= 1.6f;
+            if (stats.equippedModules.Contains(HardwareModuleId.DynamoBattery)) batteryRate *= 1.6f;
             stats.batteryCharge = Mathf.Min(100f, stats.batteryCharge + batteryRate * dt);
 
             HandleCombatInput();
@@ -82,8 +99,25 @@ namespace The5Sleeves
 
         private void HandleCombatInput()
         {
-            if (Input.GetKeyDown(KeyCode.Tab)) CycleWeapon();
-            if (Input.GetKeyDown(KeyCode.L) || Input.GetKeyDown(KeyCode.F)) FireActiveWeapon();
+            // Hotbar weapon slots [1..5]
+            if (Input.GetKeyDown(KeyCode.Alpha1)) SelectWeapon(WeaponId.Unarmed);
+            if (Input.GetKeyDown(KeyCode.Alpha2)) SelectWeapon(WeaponId.Katana);
+            if (Input.GetKeyDown(KeyCode.Alpha3)) SelectWeapon(WeaponId.BoStaff);
+            if (Input.GetKeyDown(KeyCode.Alpha4)) SelectWeapon(WeaponId.BluntMaul);
+            if (Input.GetKeyDown(KeyCode.Alpha5)) SelectWeapon(WeaponId.GunMode);
+            if (Input.GetKeyDown(KeyCode.Tab)) CycleGunModule();
+            if (Input.GetKeyDown(KeyCode.Q)) ReloadGun();
+
+            // Normal melee / unarmed combo [J] or [F]
+            if (Input.GetKeyDown(KeyCode.J)) PerformMeleeCombo();
+
+            // Module-activated Gunfire [L] (supports hold-to-fire for SMG / Rifle)
+            var activeGun = FiveSleevesCatalog.GunModules[stats.activeGunModule];
+            bool triggerGun = activeGun.automatic
+                ? (Input.GetKey(KeyCode.L) || (stats.activeWeapon == WeaponId.GunMode && Input.GetMouseButton(0)))
+                : (Input.GetKeyDown(KeyCode.L) || (stats.activeWeapon == WeaponId.GunMode && Input.GetMouseButtonDown(0)));
+            if (triggerGun) FireActiveGunModule();
+
             if (Input.GetKeyDown(KeyCode.R)) PerformPhantomDash();
             if (Input.GetKeyDown(KeyCode.U)) PerformHurricaneSweep();
             if (Input.GetKeyDown(KeyCode.X)) PerformSeismicSlam();
@@ -95,17 +129,152 @@ namespace The5Sleeves
             if (Input.GetKeyDown(KeyCode.I)) UseConsumable("battery");
             if (Input.GetKeyDown(KeyCode.G)) UseConsumable("cell");
             if (Input.GetKeyDown(KeyCode.N)) UseConsumable("antidote");
-
-            if (Input.GetKeyDown(KeyCode.Alpha1)) SetDomain(ElementDomain.Wind);
-            if (Input.GetKeyDown(KeyCode.Alpha2)) SetDomain(ElementDomain.Water);
-            if (Input.GetKeyDown(KeyCode.Alpha3)) SetDomain(ElementDomain.Earth);
-            if (Input.GetKeyDown(KeyCode.Alpha4)) SetDomain(ElementDomain.Fire);
-            if (Input.GetKeyDown(KeyCode.Alpha5)) SetDomain(ElementDomain.Cipher);
         }
 
         public void SetDomain(ElementDomain domain)
         {
             stats.activeDomain = domain;
+            OnStatsChanged?.Invoke(stats);
+        }
+
+        public void SelectWeapon(WeaponId weaponId)
+        {
+            if (!stats.unlockedWeapons.Contains(weaponId))
+            {
+                OnCommsAlert?.Invoke($"{FiveSleevesCatalog.Weapons[weaponId].displayName} locked — buy in Cash Shop or unlock in Skill Tree.");
+                return;
+            }
+            stats.activeWeapon = weaponId;
+            stats.comboStep = 0;
+            OnStatsChanged?.Invoke(stats);
+        }
+
+        public void CycleGunModule()
+        {
+            if (stats.unlockedGunModules.Count == 0) return;
+            int idx = stats.unlockedGunModules.IndexOf(stats.activeGunModule);
+            SelectGunModule(stats.unlockedGunModules[(idx + 1) % stats.unlockedGunModules.Count]);
+        }
+
+        public void SelectGunModule(GunModuleId gunId)
+        {
+            if (!stats.unlockedGunModules.Contains(gunId)) return;
+            stats.activeGunModule = gunId;
+            var def = FiveSleevesCatalog.GunModules[gunId];
+            stats.gunMaxAmmo = def.magSize;
+            stats.gunAmmo = Mathf.Min(stats.gunAmmo <= 0 ? def.magSize : stats.gunAmmo, def.magSize);
+            stats.gunReloadTimer = 0f;
+            OnCommsAlert?.Invoke($"Active Firearm Module: {def.displayName}");
+            OnStatsChanged?.Invoke(stats);
+        }
+
+        public bool UnlockOrSelectGunModule(GunModuleId gunId)
+        {
+            if (stats.unlockedGunModules.Contains(gunId))
+            {
+                SelectGunModule(gunId);
+                return true;
+            }
+            var def = FiveSleevesCatalog.GunModules[gunId];
+            if (stats.cash < def.cashCost)
+            {
+                OnCommsAlert?.Invoke($"Need ${def.cashCost} Cash to install {def.displayName}.");
+                return false;
+            }
+            stats.cash -= def.cashCost;
+            stats.unlockedGunModules.Add(gunId);
+            stats.activeGunModule = gunId;
+            stats.activeWeapon = WeaponId.GunMode;
+            stats.gunMaxAmmo = def.magSize;
+            stats.gunAmmo = def.magSize;
+            OnCommsAlert?.Invoke($"Installed {def.displayName}!");
+            OnStatsChanged?.Invoke(stats);
+            return true;
+        }
+
+        public void ReloadGun()
+        {
+            if (stats.gunReloadTimer > 0f) return;
+            var gun = FiveSleevesCatalog.GunModules[stats.activeGunModule];
+            if (stats.gunAmmo >= gun.magSize) return;
+            float speedMult = stats.unlockedSkills.Contains(SkillId.GunsmithCapacitor) ? 0.7f : 1f;
+            stats.gunReloadTimer = gun.reloadSeconds * speedMult;
+            OnCommsAlert?.Invoke($"Reloading {gun.displayName}...");
+            OnStatsChanged?.Invoke(stats);
+        }
+
+        public void PerformMeleeCombo()
+        {
+            if (attackCooldown > 0f) return;
+
+            WeaponId weapon = stats.activeWeapon == WeaponId.GunMode ? WeaponId.Unarmed : stats.activeWeapon;
+            WeaponDefinition def = FiveSleevesCatalog.Weapons[weapon];
+
+            stats.comboStep = (stats.comboStep % (weapon == WeaponId.Unarmed ? 4 : 3)) + 1;
+            comboResetTimer = 1.05f;
+            attackCooldown = def.cooldown;
+
+            float comboMult = weapon == WeaponId.Unarmed
+                ? stats.comboStep switch { 1 => 0.9f, 2 => 1.05f, 3 => 1.25f, _ => 1.55f }
+                : stats.comboStep switch { 1 => 1.0f, 2 => 1.15f, _ => 1.4f };
+
+            float skillBonus = (weapon == WeaponId.Katana || weapon == WeaponId.BoStaff) && stats.unlockedSkills.Contains(SkillId.KatanaMastery) ? 1.15f : 1f;
+            if (weapon == WeaponId.BluntMaul && stats.unlockedSkills.Contains(SkillId.BluntMaulBreaker)) skillBonus = 1.2f;
+
+            float dmg = RollDamage((def.baseDamage + stats.attack * 0.45f) * comboMult * skillBonus);
+            DamageConeEnemies(def.reach, dmg, def.knockback * (stats.comboStep >= 3 ? 1.35f : 1f));
+
+            if (weapon == WeaponId.Unarmed)
+            {
+                string moveName = stats.comboStep switch
+                {
+                    1 => "Left Jab",
+                    2 => "Right Cross",
+                    3 => "High Snap Kick",
+                    _ => "Spinning Heel Finisher"
+                };
+                OnCommsAlert?.Invoke($"Combo {stats.comboStep}/4: {moveName}");
+            }
+            OnStatsChanged?.Invoke(stats);
+        }
+
+        public void FireActiveGunModule()
+        {
+            if (attackCooldown > 0f || stats.gunReloadTimer > 0f) return;
+            if (stats.gunAmmo <= 0)
+            {
+                ReloadGun();
+                return;
+            }
+
+            GunModuleDefinition gun = FiveSleevesCatalog.GunModules[stats.activeGunModule];
+            attackCooldown = gun.fireRateSeconds;
+            stats.gunAmmo = Mathf.Max(0, stats.gunAmmo - 1);
+
+            float damageBonus = stats.unlockedSkills.Contains(SkillId.GunsmithCapacitor) ? 1.25f : 1f;
+            if (stats.equippedModules.Contains(HardwareModuleId.KineticRecoil)) damageBonus += 0.15f;
+
+            Vector3 origin = weaponMuzzle != null ? weaponMuzzle.position : transform.position + Vector3.up * 1.25f + transform.forward * 0.7f;
+            for (int i = 0; i < gun.pellets; i++)
+            {
+                float spreadYaw = UnityEngine.Random.Range(-gun.spreadRadians, gun.spreadRadians) * Mathf.Rad2Deg;
+                Quaternion rot = Quaternion.AngleAxis(spreadYaw, Vector3.up) * transform.rotation;
+                Vector3 dir = rot * Vector3.forward;
+
+                if (projectilePrefab != null)
+                {
+                    GameObject proj = Instantiate(projectilePrefab, origin, rot);
+                    if (proj.TryGetComponent<Rigidbody>(out var projRb)) projRb.linearVelocity = dir * gun.projectileSpeed;
+                    Destroy(proj, 1.5f);
+                }
+                else if (Physics.Raycast(origin, dir, out RaycastHit hit, gun.range, enemyLayers))
+                {
+                    float dmg = RollDamage(gun.damage * damageBonus);
+                    hit.collider.SendMessage("ApplyRebindDamage", dmg, SendMessageOptions.DontRequireReceiver);
+                }
+            }
+
+            if (stats.gunAmmo == 0) ReloadGun();
             OnStatsChanged?.Invoke(stats);
         }
 
@@ -130,22 +299,24 @@ namespace The5Sleeves
             if (skillId == SkillId.ScavengerInstinct) stats.defense += 4f;
             if (skillId == SkillId.DoubleJump && parkour != null) parkour.allowDoubleJump = true;
 
-            if (skillId == SkillId.ScatterShotgun) UnlockAndEquipWeapon(WeaponId.ScatterShotgun);
-            if (skillId == SkillId.ThermalCarbine) UnlockAndEquipWeapon(WeaponId.ThermalCarbine);
-            if (skillId == SkillId.RailCannon) UnlockAndEquipWeapon(WeaponId.CipherRail);
+            if (skillId == SkillId.KatanaMastery)
+            {
+                if (!stats.unlockedWeapons.Contains(WeaponId.Katana)) stats.unlockedWeapons.Add(WeaponId.Katana);
+                if (!stats.unlockedWeapons.Contains(WeaponId.BoStaff)) stats.unlockedWeapons.Add(WeaponId.BoStaff);
+                stats.activeWeapon = WeaponId.Katana;
+            }
+            if (skillId == SkillId.BluntMaulBreaker)
+            {
+                if (!stats.unlockedWeapons.Contains(WeaponId.BluntMaul)) stats.unlockedWeapons.Add(WeaponId.BluntMaul);
+                stats.activeWeapon = WeaponId.BluntMaul;
+            }
 
             OnCommsAlert?.Invoke($"Skill Unlocked: {node.displayName}");
             OnStatsChanged?.Invoke(stats);
             return true;
         }
 
-        private void UnlockAndEquipWeapon(WeaponId weaponId)
-        {
-            if (!stats.unlockedWeapons.Contains(weaponId)) stats.unlockedWeapons.Add(weaponId);
-            stats.activeWeapon = weaponId;
-        }
-
-        public bool UnlockOrToggleModule(ModuleId moduleId)
+        public bool UnlockOrToggleModule(HardwareModuleId moduleId)
         {
             ModuleDefinition def = default;
             bool found = false;
@@ -184,7 +355,7 @@ namespace The5Sleeves
             return true;
         }
 
-        private void ApplyModuleEquipState(ModuleId moduleId, bool equip)
+        private void ApplyModuleEquipState(HardwareModuleId moduleId, bool equip)
         {
             float sign = equip ? 1f : -1f;
             if (equip)
@@ -196,58 +367,14 @@ namespace The5Sleeves
                 stats.equippedModules.Remove(moduleId);
             }
 
-            if (moduleId == ModuleId.KineticRecoil) stats.attack += 5f * sign;
-            if (moduleId == ModuleId.DynamoBattery)
+            if (moduleId == HardwareModuleId.KineticRecoil) stats.attack += 5f * sign;
+            if (moduleId == HardwareModuleId.DynamoBattery)
             {
                 stats.maxEnergy += 25f * sign;
                 stats.energy = Mathf.Min(stats.maxEnergy, stats.energy);
             }
-            if (moduleId == ModuleId.AeroThruster) stats.speedBonus += 1.4f * sign;
-            if (moduleId == ModuleId.CryoFilter) stats.defense += 5f * sign;
-        }
-
-        public void CycleWeapon()
-        {
-            if (stats.unlockedWeapons.Count == 0) return;
-            int idx = stats.unlockedWeapons.IndexOf(stats.activeWeapon);
-            stats.activeWeapon = stats.unlockedWeapons[(idx + 1) % stats.unlockedWeapons.Count];
-            OnCommsAlert?.Invoke($"Weapon Equipped: {FiveSleevesCatalog.Weapons[stats.activeWeapon].displayName}");
-            OnStatsChanged?.Invoke(stats);
-        }
-
-        public void FireActiveWeapon()
-        {
-            WeaponDefinition w = FiveSleevesCatalog.Weapons[stats.activeWeapon];
-            float discount = stats.unlockedSkills.Contains(SkillId.AmberOvercharge) ? 0.7f : 1f;
-            float cost = w.energyCost * discount;
-            if (blasterCooldown > 0f || stats.energy < cost) return;
-
-            blasterCooldown = w.cooldown;
-            stats.energy = Mathf.Max(0f, stats.energy - cost);
-
-            Vector3 origin = weaponMuzzle != null ? weaponMuzzle.position : transform.position + Vector3.up * 1.25f + transform.forward * 0.8f;
-            for (int i = 0; i < w.pellets; i++)
-            {
-                float offsetRatio = w.pellets == 1 ? 0f : (float)i / (w.pellets - 1) - 0.5f;
-                Quaternion rot = Quaternion.AngleAxis(offsetRatio * w.spreadRadians * Mathf.Rad2Deg, Vector3.up) * transform.rotation;
-                Vector3 dir = rot * Vector3.forward;
-
-                if (projectilePrefab != null)
-                {
-                    GameObject proj = Instantiate(projectilePrefab, origin, rot);
-                    if (proj.TryGetComponent<Rigidbody>(out var projRb))
-                    {
-                        projRb.linearVelocity = dir * w.projectileSpeed;
-                    }
-                    Destroy(proj, 1.5f);
-                }
-                else if (Physics.Raycast(origin, dir, out RaycastHit hit, 35f, enemyLayers))
-                {
-                    float dmg = RollDamage(stats.attack * w.damageMultiplier);
-                    hit.collider.SendMessage("ApplyRebindDamage", dmg, SendMessageOptions.DontRequireReceiver);
-                }
-            }
-            OnStatsChanged?.Invoke(stats);
+            if (moduleId == HardwareModuleId.AeroThruster) stats.speedBonus += 1.4f * sign;
+            if (moduleId == HardwareModuleId.CryoFilter) stats.defense += 5f * sign;
         }
 
         public void PerformPhantomDash()
@@ -255,10 +382,7 @@ namespace The5Sleeves
             if (!stats.unlockedSkills.Contains(SkillId.PhantomDash) || dashCooldown > 0f) return;
             dashCooldown = 2.2f;
             dashIframes = 0.42f;
-            if (TryGetComponent<Rigidbody>(out var rb))
-            {
-                rb.AddForce(transform.forward * 19f, ForceMode.VelocityChange);
-            }
+            if (TryGetComponent<Rigidbody>(out var rb)) rb.AddForce(transform.forward * 19f, ForceMode.VelocityChange);
             OnCommsAlert?.Invoke("Phantom Dodge Dash!");
         }
 
@@ -384,11 +508,11 @@ namespace The5Sleeves
             OnStatsChanged?.Invoke(stats);
         }
 
-        public void RegisterElimination(int xpAmount, bool isBoss)
+        public void RegisterElimination(int xpAmount, int cashReward, bool isBoss)
         {
             heatScore = Mathf.Min(15f, heatScore + (isBoss ? 4f : 1f));
             stats.wantedLevel = Mathf.Min(5, Mathf.FloorToInt(heatScore / 2f));
-            if (stats.unlockedSkills.Contains(SkillId.ScavengerInstinct)) stats.shards += 1;
+            stats.cash += cashReward + (stats.unlockedSkills.Contains(SkillId.ScavengerInstinct) ? 20 : 0);
             if (isBoss) stats.skillPoints += 2;
             AwardXp(xpAmount);
         }
@@ -409,6 +533,20 @@ namespace The5Sleeves
                 return Mathf.Round(baseDamage * 1.6f);
             }
             return Mathf.Round(baseDamage);
+        }
+
+        private void DamageConeEnemies(float radius, float damage, float knockback)
+        {
+            Collider[] hits = Physics.OverlapSphere(transform.position + transform.forward * (radius * 0.45f), radius * 0.75f, enemyLayers);
+            foreach (var col in hits)
+            {
+                col.SendMessage("ApplyRebindDamage", damage, SendMessageOptions.DontRequireReceiver);
+                if (col.TryGetComponent<Rigidbody>(out var enemyRb))
+                {
+                    Vector3 push = (col.transform.position - transform.position).normalized;
+                    enemyRb.AddForce(push * knockback, ForceMode.VelocityChange);
+                }
+            }
         }
 
         private void DamageNearbyEnemies(float radius, float damage, float knockback)

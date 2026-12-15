@@ -11,7 +11,7 @@ namespace The5Sleeves
         public WildlifeKind kind;
         public Transform transform;
         public Vector3 homePosition;
-        public float wanderRadius = 12f;
+        public float wanderRadius = 16f;
         public float wanderAngle;
         public float decisionTimer;
         public float speed = 3.2f;
@@ -44,13 +44,22 @@ namespace The5Sleeves
         public bool occupied;
         public float speed;
         public float yaw;
-        public float maxSpeed = 16f;
+        public float maxSpeed = 18f;
         public float patrolPhase;
     }
 
+    [Serializable]
+    public class LootChestAgent
+    {
+        public string id;
+        public Transform transform;
+        public Transform lidPivot;
+        public bool opened;
+    }
+
     /// <summary>
-    /// Drop-in Unity 6 autonomous AI handler for wildlife, story/weather-reactive NPCs,
-    /// autonomous patrol vehicles + drivable vehicles ([E] enter/exit), and hostile combat AI.
+    /// Drop-in Unity 6 autonomous AI handler for wildlife, story/tip NPCs (Villager, Lorekeeper, Scout, Medic, Quartermaster, Sentry),
+    /// 3-tower autonomous patrol vehicles + drivable vehicles ([E] enter/exit), and random Loot Chests.
     /// Mirrors /src/game/aiHandler.ts in the playable web build.
     /// </summary>
     public class WorldAIHandler : MonoBehaviour
@@ -64,14 +73,25 @@ namespace The5Sleeves
         public List<WildlifeAgent> wildlife = new List<WildlifeAgent>();
         public List<FriendlyNpcAgent> friendlyNpcs = new List<FriendlyNpcAgent>();
         public List<VehicleAgent> vehicles = new List<VehicleAgent>();
+        public List<LootChestAgent> lootChests = new List<LootChestAgent>();
 
-        [Header("Vehicle Controls")]
+        [Header("Vehicle & Loot Controls")]
         public float enterVehicleRange = 4.2f;
+        public float openChestRange = 3.2f;
         public float ramDamageThreshold = 7.5f;
 
         private VehicleAgent activeVehicle;
         private float gunshotAlertTimer;
         private Vector3 lastGunshotPosition;
+
+        private static readonly string[] UniverseLoreAndTips = new[]
+        {
+            "2036 Collapse Lore: Five Sleeves containment spires shattered the sky into Ashlands, Hydro-Basins, and Static Storms.",
+            "Cipher Tip: Hold [L] or the Shoot Pad with an SMG/Rifle Module installed for full-auto ballistic fire with zero Sleeve Energy drain.",
+            "Combat Tip: Fight bare-handed [Slot 1] to chain a 4-hit Punch & Kick combo ending in a heavy Spinning Heel Finisher.",
+            "Exploration Tip: Loot Chests across the 3-tower wilderness drop Cash ($), Gun Modules, Skill Points, and Trauma Kits.",
+            "Lorekeeper Note: Ajaye carries the fifth dormant Cipher Sleeve — stabilize the West Relay, East Forge, and North Citadel."
+        };
 
         public void NotifyGunshot(Vector3 origin)
         {
@@ -87,12 +107,36 @@ namespace The5Sleeves
 
             if (Input.GetKeyDown(KeyCode.E))
             {
-                TryToggleNearestVehicle();
+                if (!TryOpenNearestChest())
+                {
+                    TryToggleNearestVehicle();
+                }
             }
 
             UpdateWildlife(dt);
             UpdateFriendlyNpcs(dt);
             UpdateVehicles(dt);
+        }
+
+        private bool TryOpenNearestChest()
+        {
+            foreach (var chest in lootChests)
+            {
+                if (chest.opened || chest.transform == null) continue;
+                if (Vector3.Distance(playerTransform.position, chest.transform.position) <= openChestRange)
+                {
+                    chest.opened = true;
+                    if (chest.lidPivot != null) chest.lidPivot.localRotation = Quaternion.Euler(-66f, 0f, 0f);
+                    int cashDrop = UnityEngine.Random.Range(70, 186);
+                    progression.stats.cash += cashDrop;
+                    progression.stats.chestsOpened++;
+                    progression.stats.medPacks++;
+                    progression.OnCommsAlert?.Invoke($"Loot Chest opened: +${cashDrop} Cash & +1 Med-Pack!");
+                    progression.OnStatsChanged?.Invoke(progression.stats);
+                    return true;
+                }
+            }
+            return false;
         }
 
         private void TryToggleNearestVehicle()
@@ -154,7 +198,7 @@ namespace The5Sleeves
                 }
 
                 float playerDist = Vector3.Distance(pos, playerTransform.position);
-                if (gunshotAlertTimer > 0f && Vector3.Distance(pos, lastGunshotPosition) < 22f)
+                if (gunshotAlertTimer > 0f && Vector3.Distance(pos, lastGunshotPosition) < 24f)
                 {
                     ani.panicTimer = 3.5f;
                 }
@@ -225,7 +269,6 @@ namespace The5Sleeves
                     }
                 }
 
-                // Story/combat reactive Sentries provide covering fire when player fights nearby enemies
                 if (npc.role == NpcRole.Sentry && npc.fireCooldown <= 0f)
                 {
                     Collider[] hits = Physics.OverlapSphere(npc.transform.position, 22f, enemyLayer);
@@ -250,14 +293,9 @@ namespace The5Sleeves
                     float steer = Input.GetAxisRaw("Horizontal");
                     float boost = Input.GetKey(KeyCode.Space) ? 1.35f : 1f;
 
-                    if (Mathf.Abs(throttle) > 0.05f)
-                    {
-                        veh.speed = Mathf.MoveTowards(veh.speed, throttle * veh.maxSpeed * boost, 22f * dt);
-                    }
-                    else
-                    {
-                        veh.speed = Mathf.MoveTowards(veh.speed, 0f, 14f * dt);
-                    }
+                    veh.speed = Mathf.Abs(throttle) > 0.05f
+                        ? Mathf.MoveTowards(veh.speed, throttle * veh.maxSpeed * boost, 22f * dt)
+                        : Mathf.MoveTowards(veh.speed, 0f, 14f * dt);
 
                     if (Mathf.Abs(veh.speed) > 0.6f)
                     {
@@ -279,9 +317,9 @@ namespace The5Sleeves
                 }
                 else if (veh.autonomousPatrol)
                 {
-                    veh.patrolPhase += dt * 0.42f;
-                    float x = veh.homePosition.x + Mathf.Cos(veh.patrolPhase) * 26f;
-                    float z = veh.homePosition.z + Mathf.Sin(veh.patrolPhase * 0.7f) * 18f;
+                    veh.patrolPhase += dt * 0.35f;
+                    float x = veh.homePosition.x + Mathf.Cos(veh.patrolPhase) * 34f;
+                    float z = veh.homePosition.z + Mathf.Sin(veh.patrolPhase * 0.7f) * 24f;
                     Vector3 next = new Vector3(x, veh.homePosition.y, z);
                     Vector3 move = next - veh.transform.position;
                     move.y = 0f;
@@ -296,28 +334,28 @@ namespace The5Sleeves
 
         public string GetStoryDialogue(NpcRole role)
         {
+            if (role == NpcRole.Villager || role == NpcRole.Lorekeeper)
+            {
+                return UniverseLoreAndTips[UnityEngine.Random.Range(0, UniverseLoreAndTips.Length)];
+            }
+
             if (progression.stats.towerStabilized)
             {
                 return role switch
                 {
                     NpcRole.Medic => "Sanctuary Bio-Med: Sector air readings normalised after Tower 01 stabilised.",
-                    NpcRole.Quartermaster => "Armorer Kael: All Rebind weapon blueprints and Battery Packs cleared.",
-                    NpcRole.Sentry => "Sentry: Sector perimeter secure. Autonomous patrols holding.",
-                    _ => "Scout: Safe corridors open across the Crater Outpost and Hydro Docks."
+                    NpcRole.Quartermaster => "Armorer Kael: All firearm modules and melee weapons cleared for Cash requisition.",
+                    NpcRole.Sentry => "Sentry: Sector perimeter secure across all three towers.",
+                    _ => "Scout: Wilderness trails and Loot Chest camps are open across the basin."
                 };
-            }
-
-            if (progression.stats.weather == WeatherKind.AshStorm)
-            {
-                return "Seek Sanctuary shelter or use a Full Trauma Kit [6] / Antidote [N] during Ash Storms.";
             }
 
             return role switch
             {
-                NpcRole.Medic => "Sanctuary Bio-Med: Rest here to purge spores, or carry Full Trauma Kits [6].",
-                NpcRole.Quartermaster => "Armorer Kael: Open [B] Supply Shop for Stamina Surges and Battery Overhauls.",
+                NpcRole.Medic => "Sanctuary Bio-Med: Rest inside Sanctuary to clear spores, or carry Med-Packs & Trauma Kits.",
+                NpcRole.Quartermaster => "Armorer Kael: Spend Cash ($) in the Shop [B] for Katana, Bo Staff, Maul, or Gun Modules.",
                 NpcRole.Sentry => "Sentry: Stay clear of Warden plasma fire — I'll cover you inside range.",
-                _ => "Scout: Take the Hover-Rover [E] north and align all 4 Elemental Pylons."
+                _ => "Scout: Take the Hover-Rover [E] out along the 3-tower highways and hunt Loot Chests."
             };
         }
     }

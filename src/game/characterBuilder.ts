@@ -38,6 +38,10 @@ export interface RigAnimInput {
   wallSide: -1 | 0 | 1;
   attackTimer: number;
   castTimer: number;
+  comboStep?: number;
+  comboStyle?: 'unarmed' | 'katana' | 'bo-staff' | 'blunt-maul' | 'gun';
+  fightMove?: 'lp' | 'mp' | 'hp' | 'lk' | 'mk' | 'hk' | 'throw' | 'special' | 'super' | null;
+  isCrouching?: boolean;
   isBlocking: boolean;
   hitFlashTimer: number;
   elapsed: number;
@@ -282,31 +286,31 @@ function createGliderWingMesh(hex: number, emissiveHex: number): THREE.Group {
   const g = new THREE.Group();
   g.position.set(0, 1.98, -0.05);
 
-  const frameMat = new THREE.MeshStandardMaterial({ color: 0x18181b, metalness: 0.7, roughness: 0.3 });
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x18181b, metalness: 0.75, roughness: 0.28 });
   const wingMat = new THREE.MeshStandardMaterial({
     color: hex,
     emissive: emissiveHex,
-    emissiveIntensity: 0.9,
+    emissiveIntensity: 1.15,
     transparent: true,
-    opacity: 0.78,
+    opacity: 0.84,
     side: THREE.DoubleSide,
-    roughness: 0.2,
+    roughness: 0.18,
   });
 
-  const crossbar = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.8, 8), frameMat);
+  const crossbar = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 2.35, 8), frameMat);
   crossbar.rotation.z = Math.PI / 2;
   g.add(crossbar);
 
-  const leftWing = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.03, 0.56), wingMat);
-  leftWing.position.set(0.48, 0.02, -0.06);
-  leftWing.rotation.y = -0.18;
-  leftWing.rotation.z = 0.08;
+  const leftWing = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.035, 0.68), wingMat);
+  leftWing.position.set(0.62, 0.03, -0.06);
+  leftWing.rotation.y = -0.22;
+  leftWing.rotation.z = 0.09;
   g.add(leftWing);
 
-  const rightWing = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.03, 0.56), wingMat);
-  rightWing.position.set(-0.48, 0.02, -0.06);
-  rightWing.rotation.y = 0.18;
-  rightWing.rotation.z = -0.08;
+  const rightWing = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.035, 0.68), wingMat);
+  rightWing.position.set(-0.62, 0.03, -0.06);
+  rightWing.rotation.y = 0.22;
+  rightWing.rotation.z = -0.09;
   g.add(rightWing);
 
   return g;
@@ -411,11 +415,7 @@ export async function buildCharacterFromConfig(config: CharacterConfig): Promise
       parseInt(config.skinTone.replace('#', ''), 16) || 0x8d5524,
     );
     if (config.weaponModel && config.weaponModel !== 'none') {
-      const weapon = await modelManager.load(config.weaponModel, { scale: 0.75 });
-      if (weapon) {
-        weapon.rotation.y = Math.PI;
-        rig.weaponAnchor.add(weapon);
-      }
+      await swapRigWeapon(rig, config.weaponModel);
     }
     return rig;
   }
@@ -502,11 +502,25 @@ export async function buildCharacterFromConfig(config: CharacterConfig): Promise
   bodyGroup.add(weaponAnchor);
 
   if (config.weaponModel && config.weaponModel !== 'none') {
-    const weapon = await modelManager.load(config.weaponModel, { scale: 0.72 });
-    if (weapon) {
-      weapon.rotation.y = Math.PI;
-      weaponAnchor.add(weapon);
-    }
+    await swapRigWeapon(
+      {
+        root,
+        bodyGroup,
+        leftArm,
+        rightArm,
+        leftLeg,
+        rightLeg,
+        headGroup,
+        sleeveMesh,
+        sleeveGlowLight,
+        weaponAnchor,
+        cipherOrb: null,
+        gliderMesh: null,
+        isProcedural: false,
+        hitMaterials,
+      },
+      config.weaponModel,
+    );
   }
 
   const gliderMesh = createGliderWingMesh(domainInfo.hex, domainInfo.emissiveHex);
@@ -554,14 +568,115 @@ export function setRigDomainColor(rig: ArticulatedCharacter, domain: ElementDoma
   }
 }
 
+function createKatanaMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const handleMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.75 });
+  const guardMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.85, roughness: 0.25 });
+  const bladeMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    emissive: 0x38bdf8,
+    emissiveIntensity: 0.35,
+    metalness: 0.9,
+    roughness: 0.15,
+  });
+
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.28, 8), handleMat);
+  handle.rotation.x = Math.PI / 2;
+  handle.position.z = -0.06;
+
+  const tsuba = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.018, 12), guardMat);
+  tsuba.rotation.x = Math.PI / 2;
+  tsuba.position.z = 0.08;
+
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.055, 0.92), bladeMat);
+  blade.position.set(0, 0.015, 0.55);
+  blade.castShadow = true;
+
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.14, 4), bladeMat);
+  tip.rotation.x = Math.PI / 2;
+  tip.position.set(0, 0.015, 1.07);
+
+  g.add(handle, tsuba, blade, tip);
+  return g;
+}
+
+function createBoStaffMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.55, metalness: 0.18 });
+  const bandMat = new THREE.MeshStandardMaterial({
+    color: 0xf59e0b,
+    emissive: 0xd97706,
+    emissiveIntensity: 0.45,
+    metalness: 0.75,
+    roughness: 0.25,
+  });
+
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.85, 10), woodMat);
+  shaft.rotation.x = Math.PI / 2;
+  shaft.position.z = 0.25;
+  shaft.castShadow = true;
+  g.add(shaft);
+
+  for (const bz of [-0.66, -0.1, 0.6, 1.16]) {
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.06, 10), bandMat);
+    cap.rotation.x = Math.PI / 2;
+    cap.position.z = bz;
+    g.add(cap);
+  }
+  return g;
+}
+
+function createBluntMaulMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const shaftMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.5, metalness: 0.65 });
+  const headMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.35, metalness: 0.85 });
+  const coreMat = new THREE.MeshStandardMaterial({
+    color: 0xf97316,
+    emissive: 0xea580c,
+    emissiveIntensity: 0.95,
+    roughness: 0.2,
+  });
+
+  const haft = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.03, 1.05, 8), shaftMat);
+  haft.rotation.x = Math.PI / 2;
+  haft.position.z = 0.38;
+  haft.castShadow = true;
+
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.24, 0.26), headMat);
+  head.position.z = 0.88;
+  head.castShadow = true;
+
+  const core = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.1, 0.12), coreMat);
+  core.position.z = 0.88;
+
+  g.add(haft, head, core);
+  return g;
+}
+
 export async function swapRigWeapon(rig: ArticulatedCharacter, weaponModelPath: string): Promise<void> {
   while (rig.weaponAnchor.children.length > 0) {
     rig.weaponAnchor.remove(rig.weaponAnchor.children[0]);
   }
   if (!weaponModelPath || weaponModelPath === 'none') return;
-  const weapon = await modelManager.load(weaponModelPath, { scale: rig.isProcedural ? 0.75 : 0.72 });
+  if (weaponModelPath === 'procedural:katana') {
+    rig.weaponAnchor.add(createKatanaMesh());
+    return;
+  }
+  if (weaponModelPath === 'procedural:bo-staff') {
+    rig.weaponAnchor.add(createBoStaffMesh());
+    return;
+  }
+  if (weaponModelPath === 'procedural:blunt-maul') {
+    rig.weaponAnchor.add(createBluntMaulMesh());
+    return;
+  }
+  const isPistol = weaponModelPath.includes('pistol');
+  const isRifle = weaponModelPath.includes('rifle') || weaponModelPath.includes('blaster-d');
+  const targetScale = isPistol ? 0.26 : isRifle ? 0.42 : 0.34;
+  const weapon = await modelManager.load(weaponModelPath, { scale: targetScale });
   if (weapon) {
     weapon.rotation.y = Math.PI;
+    weapon.position.set(0, 0.02, 0.08);
     rig.weaponAnchor.add(weapon);
   }
 }
@@ -602,20 +717,37 @@ export function animateCharacterRig(rig: ArticulatedCharacter, anim: RigAnimInpu
       ? Math.sin(anim.elapsed * 11) * 0.08
       : moving && anim.isGrounded && !anim.isSliding
         ? Math.abs(Math.sin(anim.elapsed * 10)) * 0.06
-        : Math.sin(anim.elapsed * 2.4) * 0.015;
-    const slideDrop = anim.isSliding ? -0.42 : 0;
+        : !anim.isGrounded && !anim.isGliding
+          ? 0.05
+          : Math.sin(anim.elapsed * 2.4) * 0.015;
+    const crouchDrop = anim.isCrouching || anim.isBlocking ? -0.26 : 0;
+    const slideDrop = anim.isSliding ? -0.42 : crouchDrop;
     rig.bodyGroup.position.y = THREE.MathUtils.damp(rig.bodyGroup.position.y, bob + slideDrop, 14, dt);
+    const isHeavySpin = anim.attackTimer > 0 && (anim.fightMove === 'hk' || anim.fightMove === 'super');
+    if (isHeavySpin) {
+      rig.bodyGroup.rotation.y += dt * (anim.fightMove === 'super' ? 14 : 18);
+    } else if (anim.attackTimer > 0 && (anim.fightMove === 'mp' || anim.fightMove === 'hp' || anim.fightMove === 'mk')) {
+      rig.bodyGroup.rotation.y = THREE.MathUtils.damp(rig.bodyGroup.rotation.y, 0.36, 16, dt);
+    } else {
+      rig.bodyGroup.rotation.y = THREE.MathUtils.damp(rig.bodyGroup.rotation.y, 0, 12, dt);
+    }
     const targetTiltX = anim.isSliding
       ? -0.68
       : anim.isGliding
-        ? 0.28
+        ? 0.3
         : anim.isVaulting
           ? 0.65
-          : anim.attackTimer > 0
-            ? 0.25
-            : moving
-              ? 0.08
-              : 0;
+          : !anim.isGrounded
+            ? 0.16
+            : anim.attackTimer > 0
+              ? anim.fightMove === 'hp' || anim.fightMove === 'throw'
+                ? 0.34
+                : 0.22
+              : moving
+                ? 0.08
+                : anim.isCrouching
+                  ? 0.14
+                  : 0;
     rig.bodyGroup.rotation.x = THREE.MathUtils.damp(rig.bodyGroup.rotation.x, targetTiltX, 12, dt);
     return;
   }
@@ -688,14 +820,21 @@ export function animateCharacterRig(rig: ArticulatedCharacter, anim: RigAnimInpu
     targetBodyY = Math.sin(anim.elapsed * 2.2) * 0.012;
   }
 
+  if (anim.isCrouching && anim.isGrounded && !anim.isSliding) {
+    targetBodyY -= 0.24;
+    rig.leftLeg.rotation.x = THREE.MathUtils.damp(rig.leftLeg.rotation.x, -0.72, 14, dt);
+    rig.rightLeg.rotation.x = THREE.MathUtils.damp(rig.rightLeg.rotation.x, 0.55, 14, dt);
+  }
+
   rig.bodyGroup.rotation.x = THREE.MathUtils.damp(rig.bodyGroup.rotation.x, targetBodyX, 12, dt);
   rig.bodyGroup.position.y = THREE.MathUtils.damp(rig.bodyGroup.position.y, targetBodyY, 14, dt);
 
   // Combat overrides
   if (anim.isBlocking) {
-    rig.leftArm.rotation.x = -1.15;
-    rig.leftArm.rotation.z = -0.45;
-    rig.rightArm.rotation.x = -1.05;
+    rig.leftArm.rotation.x = -1.25;
+    rig.leftArm.rotation.z = -0.52;
+    rig.rightArm.rotation.x = -1.15;
+    rig.rightArm.rotation.z = 0.45;
   } else if (!anim.isGliding) {
     rig.leftArm.rotation.z = THREE.MathUtils.damp(rig.leftArm.rotation.z, 0.08, 12, dt);
     rig.rightArm.rotation.z = THREE.MathUtils.damp(rig.rightArm.rotation.z, -0.08, 12, dt);
@@ -703,13 +842,125 @@ export function animateCharacterRig(rig: ArticulatedCharacter, anim: RigAnimInpu
 
   if (anim.castTimer > 0) {
     // Extend LEFT FOREARM (the Sleeve arm!) forward when channeling elemental power
-    rig.leftArm.rotation.x = -1.45;
-    rig.leftArm.rotation.z = 0.15;
+    rig.leftArm.rotation.x = -1.52;
+    rig.leftArm.rotation.z = 0.18;
   }
 
   if (anim.attackTimer > 0) {
-    rig.rightArm.rotation.x = -1.55;
-    rig.bodyGroup.rotation.y = Math.sin(anim.attackTimer * 24) * 0.25;
+    const step = anim.comboStep ?? 1;
+    const style = anim.comboStyle ?? 'unarmed';
+    const fm = anim.fightMove ?? null;
+    const swing = Math.sin(anim.attackTimer * 22);
+
+    if (fm === 'lp') {
+      // Crisp Left Jab
+      rig.leftArm.rotation.x = -1.78;
+      rig.rightArm.rotation.x = -0.75;
+      rig.bodyGroup.rotation.y = 0.24;
+    } else if (fm === 'mp') {
+      // Strong Right Cross
+      rig.rightArm.rotation.x = -1.84;
+      rig.leftArm.rotation.x = -0.72;
+      rig.bodyGroup.rotation.y = -0.45;
+    } else if (fm === 'hp') {
+      // Heavy Sleeve Haymaker / Overhead Smash
+      rig.leftArm.rotation.x = -1.95;
+      rig.rightArm.rotation.x = -1.6;
+      rig.bodyGroup.rotation.x = 0.24;
+      rig.bodyGroup.rotation.y = 0.56 * swing;
+    } else if (fm === 'lk') {
+      // Quick Left Snap Kick
+      rig.leftLeg.rotation.x = -1.45;
+      rig.rightLeg.rotation.x = 0.18;
+      rig.leftArm.rotation.x = -0.95;
+      rig.rightArm.rotation.x = -0.95;
+      rig.bodyGroup.rotation.x = -0.14;
+    } else if (fm === 'mk') {
+      // Driving Right Thrust Kick
+      rig.rightLeg.rotation.x = -1.65;
+      rig.leftLeg.rotation.x = 0.24;
+      rig.leftArm.rotation.x = -1.1;
+      rig.rightArm.rotation.x = -0.6;
+      rig.bodyGroup.rotation.x = -0.22;
+      rig.bodyGroup.rotation.y = -0.28;
+    } else if (fm === 'hk') {
+      // Spinning Heel / Launcher Kick
+      rig.leftLeg.rotation.x = -1.78;
+      rig.rightLeg.rotation.x = 0.26;
+      rig.leftArm.rotation.z = 0.65;
+      rig.rightArm.rotation.z = -0.65;
+      rig.bodyGroup.rotation.y += dt * 18.0;
+    } else if (fm === 'throw') {
+      // Two-Handed Grapple Clinch
+      rig.leftArm.rotation.x = -1.58;
+      rig.rightArm.rotation.x = -1.58;
+      rig.leftArm.rotation.z = -0.22;
+      rig.rightArm.rotation.z = 0.22;
+      rig.bodyGroup.rotation.x = 0.25;
+    } else if (fm === 'special') {
+      // EX Sleeve Blast Lunge
+      rig.leftArm.rotation.x = -1.68;
+      rig.rightArm.rotation.x = -0.45;
+      rig.bodyGroup.rotation.y = 0.34;
+    } else if (fm === 'super') {
+      // 5-Sleeves Super Art Dual Surge Pose
+      rig.leftArm.rotation.x = -2.15;
+      rig.rightArm.rotation.x = -2.15;
+      rig.leftArm.rotation.z = 0.42;
+      rig.rightArm.rotation.z = -0.42;
+      rig.bodyGroup.rotation.y += dt * 14.0;
+    } else if (style === 'unarmed') {
+      if (step === 1) {
+        // Left Jab
+        rig.leftArm.rotation.x = -1.68;
+        rig.rightArm.rotation.x = -0.65;
+        rig.bodyGroup.rotation.y = 0.28 * swing;
+      } else if (step === 2) {
+        // Right Cross Hook
+        rig.rightArm.rotation.x = -1.72;
+        rig.leftArm.rotation.x = -0.7;
+        rig.bodyGroup.rotation.y = -0.42;
+      } else if (step === 3) {
+        // High Snap Kick
+        rig.rightLeg.rotation.x = -1.52;
+        rig.leftLeg.rotation.x = 0.22;
+        rig.leftArm.rotation.x = -1.05;
+        rig.rightArm.rotation.x = -1.05;
+        rig.bodyGroup.rotation.x = -0.22;
+      } else {
+        // Spinning Heel Kick Finisher
+        rig.leftLeg.rotation.x = -1.62;
+        rig.rightLeg.rotation.x = 0.25;
+        rig.leftArm.rotation.z = 0.55;
+        rig.rightArm.rotation.z = -0.55;
+        rig.bodyGroup.rotation.y += dt * 16.5;
+      }
+    } else if (style === 'gun') {
+      // Aim firearm firmly forward
+      rig.rightArm.rotation.x = -1.52;
+      rig.leftArm.rotation.x = -1.1;
+      rig.bodyGroup.rotation.y = -0.14;
+    } else if (style === 'bo-staff') {
+      // Two-handed wide staff sweep
+      rig.rightArm.rotation.x = -1.35 + swing * 0.65;
+      rig.leftArm.rotation.x = -1.25 - swing * 0.45;
+      rig.bodyGroup.rotation.y = swing * 0.55;
+    } else {
+      // Katana / Blunt Maul alternating slash & heavy overhead smash
+      if (step % 2 === 0) {
+        rig.rightArm.rotation.x = -1.85 + swing * 0.75;
+        rig.rightArm.rotation.z = -0.35;
+        rig.bodyGroup.rotation.y = 0.48 * swing;
+      } else {
+        rig.rightArm.rotation.x = -1.65;
+        rig.rightArm.rotation.z = 0.32 * swing;
+        rig.bodyGroup.rotation.y = -0.38;
+      }
+    }
+  } else if (anim.comboStyle === 'gun' && rig.weaponAnchor.children.length > 0) {
+    // Ready pistol/rifle posture only when an admin gun mesh is actually attached
+    rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, -1.35, 10, dt);
+    rig.bodyGroup.rotation.y = THREE.MathUtils.damp(rig.bodyGroup.rotation.y, 0, 12, dt);
   } else {
     rig.bodyGroup.rotation.y = THREE.MathUtils.damp(rig.bodyGroup.rotation.y, 0, 12, dt);
   }

@@ -3,16 +3,18 @@ using UnityEngine;
 namespace The5Sleeves
 {
     /// <summary>
-    /// Drop-in Unity 6 controller for the 5 Biome Zones, 4-Weather Auto-Cycle,
-    /// Post-Collapse Diseases (AshRot, StaticBlight, ChillFever), Sanctuary Cleanse, and Threat Heat Cooldown.
+    /// Drop-in Unity 6 controller for the 6 Biome Zones (Sanctuary, Wilderness, Corridor, Ashlands, HydroBasin, TowerSector),
+    /// 4-Weather Auto-Cycle, Post-Collapse Diseases (AshRot, StaticBlight, ChillFever), Sanctuary Cleanse, and Threat Heat Cooldown.
     /// </summary>
     public class WeatherContagionZoneSystem : MonoBehaviour
     {
         [Header("References")]
         public SleeveProgressionManager progression;
         public Transform sanctuaryCenter;
-        public float sanctuaryRadius = 12.2f;
-        public Vector3 towerCenter = new Vector3(0f, 0f, -20f);
+        public float sanctuaryRadius = 15.5f;
+        public Vector3 northTowerCenter = new Vector3(0f, 0f, -96f);
+        public Vector3 westRelayCenter = new Vector3(-92f, 0f, -18f);
+        public Vector3 eastForgeCenter = new Vector3(92f, 0f, -18f);
 
         [Header("Weather Visuals")]
         public bool autoWeatherCycle = true;
@@ -68,28 +70,28 @@ namespace The5Sleeves
 
                 if (zone == WorldZoneId.Ashlands)
                 {
-                    hazardRate += 4.2f;
+                    hazardRate += 4.0f;
                     candidate = DiseaseKind.AshRot;
                 }
                 else if (zone == WorldZoneId.TowerSector && !stats.towerStabilized)
                 {
-                    hazardRate += 5.0f;
+                    hazardRate += 4.8f;
                     candidate = DiseaseKind.StaticBlight;
                 }
 
                 if (stats.weather == WeatherKind.AshStorm)
                 {
-                    hazardRate += 4.8f;
+                    hazardRate += 4.5f;
                     candidate = DiseaseKind.AshRot;
                 }
                 else if (stats.weather == WeatherKind.Snow)
                 {
-                    hazardRate += 3.2f;
+                    hazardRate += 3.0f;
                     candidate = DiseaseKind.ChillFever;
                 }
                 else if (stats.weather == WeatherKind.Rain)
                 {
-                    hazardRate += 1.8f;
+                    hazardRate += 1.6f;
                     candidate = DiseaseKind.ChillFever;
                 }
 
@@ -144,15 +146,22 @@ namespace The5Sleeves
 
         private WorldZoneId ResolveZone(Vector3 pos)
         {
-            Vector3 sanctuaryPos = sanctuaryCenter != null ? sanctuaryCenter.position : new Vector3(0f, 0f, 14f);
-            if (Vector2.Distance(new Vector2(pos.x, pos.z), new Vector2(sanctuaryPos.x, sanctuaryPos.z)) <= sanctuaryRadius)
+            Vector3 sanctuaryPos = sanctuaryCenter != null ? sanctuaryCenter.position : new Vector3(0f, 0f, 26f);
+            Vector2 p2 = new Vector2(pos.x, pos.z);
+            if (Vector2.Distance(p2, new Vector2(sanctuaryPos.x, sanctuaryPos.z)) <= sanctuaryRadius)
             {
                 return WorldZoneId.Sanctuary;
             }
-            if (pos.z < towerCenter.z + 11f) return WorldZoneId.TowerSector;
-            if (pos.x < -11f) return WorldZoneId.Ashlands;
-            if (pos.x > 11f) return WorldZoneId.HydroBasin;
-            return WorldZoneId.Corridor;
+            if (Vector2.Distance(p2, new Vector2(northTowerCenter.x, northTowerCenter.z)) <= 28f ||
+                Vector2.Distance(p2, new Vector2(westRelayCenter.x, westRelayCenter.z)) <= 24f ||
+                Vector2.Distance(p2, new Vector2(eastForgeCenter.x, eastForgeCenter.z)) <= 24f)
+            {
+                return WorldZoneId.TowerSector;
+            }
+            if (pos.x < -36f) return WorldZoneId.Ashlands;
+            if (pos.x > 36f) return WorldZoneId.HydroBasin;
+            if (Mathf.Abs(pos.x) <= 18f && pos.z < 12f && pos.z > -75f) return WorldZoneId.Corridor;
+            return WorldZoneId.Wilderness;
         }
     }
 }
