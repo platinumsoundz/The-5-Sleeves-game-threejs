@@ -21,6 +21,9 @@ interface PauseMenuProps {
   onQuitToTitle: () => void;
   /** Save-first Return to Guild (exact-origin bridge; preview otherwise). */
   onReturnToGuild?: () => void;
+  /** Unsaved live match/run at risk (exitGuard.ts): exits confirm first.
+   *  Defaults to fighting mode; App passes the full run-aware value. */
+  exitAtRisk?: boolean;
   /** Story-only extras; omit outside story. */
   onSleeveScreen?: () => void;
   onArmoury?: () => void;
@@ -35,11 +38,12 @@ interface PauseMenuProps {
 export const PauseMenu: React.FC<PauseMenuProps> = ({
   mode, onResume, onSettings, onHowToPlay, onQuitToMenu, onQuitToTitle, onReturnToGuild,
   onSleeveScreen, onArmoury, onFieldSystems, onStoryScene, onPhoto,
-  touchControls = 'auto', onTouchControlsChange, activeInput = 'keyboard',
+  touchControls = 'auto', onTouchControlsChange, activeInput = 'keyboard', exitAtRisk,
 }) => {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const resumeRef = useRef<HTMLButtonElement | null>(null);
-  const [confirmQuit, setConfirmQuit] = useState<'menu' | 'title' | null>(null);
+  const [confirmQuit, setConfirmQuit] = useState<'menu' | 'title' | 'guild' | null>(null);
+  const atRisk = exitAtRisk ?? mode === 'fighting';
   const [tab, setTab] = useState<PauseTab>('actions');
   useFocusTrap(rootRef, { onEscape: onResume, initialFocusRef: resumeRef });
   const { t } = useI18n();
@@ -109,16 +113,19 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
         {confirmQuit ? (
           <div className="mt-5" role="alertdialog" aria-labelledby="sleeves-pause-quit-q">
             <p id="sleeves-pause-quit-q" className="text-sm text-zinc-100">
-              {confirmQuit === 'title' ? t('pause.quitTitleConfirm') : t('pause.quitMenuConfirm')}
+              {confirmQuit === 'title' ? t('pause.quitTitleConfirm')
+                : confirmQuit === 'guild'
+                  ? 'Return to The Guild? This live match/run ends unrecorded; story progress is saved first.'
+                  : t('pause.quitMenuConfirm')}
             </p>
             <div className="mt-4 flex flex-col gap-2">
               <button
                 type="button"
                 autoFocus
                 className="sleeves-title-btn sleeves-title-btn-danger"
-                onClick={confirmQuit === 'title' ? onQuitToTitle : onQuitToMenu}
+                onClick={confirmQuit === 'title' ? onQuitToTitle : confirmQuit === 'guild' ? onReturnToGuild : onQuitToMenu}
               >
-                {confirmQuit === 'title' ? t('pause.quitToTitle') : t('pause.quitToMenu')}
+                {confirmQuit === 'title' ? t('pause.quitToTitle') : confirmQuit === 'guild' ? 'Return to Guild' : t('pause.quitToMenu')}
               </button>
               <button type="button" className="sleeves-title-btn sleeves-title-btn-ghost" onClick={() => setConfirmQuit(null)}>
                 {t('pause.keepPlaying')}
@@ -161,20 +168,24 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
             <button type="button" onClick={onHowToPlay} className="sleeves-title-btn">
               <GraduationCap aria-hidden="true" className="h-5 w-5" /> {t('title.howToPlay')}
             </button>
-            <ReturnToGuildButton onReturn={onReturnToGuild} className="sleeves-title-btn" />
+            <ReturnToGuildButton
+              onReturn={atRisk ? () => setConfirmQuit('guild') : onReturnToGuild}
+              className="sleeves-title-btn"
+            />
             {/* Exit actions last, full-width 52px. Confirm only where
-                unsaved progress is at risk (live fighting match/run);
-                story/customizer save first in App, so exit directly. */}
+                unsaved progress is at risk (exitGuard: live match or
+                unbanked arena/boss/raid run); story/customizer save
+                first in App, so they exit directly. */}
             <button
               type="button"
-              onClick={() => (mode === 'fighting' ? setConfirmQuit('menu') : onQuitToMenu())}
+              onClick={() => (atRisk ? setConfirmQuit('menu') : onQuitToMenu())}
               className="sleeves-title-btn sleeves-title-btn-ghost"
             >
               <Home aria-hidden="true" className="h-5 w-5" /> {t('pause.quitToMenu')}
             </button>
             <button
               type="button"
-              onClick={() => (mode === 'fighting' ? setConfirmQuit('title') : onQuitToTitle())}
+              onClick={() => (atRisk ? setConfirmQuit('title') : onQuitToTitle())}
               className="sleeves-title-btn sleeves-title-btn-ghost"
             >
               <Home aria-hidden="true" className="h-5 w-5" /> {t('pause.quitToTitle')}

@@ -9,6 +9,7 @@ import {
   atlasMapMarkers,
   atlasPointPercent,
   atlasToDiorama,
+  dioramaToAtlas,
   fastTravelDestinations,
 } from '../game/atlasMirror';
 import { REGION_DRESSING, REGION_DRESSING_TOTALS } from '../game/regionDressing';
@@ -19,6 +20,10 @@ import { NAV_MAP_REGIONS, handoverMediaUri, navMapSlot, type NavMapRegion } from
 import {
   dioramaDiscPercent, headingDegFromYaw, tacticalDiameterPercent, tacticalPercent,
 } from '../game/mapProjection';
+import {
+  ROUTE_DESTINATIONS, ROUTE_PIN_EVENT, formatEta, loadRoutePin,
+  planSpokeRoute, saveRoutePin,
+} from '../game/routePlanner';
 
 type MapTab = 'tactical' | 'atlas' | 'regions';
 
@@ -81,6 +86,19 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
   const [navRegion, setNavRegion] = useState<NavMapRegion>('whole');
   const [navFailed, setNavFailed] = useState(false);
   const [travelNotice, setTravelNotice] = useState('');
+  const [routeDestId, setRouteDestId] = useState<string>(
+    () => loadRoutePin(typeof localStorage !== 'undefined' ? localStorage : null)?.id ?? 'tower-wind');
+  const [pinnedId, setPinnedId] = useState<string | null>(
+    () => loadRoutePin(typeof localStorage !== 'undefined' ? localStorage : null)?.id ?? null);
+  const routePlan = planSpokeRoute(
+    dioramaToAtlas({ x: minimap.playerX, z: minimap.playerZ }), routeDestId,
+    { firstTowerStabilised: fastTravel?.towerStabilized });
+  const toggleRoutePin = () => {
+    const next = pinnedId === routeDestId ? null : routeDestId;
+    saveRoutePin(next, typeof localStorage !== 'undefined' ? localStorage : null);
+    setPinnedId(next);
+    window.dispatchEvent(new Event(ROUTE_PIN_EVENT));
+  };
   const navUri = handoverMediaUri(navMapSlot(navRegion));
   useFocusTrap(panelRef, { onEscape: onClose });
   const activeZone = WORLD_ZONES[stats.zoneId];
@@ -137,7 +155,7 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
               role="tab"
               aria-selected={tab === entry.id}
               onClick={() => setTab(entry.id)}
-              className={`min-h-10 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+              className={`min-h-11 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
                 tab === entry.id
                   ? 'border-emerald-400 bg-emerald-950/60 text-emerald-200'
                   : 'border-zinc-800 bg-zinc-900/75 text-zinc-400 hover:text-zinc-200'
@@ -588,6 +606,59 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
                   </ul>
                   {travelNotice && (
                     <p className="mt-2 text-[11px] text-amber-200" role="status">{travelNotice}</p>
+                  )}
+                  <h5 className="mt-4 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                    Spoke route planner — walk the road
+                  </h5>
+                  <label className="mt-1 block text-[11px] text-zinc-400" htmlFor="route-destination">
+                    Destination (Blueprint A settlements r2,300 · towers r3,700)
+                  </label>
+                  <select
+                    id="route-destination"
+                    className="sleeves-select mt-1 min-h-11 w-full"
+                    value={routeDestId}
+                    onChange={(e) => setRouteDestId(e.target.value)}
+                  >
+                    {ROUTE_DESTINATIONS.map((dest) => (
+                      <option key={dest.id} value={dest.id}>
+                        {dest.label}{dest.region === 'dark' ? ' — Darkness-spirit identity, not a domain' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  {routePlan && (
+                    <div className="mt-2 text-[11px] leading-relaxed text-zinc-300" role="status">
+                      {routePlan.arrived
+                        ? <p>You are at {routePlan.destination.label}.</p>
+                        : (
+                          <>
+                            <ol className="list-decimal space-y-0.5 pl-4">
+                              {routePlan.legs.map((leg, i) => (
+                                <li key={i}>
+                                  {leg.fromLabel} → {leg.toLabel}: {leg.cardinal} {leg.bearingDeg}° · {leg.distance.toLocaleString()}m
+                                </li>
+                              ))}
+                            </ol>
+                            <p className="mt-1 tabular-nums">
+                              Total {routePlan.totalDistance.toLocaleString()}m · walk {formatEta(routePlan.etaSec.walk)}
+                              {' '}· sprint-cycle on road {formatEta(routePlan.etaSec.sprintCycle)}
+                              {' '}· mount gallop {formatEta(routePlan.etaSec.mountGallop)}
+                            </p>
+                          </>
+                        )}
+                      {routePlan.notes.map((note) => (
+                        <p key={note} className="text-zinc-500">{note}</p>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={toggleRoutePin}
+                        aria-pressed={pinnedId === routeDestId}
+                        className="sleeves-chip mt-2 min-h-11"
+                      >
+                        {pinnedId === routeDestId
+                          ? `◆ Waypoint pinned: ${routePlan.destination.label} — tap to clear`
+                          : `◆ Pin waypoint: ${routePlan.destination.label} (minimap guidance only)`}
+                      </button>
+                    </div>
                   )}
                   <p className="mt-2 text-[11px] leading-relaxed text-zinc-400">
                     Coordinates are the locked Blueprint A values. Discovery is physical —

@@ -66,8 +66,10 @@ check(inOrder(src('src/components/MainMenu.tsx'), ["onSelectMode('story')", "onS
   'MainMenu.tsx play modes in spec order');
 check(inOrder(src('src/components/PauseMenu.tsx'), ['onResume', 'Quick Settings (FPS / Audio / Controls)', 'onHowToPlay', 'ReturnToGuildButton', "setConfirmQuit('menu')", "setConfirmQuit('title')"]),
   'PauseMenu.tsx: Resume, Quick Settings, Help, Return to Guild, Exit last');
-check(src('src/components/PauseMenu.tsx').includes("mode === 'fighting' ? setConfirmQuit('title') : onQuitToTitle()"),
-  'pause exit confirm only for live fighting (unsaved match); story saves first, exits directly');
+check(src('src/components/PauseMenu.tsx').includes("atRisk ? setConfirmQuit('title') : onQuitToTitle()")
+  && src('src/components/PauseMenu.tsx').includes("setConfirmQuit('guild')")
+  && src('src/App.tsx').includes('unsavedExitRisk({'),
+  'pause/QS exit confirm only at unsaved risk (exitGuard: live match or unbanked run); story saves first, exits directly');
 check(src('src/components/ReturnToGuildButton.tsx').includes('Return to Guild (preview)')
   && src('src/components/ReturnToGuildButton.tsx').includes('isGuildBridgeActive()')
   && src('src/components/ReturnToGuildButton.tsx').includes('disabled={!active}'),
@@ -119,7 +121,7 @@ const drift = [];
 const panel = src('src/components/PresentationPanel.tsx');
 if (!/fpsCap|Frame Rate|Display & Performance/.test(panel)) drift.push('PresentationPanel.tsx: no Display & Performance (FPS) / Controls section yet');
 for (const f of ['src/components/StoryHUD.tsx', 'src/components/FightingHUD.tsx', 'src/components/Minimap.tsx']) {
-  if (src(f).includes('zinc-950')) drift.push(`${f}: zinc HUD panels instead of universal glass tokens`);
+  if (src(f).includes('bg-zinc-950')) drift.push(`${f}: zinc HUD panels instead of universal glass tokens`);
 }
 if (/\.sleeves-pause-btn\{[^}]*top:56%/.test(css)) drift.push('index.css: pause chip right-middle, spec is top-right');
 console.log(`drift (${drift.length}, coordinator):`);

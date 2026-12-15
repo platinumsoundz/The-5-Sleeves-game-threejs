@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { MinimapSnapshot } from '../types/game';
 import {
   ATLAS_DISC,
@@ -15,6 +15,9 @@ import {
   dioramaDungeonEntrance,
 } from '../game/atlasMirror';
 import { BLUEPRINT_MARKER_LEGEND } from '../game/blueprintWorld';
+import { dioramaToAtlas } from '../game/atlasMirror';
+import { guidanceTo } from '../game/handoverSystems';
+import { ROUTE_PIN_EVENT, loadRoutePin } from '../game/routePlanner';
 
 interface MinimapProps {
   snapshot: MinimapSnapshot;
@@ -69,6 +72,24 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null })
   // Exact Blueprint A whole-disc navigation image under the drawn disc;
   // on error the drawn SVG remains (never blank).
   const [navFailed, setNavFailed] = useState(false);
+  // Route-planner pin (WorldMapModal): guidance only, never travel.
+  const [routePin, setRoutePin] = useState(
+    () => loadRoutePin(typeof localStorage !== 'undefined' ? localStorage : null));
+  useEffect(() => {
+    const refresh = () => setRoutePin(
+      loadRoutePin(typeof localStorage !== 'undefined' ? localStorage : null));
+    window.addEventListener(ROUTE_PIN_EVENT, refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener(ROUTE_PIN_EVENT, refresh);
+      window.removeEventListener('storage', refresh);
+    };
+  }, []);
+  const pinDisc = routePin ? atlasPointPercent(routePin.position) : null;
+  const pinGuidance = routePin
+    ? guidanceTo(dioramaToAtlas({ x: snapshot.playerX, z: snapshot.playerZ }),
+        routePin.position, headingDegFromYaw(snapshot.playerYaw))
+    : null;
   const navUri = handoverMediaUri(navMapSlot('whole'));
   const headingDeg = headingDegFromYaw(snapshot.playerYaw);
   const playerDisc = dioramaDiscPercent(snapshot.playerX, snapshot.playerZ);
@@ -348,6 +369,14 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null })
               ⌂
             </text>
           )}
+          {routePin && pinDisc && (
+            <text x={pinDisc.xPercent} y={pinDisc.yPercent} textAnchor="middle"
+              dominantBaseline="central" fontSize={8}
+              className="fill-amber-300 stroke-zinc-900" strokeWidth={0.4}>
+              <title>{`Waypoint: ${routePin.label}`}</title>
+              ◆
+            </text>
+          )}
           {/* Player, projected at diorama scale onto the disc */}
           <g transform={`translate(${playerDisc.xPercent} ${playerDisc.yPercent}) rotate(${headingDeg})`}>
             <polygon points="0,-3.4 2.2,2.6 0,1.4 -2.2,2.6" className="fill-white stroke-zinc-900" strokeWidth={0.5}>
@@ -358,6 +387,10 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null })
         </div>
         <span className="mt-0.5 px-1 text-center text-[9px] leading-tight text-cyan-100/60">
           Training Yard centre · £ shop/safe · ▲ camp · ⬢ cave · ⌂ home · white arrow = you · Dark ≠ domain
+          {routePin && pinGuidance && (
+            <> · ◆ {routePin.label}: {pinGuidance.arrived ? 'arrived'
+              : `${pinGuidance.cardinal} ${Math.round(pinGuidance.distance).toLocaleString()}m`}</>
+          )}
         </span>
       </div>
     </div>

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Home, X } from 'lucide-react';
 import { ReturnToGuildButton } from './ReturnToGuildButton';
+import { exitConfirmStep, type ExitAction } from '../game/exitGuard';
 import type { FightingState, PlayerStats } from '../types/game';
 import {
   ACHIEVEMENTS,
@@ -195,6 +196,9 @@ interface Props {
   /** Quick Settings exit actions (save-first, App-owned). */
   onExitGame?: () => void;
   onReturnToGuild?: () => void;
+  /** Unsaved live match/run at risk (exitGuard.ts): Quick Settings
+   *  exits arm a per-action second tap; otherwise one tap, save-first. */
+  exitAtRisk?: boolean;
 }
 
 const TABS: { id: PanelTab; labelKey: MessageKey }[] = [
@@ -211,9 +215,17 @@ export const PresentationPanel: React.FC<Props> = ({
   tab, onTabChange, onClose, settings, onSettingsChange, stats, fightState,
   carriedAchievementIds = [], dailyLogin, onClaimDailyLogin, dailyLoginNotice,
   activeCheatIds = [], cheatAssisted = false, onToggleCheat, frozenAchievementIds = null, mode = 'menu',
-  onExitGame, onReturnToGuild,
+  onExitGame, onReturnToGuild, exitAtRisk = false,
 }) => {
   const [codexId, setCodexId] = useState(CODEX[0].id);
+  const [armedExit, setArmedExit] = useState<ExitAction | null>(null);
+  // Leaving the settings tab disarms any pending exit confirm.
+  useEffect(() => { if (tab !== 'settings') setArmedExit(null); }, [tab]);
+  const guardedExit = (action: ExitAction, run?: () => void) => () => {
+    const step = exitConfirmStep({ armedAction: armedExit, action, atRisk: exitAtRisk });
+    setArmedExit(step.armedAction);
+    if (step.proceed) run?.();
+  };
   // Ported trackers (codex/journal/daily/achievements): persisted read
   // state + progress, reconciled idempotently from live stats on open.
   const [codexState, setCodexState] = useState(() => loadCodexState());
@@ -524,10 +536,22 @@ export const PresentationPanel: React.FC<Props> = ({
             </div>
             {(onExitGame || onReturnToGuild) && (
               <div className="flex flex-col gap-2 border-t border-cyan-400/20 pt-4" aria-label="Quick Settings exit actions">
-                <ReturnToGuildButton onReturn={onReturnToGuild} className="sleeves-title-btn" />
+                {armedExit && (
+                  <p className="sleeves-note" role="alert">
+                    Unsaved live match/run progress will be lost. Tap the same
+                    exit again to confirm — story progress is saved first.
+                  </p>
+                )}
+                <ReturnToGuildButton
+                  onReturn={guardedExit('return-guild', onReturnToGuild)}
+                  className="sleeves-title-btn"
+                />
                 {onExitGame && (
-                  <button type="button" onClick={onExitGame} className="sleeves-title-btn sleeves-title-btn-ghost" aria-label="Exit Game: save story progress and go to the title screen">
-                    <Home aria-hidden="true" className="h-5 w-5" /> Exit Game (save &amp; title screen)
+                  <button type="button" onClick={guardedExit('exit-game', onExitGame)} className="sleeves-title-btn sleeves-title-btn-ghost" aria-label={armedExit === 'exit-game' ? 'Tap again to exit game: unsaved match progress will be lost' : 'Exit Game: save story progress and go to the title screen'}>
+                    <Home aria-hidden="true" className="h-5 w-5" />
+                    {armedExit === 'exit-game'
+                      ? 'Tap again to Exit Game — unsaved match/run lost'
+                      : 'Exit Game (save & title screen)'}
                   </button>
                 )}
               </div>

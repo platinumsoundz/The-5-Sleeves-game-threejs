@@ -1,0 +1,5 @@
+# The 5 Sleeves — Correct Moving Logo (2026-12-15)
+Logo 1 Book One cover lettering, picked by platinum 2026-12-15, cloud residue cleaned, cyan circled 5. Brush logo superseded/replaced.
+Assets: `the-5-sleeves-logo.png` (static transparent 2400x900), `the-5-sleeves-logo-purple.png` (purple glow backdrop), `the-5-sleeves-logo-glow.png` (transparent purple halo), `the-5-sleeves-logo-animated.webm` (VP9 alpha_mode=1, 1280x720, 6s loop: centre takeover -> minimise bottom corner -> pop centre), `the-5-sleeves-logo-animated.png` (APNG), `the-5-sleeves-logo-animated-purple.webm`, `the-5-sleeves-logo-animated-glow.webm`.
+Use on title/main-menu screens. Reduced-motion: static PNG. Local only, not pushed.
+SHA256[:12]: {"the-5-sleeves-logo.png": "4a73b4bf98dd", "the-5-sleeves-logo-purple.png": "8f80be22e6ee", "the-5-sleeves-logo-glow.png": "989d5d20732c", "the-5-sleeves-logo-animated.webm": "342ff473cc61", "the-5-sleeves-logo-animated.png": "869cf1faab37", "the-5-sleeves-logo-animated-purple.webm": "eb010d9fbe6d", "the-5-sleeves-logo-animated-glow.webm": "5d6db46830d2"}

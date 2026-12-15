@@ -43,7 +43,9 @@
     "check:live-stations": "node scripts/check-live-stations.mjs",
     "check:tower-ascent": "node scripts/check-tower-ascent.mjs",
     "check:tower-camera": "node scripts/check-tower-camera.mjs",
-    "check:studio-art-interchange": "node scripts/check-studio-art-interchange.mjs"
+    "check:studio-art-interchange": "node scripts/check-studio-art-interchange.mjs",
+    "check:route-planner": "node scripts/check-route-planner.mjs",
+    "check:exit-guard": "node scripts/check-exit-guard.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.475.0",

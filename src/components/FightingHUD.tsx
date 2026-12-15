@@ -328,7 +328,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                       className={`rounded-xl border p-3 text-left text-xs font-semibold transition ${
                         stageId === st.id
                           ? 'border-emerald-400 bg-emerald-950/50 text-emerald-300'
-                          : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200'
+                          : 'border-cyan-300/30 bg-indigo-950/80 text-zinc-400 hover:text-zinc-200'
                       }`}
                     >
                       {st.name}
@@ -421,7 +421,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-2 sm:p-4 md:p-6">
       {/* Top Arcade HUD — fits cleanly inside 360px+ phones */}
       <div className="mx-auto w-full max-w-5xl space-y-1.5">
-        <div className="pointer-events-auto flex items-center gap-2 rounded-2xl border border-zinc-800 bg-zinc-950/90 p-2 shadow-xl sm:gap-3 sm:p-3">
+        <div className="pointer-events-auto flex items-center gap-2 rounded-2xl border sleeves-hud-panel p-2 shadow-xl sm:gap-3 sm:p-3">
           {/* P1 Health & Super Gauge */}
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-1 text-[11px] font-bold sm:text-xs">
@@ -525,7 +525,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                 type="button"
                 onClick={onOpenPause}
                 aria-label="Pause (Escape)"
-                className="flex min-h-9 items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-950/92 px-2.5 py-1 text-[11px] font-bold text-white hover:border-cyan-400"
+                className="flex min-h-9 items-center gap-1 rounded-lg border sleeves-hud-panel px-2.5 py-1 text-[11px] font-bold text-white hover:border-cyan-400"
               >
                 ☰ Pause
               </button>
@@ -535,7 +535,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                 <button
                   type="button"
                   onClick={() => setMovesOpen(true)}
-                  className="flex min-h-9 items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-950/92 px-2.5 py-1 text-[11px] font-semibold text-zinc-200"
+                  className="flex min-h-9 items-center gap-1 rounded-lg border sleeves-hud-panel px-2.5 py-1 text-[11px] font-semibold text-zinc-200"
                 >
                   <BookOpen className="h-3.5 w-3.5 text-emerald-400" />
                   Moves
@@ -544,7 +544,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                   type="button"
                   aria-pressed={muted}
                   onClick={onToggleMute}
-                  className="flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950/92 p-1.5 text-zinc-300"
+                  className="flex min-h-9 min-w-9 items-center justify-center rounded-lg border sleeves-hud-panel p-1.5 text-zinc-300"
                   aria-label={muted ? t('common.unmute') : t('common.mute')}
                 >
                   {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4 text-emerald-400" />}
@@ -554,7 +554,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
           </div>
 
           {fightState.calloutText && !fightState.bannerText && (
-            <div role="status" className="mx-auto rounded-lg border border-amber-400/60 bg-zinc-950/92 px-3 py-1 text-[11px] font-black tracking-widest text-amber-300 shadow-lg sm:text-xs">
+            <div role="status" className="mx-auto rounded-lg border border-amber-400/60 sleeves-hud-panel px-3 py-1 text-[11px] font-black tracking-widest text-amber-300 shadow-lg sm:text-xs">
               {fightState.calloutText}
             </div>
           )}
@@ -565,7 +565,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                 type="button"
                 onClick={onOpenPhoto}
                 aria-label={t('app.photoLabel')}
-                className="flex min-h-9 items-center rounded-lg border border-zinc-800 bg-zinc-950/92 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 hover:border-cyan-400"
+                className="flex min-h-9 items-center rounded-lg border sleeves-hud-panel px-2.5 py-1 text-[11px] font-semibold text-zinc-200 hover:border-cyan-400"
               >
                 {t('app.photo')}
               </button>
@@ -629,7 +629,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
 
       {fightState.bannerText && (
         <div className="pointer-events-none flex justify-center">
-          <div className="rounded-2xl border border-emerald-400/50 bg-zinc-950/92 px-5 py-4 text-center shadow-2xl sm:px-8">
+          <div className="rounded-2xl border border-emerald-400/50 sleeves-hud-panel px-5 py-4 text-center shadow-2xl sm:px-8">
             <div className="text-2xl font-black tracking-wider text-white sm:text-4xl md:text-5xl">
               {fightState.bannerText}
             </div>
@@ -707,7 +707,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
       {/* Expanded Bottom 6-Button Arcade Bar — visible when touch controls are hidden (Controller / KB+Mouse) */}
       {!touchUi && (
         <div className="mx-auto flex w-full max-w-5xl items-center justify-center">
-          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950/92 px-3 py-2 shadow-xl">
+          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 rounded-xl border sleeves-hud-panel px-3 py-2 shadow-xl">
             <span className="hidden items-center gap-1 rounded-md border border-cyan-500/30 bg-cyan-950/40 px-2 py-1 text-[10px] font-bold uppercase text-cyan-200 sm:inline-flex">
               {activeInput === 'gamepad' ? <Gamepad2 className="h-3.5 w-3.5" aria-hidden="true" /> : <Keyboard className="h-3.5 w-3.5" aria-hidden="true" />}
               {activeInput === 'gamepad' ? 'Pad' : '6-Btn'}

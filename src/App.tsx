@@ -95,6 +95,7 @@ import {
 } from './game/prestige';
 import { StartupOverlay } from './components/StartupOverlay';
 import { cipherAvailable, routeForModeChange, transitionPlan } from './game/handoverSystems';
+import { unsavedExitRisk } from './game/exitGuard';
 import { signatureFor } from './game/combatDepth';
 import { I18nProvider, useI18n } from './i18n/i18n';
 import { formatNumber, translate, type LocaleCode, type MessageKey } from './i18n/locales';
@@ -1196,6 +1197,15 @@ export function App() {
     saveBeforeExit();
     requestGuildExit();
   }, [saveBeforeExit]);
+  // Confirm exits only where save-first cannot preserve progress:
+  // live match or unbanked arena/boss/raid run (exitGuard.ts).
+  const exitAtRisk = unsavedExitRisk({
+    mode,
+    matchLive: mode === 'fighting' && !fightState.winner,
+    arenaRunActive: Boolean(arenaRun && !arenaRun.result),
+    bossRunActive: Boolean(bossRun && !bossRun.results),
+    raidRunActive: Boolean(raidRun && !raidRun.results),
+  });
 
   const handleToggleMute = () => {
     setSettings((prev) => ({ ...prev, muted: !prev.muted }));
@@ -2353,6 +2363,7 @@ export function App() {
           onQuitToMenu={exitToMenu}
           onQuitToTitle={exitToTitle}
           onReturnToGuild={returnToGuild}
+          exitAtRisk={exitAtRisk}
           onSleeveScreen={mode === 'story' ? () => setSleeveOpen(true) : undefined}
           onArmoury={mode === 'story' ? () => { closePause(); setArmouryOpen(true); } : undefined}
           onFieldSystems={mode === 'story' ? () => setFieldOpen(true) : undefined}
@@ -2387,6 +2398,7 @@ export function App() {
           mode={mode}
           onExitGame={exitToTitle}
           onReturnToGuild={returnToGuild}
+          exitAtRisk={exitAtRisk}
         />
       )}
 

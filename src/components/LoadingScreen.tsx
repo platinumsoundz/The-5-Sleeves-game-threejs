@@ -1,5 +1,8 @@
 import React from 'react';
 import { DOMAIN_LIST } from '../game/canon';
+import {
+  collectBootSnapshot, runBootPreflight, summarizeBootChecks,
+} from '../game/bootDiagnostics';
 
 interface LoadingScreenProps {
   progress: number;
@@ -17,6 +20,11 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
   if (!visible) return null;
 
   const clamped = Math.min(100, Math.max(0, Math.round(progress)));
+  // Boot preflight (bootDiagnostics): surface warn/fail only; never gates
+  // startup — a quirky browser still gets to try to play.
+  const bootChecks = runBootPreflight(collectBootSnapshot());
+  const bootSummary = summarizeBootChecks(bootChecks);
+  const bootIssues = bootChecks.filter((c) => c.status !== 'pass');
 
   return (
     <div
@@ -61,6 +69,16 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
         <p className="mt-3 max-w-md text-xs leading-relaxed text-zinc-300 sm:text-sm">
           Rebind stabilises the world; it does not fix it. Preparing Sector 01 terrain, fighters, and spoken dialogue.
         </p>
+        {bootIssues.length > 0 && (
+          <ul className="sleeves-hud-panel mt-4 max-w-md rounded-xl p-3 text-[11px] leading-relaxed" aria-label="Device checks">
+            <li className="font-bold text-amber-200">
+              Device checks: {bootSummary.passed} pass · {bootSummary.warnings.length} warn · {bootSummary.failures.length} fail
+            </li>
+            {bootIssues.map((c) => (
+              <li key={c.id}>{c.status === 'fail' ? '✕' : '⚠'} {c.label}: {c.detail}</li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <div className="relative w-full max-w-xl">
