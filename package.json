@@ -45,7 +45,10 @@
     "check:tower-camera": "node scripts/check-tower-camera.mjs",
     "check:studio-art-interchange": "node scripts/check-studio-art-interchange.mjs",
     "check:route-planner": "node scripts/check-route-planner.mjs",
-    "check:exit-guard": "node scripts/check-exit-guard.mjs"
+    "check:exit-guard": "node scripts/check-exit-guard.mjs",
+    "check:minimap-markers": "node scripts/check-minimap-markers.mjs",
+    "check:title-media": "node scripts/check-title-media.mjs",
+    "check:service-directory": "node scripts/check-service-directory.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.475.0",

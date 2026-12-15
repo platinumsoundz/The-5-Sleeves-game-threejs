@@ -221,6 +221,11 @@ export interface PlayerStats {
   disasterPhase?: string;
   disasterSecondsLeft?: number;
   disasterSheltered?: boolean;
+  /** Engine in-game hour 0..24 (atmospherePlan.hour — the same hour
+   *  shop keepers judge trading by). Null/absent before the first
+   *  atmosphere tick: surfaces must show trading hours with no
+   *  open-now claim rather than invent a clock. */
+  worldHour?: number | null;
   dashCooldown: number;
   /** Sleeve signature (combatDepth.ts) cooldown seconds left; 0 = ready. */
   signatureCooldown: number;
@@ -283,7 +288,7 @@ export interface MinimapSnapshot {
   medPods: { x: number; z: number; ready: boolean }[];
   covers?: { x: number; z: number }[];
   vehicles?: { x: number; z: number; occupied: boolean }[];
-  npcs?: { x: number; z: number; role: NpcRole; id?: string; name?: string; activity?: string; clockLabel?: string }[];
+  npcs?: { x: number; z: number; role: NpcRole; id?: string; name?: string; activity?: string; clockLabel?: string; /** Companions only: nonlethal downed state for map markers. */ downed?: boolean }[];
   wildlife?: { x: number; z: number; kind: WildlifeKind; region?: string; variantId?: string; state?: string }[];
   crates?: { x: number; z: number; opened: boolean }[];
 }

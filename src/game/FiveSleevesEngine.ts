@@ -6913,12 +6913,12 @@ export class FiveSleevesEngine {
             x: this.korbSnapshot()!.x, z: this.korbSnapshot()!.z,
             role: 'scout' as const, id: 'korb',
             name: this.korbSnapshot()!.downed ? 'Korb (down)' : 'Korb',
-            activity: 'companion', clockLabel: '',
+            activity: 'companion', clockLabel: '', downed: this.korbSnapshot()!.downed,
           }] : []),
           ...this.sectorActorSnapshots().map((snap) => ({
             x: snap.x, z: snap.z, role: 'scout' as const, id: snap.id,
             name: snap.downed ? `${snap.name} (down)` : snap.name,
-            activity: 'companion', clockLabel: '',
+            activity: 'companion', clockLabel: '', downed: snap.downed,
           })),
           ...this.world.npcs.map((n) => {
           const now = scheduleAt(n.id, elapsed);
@@ -7417,6 +7417,12 @@ export class FiveSleevesEngine {
         phase: this.disasterState.phase, intensity: this.disasterState.intensity } : null,
     });
     this.atmospherePlan = blendAtmosphere(this.atmospherePlan, target, dt);
+    // Publish the real in-game hour for HUD/map surfaces (service
+    // directory open-now). Same atmospherePlan.hour the shop keeper
+    // judges trading by, so claims cannot disagree with the keeper;
+    // absent/null until this first tick, never an invented clock.
+    // The existing ~12.5Hz hudSync stats emit carries it to React.
+    this.stats.worldHour = this.atmospherePlan.hour;
     this.applyAtmospherePlan(this.atmospherePlan, dt, elapsed);
     // Blueprint polish layer: culling + lit windows/torches/rings
     // answer the same atmosphere plan (darkness/weather/disaster).

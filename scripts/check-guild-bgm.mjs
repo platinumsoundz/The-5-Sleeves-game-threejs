@@ -347,8 +347,8 @@ check(bridgeSrc.includes('export function isGuildBridgeActive')
   && src('src/App.tsx').includes('requestGuildExit()')
   && src('src/components/PauseMenu.tsx').includes('ReturnToGuildButton')
   && src('src/components/TitleScreen.tsx').includes('ReturnToGuildButton')
-  && src('src/components/ReturnToGuildButton.tsx').includes('Return to Guild (preview)'),
-  'Return to Guild always visible on title+pause; live only on exact-origin bridge, preview-labelled otherwise');
+  && src('src/App.tsx').includes('GUILD_PARENT_ORIGIN'),
+  'Return to Guild always visible; exact-origin bridge embedded, canonical navigation standalone');
 check(JSON.parse(src('package.json')).scripts['check:guild-bgm'] === 'node scripts/check-guild-bgm.mjs',
   'package.json check:guild-bgm script');
 

@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Compass, MapPin, ShieldCheck, Skull, X } from 'lucide-react';
-import { MinimapSnapshot, PlayerStats } from '../types/game';
+import { MinimapSnapshot, MissionObjective, PlayerStats } from '../types/game';
 import { DISEASE_INFO, WEATHER_OPTIONS, WORLD_ZONES } from '../game/canon';
 import {
   ATLAS_DISC,
@@ -24,6 +24,15 @@ import {
   ROUTE_DESTINATIONS, ROUTE_PIN_EVENT, formatEta, loadRoutePin,
   planSpokeRoute, saveRoutePin,
 } from '../game/routePlanner';
+import {
+  MINIMAP_MARKER_LEGEND, companionMarkers, friendlyNpcRows, objectiveMarker,
+} from '../game/minimapMarkers';
+import {
+  SERVICE_DIRECTORY_LEGEND, SERVICE_KIND_META, SERVICE_KIND_ORDER,
+  filterServiceEntries, nearestService, serviceOpenState,
+  settlementServiceDirectory, type ServiceKind,
+} from '../game/serviceDirectory';
+import { hourLabel } from '../game/worldAtmosphere';
 
 type MapTab = 'tactical' | 'atlas' | 'regions';
 
@@ -32,8 +41,14 @@ interface WorldMapModalProps {
   minimap: MinimapSnapshot;
   onClose: () => void;
   /** Live gated fast travel (liveStations + handoverSystems judge). */
+  /** Active quest objective marker (minimapMarkers.ts); display only. */
+  missions?: MissionObjective[];
   fastTravel?: import('../game/liveStations').FastTravelView;
   onFastTravel?: (destinationId: string) => { ok: boolean; message: string };
+  /** Real engine in-game hour (stats.worldHour via StoryHUD).
+   *  Null/absent = world clock unavailable: trading hours are shown
+   *  with no open-now claim, never an invented clock. */
+  worldHour?: number | null;
 }
 
 const ATLAS_SETTLEMENT_MARKERS = atlasMapMarkers(['settlement']);
@@ -80,7 +95,7 @@ const TACTICAL_ROADS = ATLAS_ROADS.map((road) => {
   return { id: road.id, label: road.label, start, finish };
 });
 
-export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, onClose, fastTravel, onFastTravel }) => {
+export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, onClose, missions = [], fastTravel, onFastTravel, worldHour = null }) => {
   const panelRef = useRef<HTMLDivElement | null>(null);
   const [tab, setTab] = useState<MapTab>('tactical');
   const [navRegion, setNavRegion] = useState<NavMapRegion>('whole');
@@ -90,9 +105,26 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
     () => loadRoutePin(typeof localStorage !== 'undefined' ? localStorage : null)?.id ?? 'tower-wind');
   const [pinnedId, setPinnedId] = useState<string | null>(
     () => loadRoutePin(typeof localStorage !== 'undefined' ? localStorage : null)?.id ?? null);
+  const [serviceKind, setServiceKind] = useState<'all' | ServiceKind>('all');
+  const [serviceQuery, setServiceQuery] = useState('');
+  const playerAtlas = dioramaToAtlas({ x: minimap.playerX, z: minimap.playerZ });
   const routePlan = planSpokeRoute(
-    dioramaToAtlas({ x: minimap.playerX, z: minimap.playerZ }), routeDestId,
+    playerAtlas, routeDestId,
     { firstTowerStabilised: fastTravel?.towerStabilized });
+  // Settlement service directory (serviceDirectory.ts): guidance only.
+  const serviceDirectory = settlementServiceDirectory(playerAtlas);
+  const visibleServiceIds = new Set(
+    filterServiceEntries(serviceQuery, serviceKind).map((e) => e.placementId));
+  const hasWorldHour = typeof worldHour === 'number'
+    && Number.isFinite(worldHour);
+  const nearest = serviceKind === 'all'
+    ? null : nearestService(serviceKind, playerAtlas, { hour: worldHour });
+  const pinSettlement = (settlementId: string) => {
+    setRouteDestId(settlementId);
+    saveRoutePin(settlementId, typeof localStorage !== 'undefined' ? localStorage : null);
+    setPinnedId(settlementId);
+    window.dispatchEvent(new Event(ROUTE_PIN_EVENT));
+  };
   const toggleRoutePin = () => {
     const next = pinnedId === routeDestId ? null : routeDestId;
     saveRoutePin(next, typeof localStorage !== 'undefined' ? localStorage : null);
@@ -105,6 +137,8 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
   const weatherMeta = WEATHER_OPTIONS.find((w) => w.id === stats.weather) ?? WEATHER_OPTIONS[0];
   const diseaseMeta = DISEASE_INFO[stats.disease];
   const playerPt = mapPercent(minimap.playerX, minimap.playerZ);
+  const objective = objectiveMarker(missions);
+  const companions = companionMarkers(minimap.npcs);
   const headingDeg = headingDegFromYaw(minimap.playerYaw);
   const playerDisc = dioramaDiscPercent(minimap.playerX, minimap.playerZ);
   const towerPt = mapPercent(0, -20);
@@ -340,11 +374,26 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
                   </div>
                 ))}
 
-                {(minimap.npcs ?? []).map((npc, idx) => (
+                {friendlyNpcRows(minimap.npcs).map((npc, idx) => (
                   <div key={`map-npc-${idx}`} className="absolute -translate-x-1/2 -translate-y-1/2" style={mapPercent(npc.x, npc.z)} title={`Friendly NPC (${npc.role})`}>
                     <div className="h-2.5 w-2.5 rounded-full border border-white bg-sky-400" />
                   </div>
                 ))}
+
+                {companions.map((companion) => (
+                  <div key={`map-companion-${companion.id}`} className="absolute -translate-x-1/2 -translate-y-1/2" style={mapPercent(companion.x, companion.z)} title={companion.label}>
+                    <div className={`flex h-5 w-5 items-center justify-center rounded-full border text-[10px] font-extrabold ${companion.downed ? 'border-dashed border-rose-200 bg-rose-950 text-rose-100' : 'border-white bg-teal-500 text-white'}`}>
+                      {companion.downed ? companion.glyph : companion.initial}
+                    </div>
+                  </div>
+                ))}
+
+                {objective && (
+                  <div className="absolute -translate-x-1/2 -translate-y-1/2 text-center" style={mapPercent(objective.dioramaPosition.x, objective.dioramaPosition.z)} title={objective.label}>
+                    <div className="text-lg font-extrabold leading-none text-amber-300 [text-shadow:0_0_4px_#000]">{objective.glyph}</div>
+                    <span className="mt-0.5 block max-w-[110px] text-[10px] font-bold leading-tight text-amber-200">{objective.title}</span>
+                  </div>
+                )}
 
                 {(minimap.vehicles ?? []).map((veh, idx) => (
                   <div key={`map-veh-${idx}`} className="absolute -translate-x-1/2 -translate-y-1/2" style={mapPercent(veh.x, veh.z)} title={veh.occupied ? 'Active Vehicle' : 'Drivable Vehicle [E]'}>
@@ -445,6 +494,7 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
                   <div className="grid grid-cols-2 gap-y-1.5 text-[11px] text-zinc-300">
                     <div className="flex items-center gap-2"><span className="h-2.5 w-2.5 rotate-45 bg-purple-500" />Tower 01</div>
                     <div className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-rose-400" />Hostiles</div>
+                    <div className="col-span-2 flex items-center gap-2">{MINIMAP_MARKER_LEGEND}{objective ? ` — ${objective.title} at ${objective.placeLabel}` : ''}</div>
                     <div className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-sm bg-amber-400" />Elemental Pylons</div>
                     <div className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-teal-400" />Med-Pods</div>
                     <div className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-emerald-400" />Rebind Shards</div>
@@ -479,8 +529,8 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
                     aria-pressed={navRegion === region}
                     onClick={() => { setNavRegion(region); setNavFailed(false); }}
                     className={navRegion === region
-                      ? 'min-h-9 rounded-md border border-cyan-300 bg-cyan-950/60 px-2.5 py-1 text-[11px] font-bold text-cyan-100'
-                      : 'min-h-9 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 hover:border-zinc-500'}
+                      ? 'min-h-11 min-w-11 rounded-md border border-cyan-300 bg-cyan-950/60 px-2.5 py-1 text-[11px] font-bold text-cyan-100'
+                      : 'min-h-11 min-w-11 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 hover:border-zinc-500'}
                   >
                     {region.toUpperCase()}
                   </button>
@@ -667,6 +717,142 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
                     domain, and Cipher has no atlas entry.
                   </p>
                 </div>
+              </div>
+
+              {/* Settlement service directory: every enterable spoke
+                  building (50), what its station fronts, nearest-first.
+                  Guidance only — grants/unlocks/buys/heals nothing. */}
+              <div className="mt-4 border-t border-zinc-800 pt-3">
+                <h5 className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                  Settlement services — nearest first
+                </h5>
+                <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">
+                  {SERVICE_DIRECTORY_LEGEND}. All 50 spoke-settlement buildings are
+                  enterable; stations front existing systems and grant nothing.
+                  Shop trade is in Shards, never credits.
+                </p>
+                <p className="mt-1 text-[11px] leading-relaxed text-zinc-300" role="status">
+                  {hasWorldHour && worldHour !== null
+                    ? `◷ World clock ${hourLabel(worldHour)} — shop open/closed `
+                      + 'below is live at this hour.'
+                    : '◷ World clock unavailable — trading hours shown '
+                      + 'without an open-now claim.'}
+                </p>
+                <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Filter services by kind">
+                  {(['all', ...SERVICE_KIND_ORDER] as const).map((kind) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      aria-pressed={serviceKind === kind}
+                      onClick={() => setServiceKind(kind)}
+                      className={serviceKind === kind
+                        ? 'min-h-11 rounded-md border border-cyan-300 bg-cyan-950/60 px-2.5 py-1 text-[11px] font-bold text-cyan-100'
+                        : 'min-h-11 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 hover:border-zinc-500'}
+                    >
+                      {kind === 'all' ? 'All services'
+                        : `${SERVICE_KIND_META[kind].glyph} ${SERVICE_KIND_META[kind].label}`}
+                    </button>
+                  ))}
+                </div>
+                <label className="mt-2 block text-[11px] text-zinc-400" htmlFor="service-search">
+                  Search services (name, settlement, station, keeper)
+                </label>
+                <input
+                  id="service-search"
+                  type="search"
+                  value={serviceQuery}
+                  onChange={(e) => setServiceQuery(e.target.value)}
+                  placeholder="e.g. forge, infirmary, Wren…"
+                  className="sleeves-select mt-1 min-h-11 w-full"
+                />
+                {nearest && (
+                  <div className="mt-2 rounded-lg border border-cyan-300/30 bg-cyan-950/30 p-2.5 text-[11px] leading-relaxed text-zinc-200" role="status">
+                    <p>
+                      Nearest {SERVICE_KIND_META[nearest.entry.kind].label.toLowerCase()}:{' '}
+                      <strong>{nearest.entry.glyph} {nearest.entry.label}</strong>{' '}
+                      at {nearest.entry.settlementLabel} — {nearest.cardinal}{' '}
+                      {nearest.distance.toLocaleString()}m
+                      {nearest.entry.keeperName ? ` · keeper ${nearest.entry.keeperName}` : ''}
+                      {nearest.entry.hours
+                        ? ` · trades ${nearest.entry.hours.opens}:00–${nearest.entry.hours.closes}:00`
+                          + (nearest.openState.status === 'unknown'
+                            ? '' : ` · ${nearest.openState.label}`)
+                        : ` · ${nearest.openState.label}`}
+                      .
+                    </p>
+                    {nearest.route && !nearest.route.arrived && (
+                      <p className="mt-1 tabular-nums">
+                        Route: {nearest.route.legs.map((leg) =>
+                          `${leg.fromLabel} → ${leg.toLabel} (${leg.cardinal} ${leg.distance.toLocaleString()}m)`).join(' · ')}
+                        {' '}· walk {formatEta(nearest.route.etaSec.walk)}
+                        {' '}· mount gallop {formatEta(nearest.route.etaSec.mountGallop)}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => pinSettlement(nearest.entry.settlementId)}
+                      aria-pressed={pinnedId === nearest.entry.settlementId}
+                      className="sleeves-chip mt-2 min-h-11"
+                    >
+                      {pinnedId === nearest.entry.settlementId
+                        ? `◆ Waypoint pinned: ${nearest.entry.settlementLabel}`
+                        : `◆ Pin waypoint: ${nearest.entry.settlementLabel} (minimap guidance only)`}
+                    </button>
+                  </div>
+                )}
+                {visibleServiceIds.size === 0 ? (
+                  <p className="mt-2 text-[11px] text-zinc-400" role="status">
+                    No settlement service matches that search.
+                  </p>
+                ) : (
+                  <div className="mt-2 grid grid-cols-1 gap-2.5 lg:grid-cols-2">
+                    {serviceDirectory.map((group) => {
+                      const visible = group.services.filter(
+                        (entry) => visibleServiceIds.has(entry.placementId));
+                      if (!visible.length) return null;
+                      return (
+                        <div key={group.settlementId} className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h6 className="text-[11px] font-bold text-zinc-100">
+                              ● {group.settlementLabel}
+                              {group.distance !== null && (
+                                <span className="font-semibold text-zinc-400">
+                                  {' '}· {group.cardinal} {group.distance.toLocaleString()}m
+                                </span>
+                              )}
+                            </h6>
+                            <button
+                              type="button"
+                              onClick={() => pinSettlement(group.settlementId)}
+                              aria-pressed={pinnedId === group.settlementId}
+                              className="sleeves-chip min-h-11"
+                            >
+                              {pinnedId === group.settlementId ? '◆ Pinned' : '◆ Pin route'}
+                            </button>
+                          </div>
+                          <ul className="mt-1.5 space-y-1.5">
+                            {visible.map((entry) => (
+                              <li key={entry.placementId} className="text-[11px] leading-relaxed text-zinc-300">
+                                <span className="font-bold text-zinc-100">
+                                  {entry.glyph} {entry.label}
+                                </span>
+                                {' '}· {entry.station}
+                                {entry.keeperName ? ` · ${entry.keeperName}` : ''}
+                                {entry.hours
+                                  ? ` · ${entry.hours.opens}:00–${entry.hours.closes}:00`
+                                    + (hasWorldHour
+                                      ? ` · ${serviceOpenState(entry, worldHour).label}`
+                                      : '')
+                                  : ' · enterable shelter'}
+                                <span className="block text-zinc-500">{entry.detail}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </section>
           )}

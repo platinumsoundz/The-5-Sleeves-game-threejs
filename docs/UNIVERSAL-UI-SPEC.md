@@ -169,7 +169,7 @@ playtested on device.
 
 ### Conforming
 
-- Title order Play → How to Play → Return to Guild (preview-labelled
+- Title order Play → How to Play → Return to Guild (canonical
   standalone) → Settings, primary/ghost variants, initial focus on
   Choose Mode (`TitleScreen.tsx`); pause order Resume → … → Quick
   Settings → How to Play → Return to Guild → Exit×2, save-first,

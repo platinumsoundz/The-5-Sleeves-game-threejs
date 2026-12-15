@@ -273,3 +273,31 @@ install-prompt UI, Story/Fighting HUD zinc universal-UI drift
 (fivesleeves3d vs fivesleevesthreejs), playtest everything.
 Verdict: NOT retirement-ready yet — feature modules at parity, wiring +
 playtest proof outstanding.
+
+## Objective + companion map markers round 2026-12-15 19:11 GMT (test-checked, not playtested)
+Vertical tower interiors were already done (50/50 buildings, 5 tower
+ground floors + 15 upper landings, crown hatches sealed story-gated)
+and pause/title/quick-settings + exit-guard already verified — not
+redone. Next linked world/map gap closed instead: the active quest
+objective had no marker on any map surface and companions were
+indistinguishable generic NPC dots.
+- `src/game/minimapMarkers.ts`: objective marker from the active
+  mission's existing `atlasId` (same selection as
+  `summariseQuestChain`), exact Blueprint A coords + shared diorama
+  projection + disc percent, ✦ shape+label, `grants:false`,
+  `unlocksTravel:false`; no/forged atlasId (incl. `cipher`, bare
+  `dark`) yields no marker — a location is never invented. Dark
+  objectives carry `domain: null`.
+- Companion markers from engine-tagged snapshot rows (explicit
+  `downed` flag now emitted for Korb/Oscar/Reegan, name-suffix
+  fallback): ◎ ring + initial standing, ✚ cross + revive label
+  downed, deduped, non-finite dropped; generic NPC dots no longer
+  double-plot companions. Lex stays panel/voice only, never plotted.
+- Wired into radar (rim-clamped objective star, companion rings,
+  aria labels, guidance cardinal/distance + downed revive line in
+  the legend) , Blueprint A disc inset (objective star), and the
+  World Map tactical tab (objective star + title, companion rings,
+  Map Key legend) via `StoryHUD` passing `missions` to both.
+Checks: `check-minimap-markers` 31/31 (full suite/build/lint in
+round report). Crown hatch/crystal stays sealed (story-gated);
+no push/merge/deploy.

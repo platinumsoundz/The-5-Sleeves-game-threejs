@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { MinimapSnapshot } from '../types/game';
+import { MinimapSnapshot, MissionObjective } from '../types/game';
 import {
   ATLAS_DISC,
   ATLAS_ROADS,
@@ -18,11 +18,16 @@ import { BLUEPRINT_MARKER_LEGEND } from '../game/blueprintWorld';
 import { dioramaToAtlas } from '../game/atlasMirror';
 import { guidanceTo } from '../game/handoverSystems';
 import { ROUTE_PIN_EVENT, loadRoutePin } from '../game/routePlanner';
+import {
+  MINIMAP_MARKER_LEGEND, companionMarkers, friendlyNpcRows, objectiveMarker,
+} from '../game/minimapMarkers';
 
 interface MinimapProps {
   snapshot: MinimapSnapshot;
   /** Claimed-home marker (baseBuilding.ts) at Blueprint A coords, if any. */
   homeMarker?: { label: string; x: number; z: number } | null;
+  /** Active quest objective marker (minimapMarkers.ts); display only. */
+  missions?: MissionObjective[];
 }
 
 const RADAR_RADIUS = 56;
@@ -68,7 +73,7 @@ const DISC_SERVICES = SPOKES.flatMap((spoke) => {
   ];
 });
 
-export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null }) => {
+export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null, missions = [] }) => {
   // Exact Blueprint A whole-disc navigation image under the drawn disc;
   // on error the drawn SVG remains (never blank).
   const [navFailed, setNavFailed] = useState(false);
@@ -98,6 +103,16 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null })
   // Sector-local Tower 01 beacon (0, -20) — gameplay space, not the
   // Blueprint A Wind Tower atlas coordinate (0, -3700).
   const towerPt = radarOffset(0 - snapshot.playerX, -20 - snapshot.playerZ, RADAR_RADIUS, WORLD_RANGE);
+  const objective = objectiveMarker(missions);
+  const companions = companionMarkers(snapshot.npcs);
+  const objectivePt = objective ? radarOffset(
+    objective.dioramaPosition.x - snapshot.playerX,
+    objective.dioramaPosition.z - snapshot.playerZ,
+    RADAR_RADIUS, WORLD_RANGE) : null;
+  const objectiveGuidance = objective
+    ? guidanceTo(dioramaToAtlas({ x: snapshot.playerX, z: snapshot.playerZ }),
+        objective.atlasPosition, headingDegFromYaw(snapshot.playerYaw))
+    : null;
 
   return (
     <div className="sleeves-glass pointer-events-auto flex flex-col items-center rounded-xl border border-cyan-300/40 p-2 shadow-lg">
@@ -109,7 +124,7 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null })
         className="relative overflow-hidden rounded-full border border-cyan-300/30 bg-indigo-950"
         style={{ width: RADAR_RADIUS * 2, height: RADAR_RADIUS * 2 }}
         role="img"
-        aria-label={`Radar. ${snapshot.enemies.length} hostiles nearby${snapshot.enemies.some((e) => e.isBoss) ? ', including a boss' : ''}. ${snapshot.pylons.filter((py) => py.activated).length} of ${snapshot.pylons.length} elemental pylons activated. Tower 01 marked with a diamond.`}
+        aria-label={`Radar. ${snapshot.enemies.length} hostiles nearby${snapshot.enemies.some((e) => e.isBoss) ? ', including a boss' : ''}. ${snapshot.pylons.filter((py) => py.activated).length} of ${snapshot.pylons.length} elemental pylons activated. Tower 01 marked with a diamond.${objective ? ` Objective: ${objective.title} at ${objective.placeLabel}.` : ''}${companions.length ? ` Companions: ${companions.map((c) => c.downed ? `${c.name} down` : c.name).join(', ')}.` : ''}`}
       >
         <div aria-hidden="true" className="absolute inset-0">
         {/* Crosshair rings */}
@@ -183,8 +198,8 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null })
           );
         })}
 
-        {/* Friendly NPCs & Wildlife */}
-        {(snapshot.npcs ?? []).map((npc, idx) => {
+        {/* Friendly NPCs (companions get ring+initial markers below) & Wildlife */}
+        {friendlyNpcRows(snapshot.npcs).map((npc, idx) => {
           const pt = radarOffset(npc.x - snapshot.playerX, npc.z - snapshot.playerZ, RADAR_RADIUS, WORLD_RANGE);
           if (pt.clamped) return null;
           return (
@@ -260,6 +275,36 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null })
             />
           );
         })}
+
+        {/* Companions: ring + initial, cross when down (never colour alone) */}
+        {companions.map((companion) => {
+          const pt = radarOffset(companion.x - snapshot.playerX, companion.z - snapshot.playerZ, RADAR_RADIUS, WORLD_RANGE);
+          return (
+            <div
+              key={`companion-${companion.id}`}
+              className={`absolute flex h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border text-[8px] font-extrabold leading-none ${
+                companion.downed
+                  ? 'border-dashed border-rose-200 bg-rose-950 text-rose-100'
+                  : 'border-white bg-teal-500 text-white'
+              }`}
+              style={{ left: pt.x, top: pt.y, opacity: pt.clamped ? 0.6 : 1 }}
+              title={companion.label}
+            >
+              {companion.downed ? companion.glyph : companion.initial}
+            </div>
+          );
+        })}
+
+        {/* Active quest objective: star, rim-clamped when out of range */}
+        {objective && objectivePt && (
+          <div
+            className="absolute -translate-x-1/2 -translate-y-1/2 text-[13px] font-extrabold leading-none text-amber-300 [text-shadow:0_0_3px_#000]"
+            style={{ left: objectivePt.x, top: objectivePt.y, opacity: objectivePt.clamped ? 0.75 : 1 }}
+            title={objective.label}
+          >
+            {objective.glyph}
+          </div>
+        )}
 
         {/* Player Arrow */}
         <div
@@ -377,6 +422,14 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null })
               ◆
             </text>
           )}
+          {objective && (
+            <text x={objective.xPercent} y={objective.yPercent} textAnchor="middle"
+              dominantBaseline="central" fontSize={9}
+              className="fill-amber-300 stroke-zinc-900" strokeWidth={0.4}>
+              <title>{objective.label}</title>
+              {objective.glyph}
+            </text>
+          )}
           {/* Player, projected at diorama scale onto the disc */}
           <g transform={`translate(${playerDisc.xPercent} ${playerDisc.yPercent}) rotate(${headingDeg})`}>
             <polygon points="0,-3.4 2.2,2.6 0,1.4 -2.2,2.6" className="fill-white stroke-zinc-900" strokeWidth={0.5}>
@@ -386,7 +439,14 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null })
         </svg>
         </div>
         <span className="mt-0.5 px-1 text-center text-[9px] leading-tight text-cyan-100/60">
-          Training Yard centre · £ shop/safe · ▲ camp · ⬢ cave · ⌂ home · white arrow = you · Dark ≠ domain
+          Training Yard centre · £ shop/safe · ▲ camp · ⬢ cave · ⌂ home · {MINIMAP_MARKER_LEGEND} · white arrow = you · Dark ≠ domain
+          {objective && objectiveGuidance && (
+            <> · {objective.glyph} {objective.title}: {objectiveGuidance.arrived ? 'here'
+              : `${objectiveGuidance.cardinal} ${Math.round(objectiveGuidance.distance).toLocaleString()}m`}</>
+          )}
+          {companions.filter((c) => c.downed).map((c) => (
+            <span key={`down-${c.id}`}> · {c.glyph} {c.name} down — revive</span>
+          ))}
           {routePin && pinGuidance && (
             <> · ◆ {routePin.label}: {pinGuidance.arrived ? 'arrived'
               : `${pinGuidance.cardinal} ${Math.round(pinGuidance.distance).toLocaleString()}m`}</>

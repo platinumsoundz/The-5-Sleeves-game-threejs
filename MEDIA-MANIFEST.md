@@ -35,3 +35,16 @@ via a laptop `git push` / owner binary-capable upload of this tree. Until that
 push lands, GitHub/deployed builds will not contain them even though they are
 present and wired locally. Test-checked (hash-verified), not playtested.
 No push/merge was made by this pass.
+
+## Logo 1 + showcase (wired 2026-12-15, local only)
+
+Logo 1 (Book One lettering, platinum pick) and the five showcase cuts in
+`public/assets/logo/` + `public/assets/showcase/` (own manifests there) are
+catalogued hash/size-pinned in `src/game/titleMedia.ts` and rendered by
+`src/components/TitleMedia.tsx`: animated WebM-alpha loop on the title
+(APNG only without WebM; static PNG under reduced-motion/data-saver;
+text-heading fallback), static logo on the main menu, and a user-initiated
+Watch Showcase player (default 30s Logo 1 cut, all 5 cuts selectable,
+data-saver byte-cost confirm, no title preload). This replaced a fixed
+always-on `<img>` overlay in `index.html` that sat over gameplay.
+Verify: `npm run check:title-media` (54/54). Test-checked, not playtested.

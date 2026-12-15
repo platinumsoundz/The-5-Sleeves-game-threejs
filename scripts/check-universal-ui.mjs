@@ -70,10 +70,10 @@ check(src('src/components/PauseMenu.tsx').includes("atRisk ? setConfirmQuit('tit
   && src('src/components/PauseMenu.tsx').includes("setConfirmQuit('guild')")
   && src('src/App.tsx').includes('unsavedExitRisk({'),
   'pause/QS exit confirm only at unsaved risk (exitGuard: live match or unbanked run); story saves first, exits directly');
-check(src('src/components/ReturnToGuildButton.tsx').includes('Return to Guild (preview)')
+check(src('src/App.tsx').includes('GUILD_PARENT_ORIGIN')
   && src('src/components/ReturnToGuildButton.tsx').includes('isGuildBridgeActive()')
-  && src('src/components/ReturnToGuildButton.tsx').includes('disabled={!active}'),
-  'Return to Guild always visible; live only on exact-origin bridge, labelled preview otherwise');
+  && !src('src/components/ReturnToGuildButton.tsx').includes('disabled={!active}'),
+  'Return to Guild always visible; exact-origin bridge embedded, canonical navigation standalone');
 check(src('src/App.tsx').includes('saveBeforeExit') && src('src/App.tsx').includes('requestGuildExit()')
   && src('src/App.tsx').includes("e.code === 'Home'") && src('src/App.tsx').includes("setPanelTab('settings')"),
   'App: save-before-exit wired; Home key opens Quick Settings');

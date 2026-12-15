@@ -8,7 +8,7 @@
 // every tab closes, or until the page posts { type: 'SKIP_WAITING' } (wire
 // that to an explicit "update ready — reload" prompt, never silently, so a
 // session is never swapped mid-game).
-const VERSION = 'v1';
+const VERSION = 'v2';
 const SHELL_CACHE = `sleeves-threejs-shell-${VERSION}`;
 const RUNTIME_CACHE = `sleeves-threejs-runtime-${VERSION}`;
 const KNOWN_CACHES = [SHELL_CACHE, RUNTIME_CACHE];
@@ -23,6 +23,9 @@ const SHELL = [
   './backgrounds/title-menu-background.webp',
   './backgrounds/title-menu-bg.jpg',
   './backgrounds/loading-screen-gate.jpg',
+  // Static Logo 1 only (131 KB): the animated loop and the 19,769,986 B of
+  // showcase cuts runtime-cache on first use, never precache.
+  './assets/logo/the-5-sleeves-logo.png',
 ];
 
 // Media and Vite-hashed assets are immutable by name: cache-first, never

@@ -8,6 +8,7 @@ import { GameMode, MusicTrackId } from '../types/game';
 import { MUSIC_TRACKS } from '../game/canon';
 import type { PanelTab } from './PresentationPanel';
 import { UnityBackground } from './UnityBackground';
+import { MenuLogo } from './TitleMedia';
 import { useI18n } from '../i18n/i18n';
 import { LOCALES, type LocaleCode } from '../i18n/locales';
 import type { ActiveInputKind } from '../game/inputManager';
@@ -113,6 +114,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   return (
     <div data-menu-root="main-menu" className="sleeves-shell sleeves-scroll-screen pointer-events-auto fixed inset-0 z-20 flex flex-col gap-3 overflow-y-auto px-3 py-3 sm:p-5 md:p-8">
       <UnityBackground context="menu" />
+      <MenuLogo />
 
       {/* Clean Single-Row Top Bar */}
       <div className="relative z-10 mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-2">

@@ -31,7 +31,7 @@ import { soundFX } from './game/audio';
 type FiveSleevesEngine = import('./game/FiveSleevesEngine').FiveSleevesEngine;
 import { MainMenu } from './components/MainMenu';
 import { TitleScreen } from './components/TitleScreen';
-import { requestGuildExit } from './game/guildBridge';
+import { GUILD_PARENT_ORIGIN, requestGuildExit } from './game/guildBridge';
 import { PauseMenu } from './components/PauseMenu';
 import { TouchControls, type TouchAction } from './components/TouchControls';
 import { type ActiveInputKind } from './game/inputManager';
@@ -1195,7 +1195,9 @@ export function App() {
   }, [saveBeforeExit, closePause, settings]);
   const returnToGuild = useCallback(() => {
     saveBeforeExit();
-    requestGuildExit();
+    // Embedded: exact-origin bridge exit. Standalone: navigate to the
+    // canonical Guild origin (guild-world.vercel.app, verified 2026-12-15).
+    if (!requestGuildExit()) window.location.assign(GUILD_PARENT_ORIGIN);
   }, [saveBeforeExit]);
   // Confirm exits only where save-first cannot preserve progress:
   // live match or unbanked arena/boss/raid run (exitGuard.ts).
@@ -1979,6 +1981,7 @@ export function App() {
           onHowToPlay={() => setTutorialOpen(true)}
           onSettings={() => setPanelTab('settings')}
           onReturnToGuild={returnToGuild}
+          reducedMotion={effectiveReducedMotion(settings)}
         />
       )}
 

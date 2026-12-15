@@ -871,7 +871,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
             </div>
 
             <div className="origin-top-right scale-[0.82] sm:scale-100">
-              <Minimap snapshot={minimap} homeMarker={homeMarker} />
+              <Minimap snapshot={minimap} homeMarker={homeMarker} missions={missions} />
             </div>
           </div>
         </div>
@@ -918,7 +918,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
         )}
 
         {/* World Map Modal */}
-        {mapOpen && <WorldMapModal stats={stats} minimap={minimap} onClose={onToggleMap} fastTravel={fastTravel} onFastTravel={onFastTravel} />}
+        {mapOpen && <WorldMapModal stats={stats} minimap={minimap} missions={missions} onClose={onToggleMap} fastTravel={fastTravel} onFastTravel={onFastTravel} worldHour={stats.worldHour ?? null} />}
 
         {/* Skill Tree & Training Modal */}
         {skillsOpen && (
