@@ -8,7 +8,7 @@
 // every tab closes, or until the page posts { type: 'SKIP_WAITING' } (wire
 // that to an explicit "update ready — reload" prompt, never silently, so a
 // session is never swapped mid-game).
-const VERSION = 'v10'; // unlock banking + home-base transactional commits
+const VERSION = 'v11'; // marketplace/guild-social/minigames transactional commits
 const SHELL_CACHE = `sleeves-threejs-shell-${VERSION}`;
 const RUNTIME_CACHE = `sleeves-threejs-runtime-${VERSION}`;
 const KNOWN_CACHES = [SHELL_CACHE, RUNTIME_CACHE];

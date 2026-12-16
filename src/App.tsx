@@ -149,7 +149,8 @@ import {
 } from './game/dailyLogin';
 import { createShareCardBlob } from './game/shareCard';
 import {
-  guildContribution, guildSocialSummary, loadGuildSocial, saveGuildSocial,
+  commitGuildSocialChange, guildContribution, guildSocialStatesEqual,
+  guildSocialSummary, loadGuildSocial, saveGuildSocial,
   type GuildSocialState,
 } from './game/guildSocial';
 import {
@@ -157,7 +158,8 @@ import {
   type SocialDailyState,
 } from './game/socialDaily';
 import {
-  loadMarketplace, marketplaceSummary, saveMarketplace,
+  commitMarketplaceChange, loadMarketplace, marketplaceStatesEqual,
+  marketplaceSummary, saveMarketplace,
   type MarketplaceState,
 } from './game/marketplace';
 import {
@@ -183,7 +185,8 @@ import {
   recordSummon, saveMounts, selectMount, type MountState,
 } from './game/mounts';
 import {
-  loadMinigamesBest, minigamesSummary, saveMinigamesBest, type MinigamesBest,
+  commitMinigamesBest, loadMinigamesBest, minigamesBestEqual,
+  minigamesSummary, saveMinigamesBest, type MinigamesBest,
 } from './game/minigames';
 import {
   loadNpcStory, saveNpcStory, type NpcStoryState,
@@ -2137,9 +2140,19 @@ export function App() {
     const storedWardrobe = loadWardrobe();
     if (!wardrobeStatesEqual(storedWardrobe, wardrobe)) setWardrobe(storedWardrobe);
     else saveWardrobe(wardrobe);
-    saveGuildSocial(guildSocial);
+    // Guild/marketplace/minigames: same adopt-newer-stored rule, so an
+    // export never overwrites another tab's friends, drafts or records
+    // with this tab's stale copy.
+    const storedGuildSocial = loadGuildSocial();
+    if (!guildSocialStatesEqual(storedGuildSocial, guildSocial)) setGuildSocial(storedGuildSocial);
+    else saveGuildSocial(guildSocial);
     saveSocialDaily(socialDaily);
-    saveMarketplace(marketplace);
+    const storedMarketplace = loadMarketplace();
+    if (!marketplaceStatesEqual(storedMarketplace, marketplace)) setMarketplace(storedMarketplace);
+    else saveMarketplace(marketplace);
+    const storedMinigames = loadMinigamesBest();
+    if (!minigamesBestEqual(storedMinigames, minigamesBest)) setMinigamesBest(storedMinigames);
+    else saveMinigamesBest(minigamesBest);
     // Armoury: adopt a newer stored slot (another tab) instead of
     // overwriting it with this tab's stale copy before exporting.
     const storedArmoury = loadArmoury();
@@ -2177,7 +2190,7 @@ export function App() {
         ? `Save exported (${included.join(', ')}).${skippedInvalid.length ? ` Skipped unreadable: ${skippedInvalid.join(', ')}.` : ''}`
         : 'No save data found on this device yet — play a mode first, then export.',
     );
-  }, [wardrobe, guildSocial, socialDaily, marketplace, armoury, homeBase, mounts, dailyLogin, raidRecords, battlePass, npcStory]);
+  }, [wardrobe, guildSocial, socialDaily, marketplace, minigamesBest, armoury, homeBase, mounts, dailyLogin, raidRecords, battlePass, npcStory]);
 
   const handleImportSave = useCallback(async (file: File) => {
     const { applySaveBundle, parseSaveBundle } = await import('./game/saveTransfer');
@@ -2493,8 +2506,9 @@ export function App() {
             dailyTotalClaims: dailyLogin.totalClaims,
           })}
           onChange={(next) => {
-            setGuildSocial(next);
-            return saveGuildSocial(next);
+            const result = commitGuildSocialChange({ base: guildSocial, next });
+            setGuildSocial(result.state);
+            return result.status;
           }}
           socialDaily={socialDaily}
           onSocialDailyChange={applySocialDaily}
@@ -2510,8 +2524,9 @@ export function App() {
           state={marketplace}
           stats={stats}
           onChange={(next) => {
-            setMarketplace(next);
-            return saveMarketplace(next);
+            const result = commitMarketplaceChange({ base: marketplace, next });
+            setMarketplace(result.state);
+            return result.status;
           }}
           onClose={() => setMarketplaceOpen(false)}
         />
@@ -2591,8 +2606,9 @@ export function App() {
         <MinigamesHub
           best={minigamesBest}
           onChange={(next) => {
-            setMinigamesBest(next);
-            saveMinigamesBest(next);
+            const result = commitMinigamesBest({ base: minigamesBest, next });
+            setMinigamesBest(result.state);
+            return result.status;
           }}
           reducedMotion={effectiveReducedMotion(settings)}
           firstTowerLinked={stats.towerStabilized}

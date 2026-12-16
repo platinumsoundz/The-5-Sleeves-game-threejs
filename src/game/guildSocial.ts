@@ -170,6 +170,11 @@ export function isGuildSocialSave(value: unknown): boolean {
     && typeof value.guild.tag === 'string' && value.guild.tag.length <= GUILD_TAG_MAX * 2;
 }
 
+export interface GuildSocialStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
 export function loadGuildSocial(
   storage: Pick<Storage, 'getItem'> = localStorage,
 ): GuildSocialState {
@@ -180,16 +185,40 @@ export function loadGuildSocial(
   }
 }
 
+/** False on quota/private mode or a silent no-op write (read-back). */
 export function saveGuildSocial(
   state: GuildSocialState,
-  storage: Pick<Storage, 'setItem'> = localStorage,
+  storage: GuildSocialStorage = localStorage,
 ): boolean {
   try {
-    storage.setItem(GUILD_SOCIAL_STORAGE_KEY, JSON.stringify(sanitizeGuildSocial(state)));
-    return true;
+    const text = JSON.stringify(sanitizeGuildSocial(state));
+    storage.setItem(GUILD_SOCIAL_STORAGE_KEY, text);
+    return storage.getItem(GUILD_SOCIAL_STORAGE_KEY) === text;
   } catch {
-    return false; // quota/private mode: shell simply does not persist
+    return false;
   }
+}
+
+export function guildSocialStatesEqual(a: GuildSocialState, b: GuildSocialState): boolean {
+  return JSON.stringify(sanitizeGuildSocial(a)) === JSON.stringify(sanitizeGuildSocial(b));
+}
+
+export type GuildSocialCommitStatus = 'saved' | 'stale' | 'write-failed';
+
+/** One guild/friends change as a transaction: a stale tab refuses and
+ *  hands back the stored list instead of erasing another tab's guild or
+ *  friends; a failed write hands back `base`. Host adopts `state`. */
+export function commitGuildSocialChange({ base, next, storage = localStorage }: {
+  base: GuildSocialState;
+  next: GuildSocialState;
+  storage?: GuildSocialStorage;
+}): { status: GuildSocialCommitStatus; state: GuildSocialState } {
+  const stored = loadGuildSocial(storage);
+  if (!guildSocialStatesEqual(stored, base)) return { status: 'stale', state: stored };
+  if (!saveGuildSocial(next, storage)) {
+    return { status: 'write-failed', state: sanitizeGuildSocial(base) };
+  }
+  return { status: 'saved', state: sanitizeGuildSocial(next) };
 }
 
 export interface GuildSocialResult {

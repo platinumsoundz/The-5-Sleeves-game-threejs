@@ -4,7 +4,7 @@ import {
   GUILD_BANNERS, GUILD_NAME_MAX, GUILD_TAG_MAX, MAX_FRIENDS,
   addFriend, createGuild, guildBanner, joinGuild, leaveGuild,
   removeFriend, setGuildBanner,
-  type GuildContribution, type GuildSocialResult, type GuildSocialState,
+  type GuildContribution, type GuildSocialCommitStatus, type GuildSocialResult, type GuildSocialState,
 } from '../game/guildSocial';
 import {
   GIFT_CATALOGUE, MAX_MESSAGE_CHARS, claimDailyQuest, deleteMessageDraft,
@@ -42,8 +42,8 @@ interface GuildSocialProps {
   /** e.g. "Wind Sleeve"; Cipher is labelled as ally, never a domain. */
   playerIdentityLabel: string;
   contribution: GuildContribution;
-  /** Persist + apply a change; returns false if storage refused the write. */
-  onChange: (next: GuildSocialState) => boolean;
+  /** Transactional commit; 'stale'/'write-failed' apply nothing. */
+  onChange: (next: GuildSocialState) => GuildSocialCommitStatus;
   /** Party plan / drafts / notices / gift queue / daily quests (local shell). */
   socialDaily: SocialDailyState;
   onSocialDailyChange: (next: SocialDailyState) => boolean;
@@ -315,11 +315,12 @@ export const GuildSocial: React.FC<GuildSocialProps> = ({
       setNotice(result.error);
       return false;
     }
-    const persisted = onChange(result.state);
-    setNotice(persisted
-      ? success
-      : `${success} (Storage unavailable, so this may not persist on this device.)`);
-    return true;
+    const status = onChange(result.state);
+    if (status === 'saved') { setNotice(success); return true; }
+    setNotice(status === 'stale'
+      ? 'Another tab or window changed your guild/friends list, so this was not applied and nothing was overwritten. The list has been refreshed — please try again.'
+      : 'Storage unavailable, so that change was not saved or applied. Free up space or leave private mode, then try again.');
+    return false;
   };
 
   const bannerSelect = (

@@ -78,7 +78,8 @@
     "check:world-polish": "node scripts/check-world-polish.mjs",
     "check:install-prompt": "node scripts/check-install-prompt.mjs",
     "check:graphics-upgrade": "node scripts/check-graphics-upgrade.mjs",
-    "check:unlock-banking": "node scripts/check-unlock-banking.mjs"
+    "check:unlock-banking": "node scripts/check-unlock-banking.mjs",
+    "check:local-shell-commits": "node scripts/check-local-shell-commits.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.475.0",

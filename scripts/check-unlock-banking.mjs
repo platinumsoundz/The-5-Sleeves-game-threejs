@@ -170,8 +170,8 @@ const milestones = {
   check(src('src/components/Wardrobe.tsx').includes('notice')
     && src('src/components/Mounts.tsx').includes('notice'),
   'Wardrobe/Mounts panels surface equip/select outcomes');
-  check(src('public/sw.js').includes("const VERSION = 'v10'"),
-    'service worker cache bumped to v10');
+  check(src('public/sw.js').includes("const VERSION = 'v11'"),
+    'service worker cache bumped to v11');
 }
 
 console.log(`\n${n}/${n} unlock-banking checks passed`);

@@ -407,6 +407,11 @@ export function isMarketplaceSave(value: unknown): boolean {
     && (l.note === undefined || (typeof l.note === 'string' && l.note.length <= LISTING_NOTE_MAX * 2)));
 }
 
+export interface MarketplaceStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
 export function loadMarketplace(
   storage: Pick<Storage, 'getItem'> = localStorage,
 ): MarketplaceState {
@@ -417,16 +422,41 @@ export function loadMarketplace(
   }
 }
 
+/** False on quota/private mode or a silent no-op write (read-back). */
 export function saveMarketplace(
   state: MarketplaceState,
-  storage: Pick<Storage, 'setItem'> = localStorage,
+  storage: MarketplaceStorage = localStorage,
 ): boolean {
   try {
-    storage.setItem(MARKETPLACE_STORAGE_KEY, JSON.stringify(sanitizeMarketplace(state)));
-    return true;
+    const text = JSON.stringify(sanitizeMarketplace(state));
+    storage.setItem(MARKETPLACE_STORAGE_KEY, text);
+    return storage.getItem(MARKETPLACE_STORAGE_KEY) === text;
   } catch {
-    return false; // quota/private mode: shell simply does not persist
+    return false;
   }
+}
+
+export function marketplaceStatesEqual(a: MarketplaceState, b: MarketplaceState): boolean {
+  return JSON.stringify(sanitizeMarketplace(a)) === JSON.stringify(sanitizeMarketplace(b));
+}
+
+export type MarketplaceCommitStatus = 'saved' | 'stale' | 'write-failed';
+
+/** One draft/watchlist change as a transaction: a stale tab refuses and
+ *  hands back the stored board instead of erasing another tab's drafts;
+ *  a failed write hands back `base`, so nothing is shown as saved when
+ *  a reload would lose it. `state` is what the host adopts either way. */
+export function commitMarketplaceChange({ base, next, storage = localStorage }: {
+  base: MarketplaceState;
+  next: MarketplaceState;
+  storage?: MarketplaceStorage;
+}): { status: MarketplaceCommitStatus; state: MarketplaceState } {
+  const stored = loadMarketplace(storage);
+  if (!marketplaceStatesEqual(stored, base)) return { status: 'stale', state: stored };
+  if (!saveMarketplace(next, storage)) {
+    return { status: 'write-failed', state: sanitizeMarketplace(base) };
+  }
+  return { status: 'saved', state: sanitizeMarketplace(next) };
 }
 
 export interface MarketplaceResult {

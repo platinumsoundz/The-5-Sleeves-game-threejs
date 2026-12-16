@@ -7,7 +7,7 @@ import {
   inventorySummary, inventoryView, listingReadiness, marketItem,
   removeListingDraft, toggleWatchlist,
   type InventorySort, type MarketAffinity, type MarketCategory,
-  type MarketplaceResult, type MarketplaceState,
+  type MarketplaceCommitStatus, type MarketplaceResult, type MarketplaceState,
 } from '../game/marketplace';
 import { UnityBackground } from './UnityBackground';
 import { RarityTag, rarityFrameStyle } from './RarityTag';
@@ -26,8 +26,8 @@ interface MarketplaceProps {
   state: MarketplaceState;
   /** Live stats: owned counts are derived from these, never stored. */
   stats: PlayerStats;
-  /** Persist + apply a change; returns false if storage refused the write. */
-  onChange: (next: MarketplaceState) => boolean;
+  /** Transactional commit; 'stale'/'write-failed' apply nothing. */
+  onChange: (next: MarketplaceState) => MarketplaceCommitStatus;
   onClose: () => void;
 }
 
@@ -74,11 +74,12 @@ export const Marketplace: React.FC<MarketplaceProps> = ({ state, stats, onChange
       setNotice(result.error);
       return false;
     }
-    const persisted = onChange(result.state);
-    setNotice(persisted
-      ? success
-      : `${success} (Storage unavailable, so this may not persist on this device.)`);
-    return true;
+    const status = onChange(result.state);
+    if (status === 'saved') { setNotice(success); return true; }
+    setNotice(status === 'stale'
+      ? 'Another tab or window changed your drafts/watchlist, so this was not applied and nothing was overwritten. The board has been refreshed — please try again.'
+      : 'Storage unavailable, so that change was not saved or applied. Free up space or leave private mode, then try again.');
+    return false;
   };
 
   const affinityLabel = (id: MarketAffinity) =>

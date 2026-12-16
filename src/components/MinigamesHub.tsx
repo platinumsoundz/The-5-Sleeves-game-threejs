@@ -7,7 +7,7 @@ import {
   castZoneForPower, catchGrade, fishById, judgeReel, pickFish,
   recordFishingOutcome, reelZoneWidth, resetMinigamesBest, rollFishKg,
   sanitizeMinigameDomain, scoreCatch,
-  type CastZone, type FishDef, type MinigamesBest, type ReelJudgement,
+  type CastZone, type FishDef, type MinigamesBest, type MinigamesCommitStatus, type ReelJudgement,
 } from '../game/minigames';
 import {
   LANTERN_MAX_SCORE, LANTERN_PAIR_COUNT, createLanternSession, loadLanternDrift,
@@ -44,8 +44,8 @@ import { useFocusTrap } from './accessibility';
 
 interface MinigamesHubProps {
   best: MinigamesBest;
-  /** Persist the next records state (App owns setState + localStorage). */
-  onChange: (next: MinigamesBest) => void;
+  /** Transactional records commit; 'stale'/'write-failed' bank nothing. */
+  onChange: (next: MinigamesBest) => MinigamesCommitStatus;
   /** Presentation reduced-motion setting: slower sweeps, longer bite window. */
   reducedMotion: boolean;
   /** Cipher Echo is only dealt after the first tower is stabilised. */
@@ -83,6 +83,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
     () => sanitizeMinigameDomain(best.attunement),
   );
   const [feedback, setFeedback] = useState('');
+  const [hubNotice, setHubNotice] = useState('');
   const [result, setResult] = useState<CastResult | null>(null);
   const [zone, setZone] = useState<CastZone>('shallows');
   const [reelCentre, setReelCentre] = useState(50);
@@ -145,6 +146,8 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
   const judgementsRef = useRef<ReelJudgement[]>([]);
   const recordedRef = useRef(false);
 
+  useEffect(() => { setAttunement(sanitizeMinigameDomain(best.attunement)); }, [best.attunement]);
+
   useFocusTrap(panelRef, { onEscape: onClose });
 
   const stopSweep = useCallback(() => {
@@ -193,8 +196,16 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
         kg: cast.kg,
         attunement,
       });
-      onChange(recorded.best);
-      cast = { ...cast, isNewBest: recorded.isNewBest };
+      const status = onChange(recorded.best);
+      cast = status === 'saved'
+        ? { ...cast, isNewBest: recorded.isNewBest }
+        : {
+          ...cast,
+          isNewBest: false,
+          message: `${cast.message} This cast was not banked: ${status === 'stale'
+            ? 'another tab or window updated your records, which have been refreshed instead of overwritten'
+            : 'storage is unavailable, so the record could not be saved on this device'}.`,
+        };
     }
     setResult(cast);
     setPhase('result');
@@ -692,16 +703,22 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
     setPhase('hub');
   }, [clearTimers, stopSweep]);
 
+  const recordsRefusal = (status: MinigamesCommitStatus): string => (status === 'stale'
+    ? 'Another tab or window updated your records, so that was not applied and nothing was overwritten. Records have been refreshed — please try again.'
+    : 'Storage unavailable, so that change was not saved or applied. Free up space or leave private mode, then try again.');
+
   const chooseAttunement = (domain: ElementDomain) => {
     const safe = sanitizeMinigameDomain(domain);
-    setAttunement(safe);
-    onChange({ ...bestRef.current, attunement: safe });
+    const status = onChange({ ...bestRef.current, attunement: safe });
+    if (status === 'saved') { setAttunement(safe); setHubNotice(''); }
+    else setHubNotice(recordsRefusal(status));
   };
 
   const handleReset = () => {
     if (window.confirm('Reset minigame records? Casts, catches and your best catch on this device will be cleared.')) {
-      onChange(resetMinigamesBest());
-      setAttunement('water');
+      const status = onChange(resetMinigamesBest());
+      if (status === 'saved') { setAttunement('water'); setHubNotice('Minigame records reset on this device.'); }
+      else setHubNotice(recordsRefusal(status));
     }
   };
 
@@ -786,6 +803,11 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Reset records
               </button>
             </div>
+            {hubNotice && (
+              <p className="mt-2 text-xs leading-relaxed text-amber-200" role="status" aria-live="polite">
+                {hubNotice}
+              </p>
+            )}
             <p className="mt-2 text-[11px] leading-relaxed sleeves-hud-muted">
               Matching a fish&apos;s affinity earns a small display-point bonus. The four Sleeve
               domains are Wind, Water, Earth and Fire — Cipher is a distinct ally, not a domain,

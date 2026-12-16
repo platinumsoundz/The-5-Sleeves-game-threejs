@@ -252,14 +252,47 @@ export function sanitizeMinigamesBest(raw: unknown): MinigamesBest {
   };
 }
 
-export function loadMinigamesBest(): MinigamesBest {
-  try { return sanitizeMinigamesBest(JSON.parse(localStorage.getItem(MINIGAMES_KEY) ?? 'null')); }
+export interface MinigamesStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+export function loadMinigamesBest(storage: MinigamesStorage = localStorage): MinigamesBest {
+  try { return sanitizeMinigamesBest(JSON.parse(storage.getItem(MINIGAMES_KEY) ?? 'null')); }
   catch { return { ...EMPTY_MINIGAMES_BEST }; }
 }
 
-export function saveMinigamesBest(s: MinigamesBest): void {
-  try { localStorage.setItem(MINIGAMES_KEY, JSON.stringify(sanitizeMinigamesBest(s))); }
-  catch { /* quota/private mode: records simply don't persist */ }
+/** False on quota/private mode or a silent no-op write (read-back). */
+export function saveMinigamesBest(s: MinigamesBest, storage: MinigamesStorage = localStorage): boolean {
+  try {
+    const text = JSON.stringify(sanitizeMinigamesBest(s));
+    storage.setItem(MINIGAMES_KEY, text);
+    return storage.getItem(MINIGAMES_KEY) === text;
+  } catch { return false; }
+}
+
+export function minigamesBestEqual(a: MinigamesBest, b: MinigamesBest): boolean {
+  return JSON.stringify(sanitizeMinigamesBest(a)) === JSON.stringify(sanitizeMinigamesBest(b));
+}
+
+export type MinigamesCommitStatus = 'saved' | 'stale' | 'write-failed';
+
+/** One records change (cast, attunement, reset) as a transaction: a
+ *  stale tab refuses and hands back the stored records instead of
+ *  erasing another tab's casts/best (or resurrecting reset records);
+ *  a failed write hands back `base`, so a cast is never announced as
+ *  banked when a reload would lose it. Host adopts `state`. */
+export function commitMinigamesBest({ base, next, storage = localStorage }: {
+  base: MinigamesBest;
+  next: MinigamesBest;
+  storage?: MinigamesStorage;
+}): { status: MinigamesCommitStatus; state: MinigamesBest } {
+  const stored = loadMinigamesBest(storage);
+  if (!minigamesBestEqual(stored, base)) return { status: 'stale', state: stored };
+  if (!saveMinigamesBest(next, storage)) {
+    return { status: 'write-failed', state: sanitizeMinigamesBest(base) };
+  }
+  return { status: 'saved', state: sanitizeMinigamesBest(next) };
 }
 
 export function resetMinigamesBest(): MinigamesBest {
