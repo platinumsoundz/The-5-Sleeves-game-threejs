@@ -158,4 +158,75 @@ check(/Darkness-spirit identity/.test(panel) && /Cipher is never an item/.test(p
 check(/Equip/.test(panel) && /Unequip/.test(panel) && /Buy/.test(panel) && /Sell/.test(panel),
   'ArmouryPanel exposes equip/unequip/buy/sell');
 
+
+// Transactional commit: stale tab, charge, verified save, refund
+const fakeStorage = (seed = {}) => {
+  const map = new Map(Object.entries(seed));
+  return { map, getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, v) };
+};
+const base = m.addArmour(m.emptyArmourState(), 'patched-hood').state;
+const nextBuy = m.buyArmour(base, 'patched-vest', { balance: 10, price: 1 });
+{
+  const store = fakeStorage();
+  m.saveArmoury(base, store);
+  let charged = 0;
+  const done = m.commitArmouryChange({
+    base, next: nextBuy.state, storage: store,
+    charge: () => { charged -= 1; return true; },
+    refund: () => { charged += 1; return true; },
+  });
+  check(done.status === 'saved' && charged === -1
+    && m.loadArmoury(store).owned.includes('patched-vest'),
+  'commit charges once and persists the bought piece');
+}
+{
+  // Another tab sold the hood; this stale tab must not resurrect it.
+  const store = fakeStorage();
+  m.saveArmoury(m.emptyArmourState(), store);
+  let charged = false;
+  const done = m.commitArmouryChange({
+    base, next: nextBuy.state, storage: store,
+    charge: () => { charged = true; return true; },
+  });
+  check(done.status === 'stale' && !charged && done.state.owned.length === 0
+    && m.loadArmoury(store).owned.length === 0,
+  'stale tab refused, sold piece not resurrected, nothing charged');
+}
+{
+  const store = fakeStorage();
+  m.saveArmoury(base, store);
+  const quota = { getItem: store.getItem, setItem: () => { throw new Error('quota'); } };
+  let balance = 10;
+  const done = m.commitArmouryChange({
+    base, next: nextBuy.state, storage: quota,
+    charge: () => { balance -= 1; return true; },
+    refund: () => { balance += 1; return true; },
+  });
+  check(done.status === 'write-failed' && balance === 10
+    && m.armourStatesEqual(done.state, base),
+  'failed save refunds the Shards and keeps the old state');
+}
+{
+  const store = fakeStorage();
+  m.saveArmoury(base, store);
+  const done = m.commitArmouryChange({
+    base, next: nextBuy.state, storage: store, charge: () => false,
+  });
+  check(done.status === 'charge-failed'
+    && !m.loadArmoury(store).owned.includes('patched-vest'),
+  'failed charge writes nothing');
+  const silent = { getItem: () => null, setItem: () => {} };
+  check(m.saveArmoury(base, silent) === false,
+    'silent no-op write does not read back as saved');
+}
+{
+  const app = readFileSync(join(root, 'src/App.tsx'), 'utf8');
+  check(/commitArmouryChange/.test(app) && /adjustShards\(-delta\)/.test(app),
+    'App commits armoury transactionally with refund');
+  check(/nothing was charged, granted or sold/.test(panel),
+    'ArmouryPanel reports stale/write/charge refusal plainly');
+  const sw = readFileSync(join(root, 'public/sw.js'), 'utf8');
+  check(sw.includes("const VERSION = 'v9'"), 'service worker cache bumped to v9');
+}
+
 console.log(`\nAll ${n} armour/accessories checks passed.`);

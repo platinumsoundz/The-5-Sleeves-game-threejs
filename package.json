@@ -32,6 +32,7 @@
     "check:stable-house": "node scripts/check-stable-house.mjs",
     "check:house-shop": "node scripts/check-house-shop.mjs",
     "check:operative-profiles": "node scripts/check-operative-profiles.mjs",
+    "check:battle-pass": "node scripts/check-battle-pass.mjs",
     "check:bindings-performance": "node scripts/check-bindings-performance.mjs",
     "check:journal-codex": "node scripts/check-journal-codex.mjs",
     "check:fps-touch-controller": "node scripts/check-fps-touch-controller.mjs",

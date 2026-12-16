@@ -24,10 +24,25 @@ import {
 import {
   AJAYE_CANON_CONFIG,
   ARCADE_LADDER_IDS,
+  KORB_CANON_CONFIG,
+  SENSEI_CANON_CONFIG,
   loadSavedCustomCharacter,
   saveCustomCharacter,
 } from './game/canon';
 import { soundFX } from './game/audio';
+import {
+  resolveP1FighterChoice, type P1FighterChoice,
+} from './game/fighterMode';
+
+/** Canon/custom config for a fielded P1 (Korb/Sensei included). */
+function p1ConfigFor(choice: P1FighterChoice, custom: CharacterConfig): CharacterConfig {
+  switch (resolveP1FighterChoice(choice)) {
+    case 'korb': return KORB_CANON_CONFIG;
+    case 'sensei': return SENSEI_CANON_CONFIG;
+    case 'custom': return custom;
+    default: return AJAYE_CANON_CONFIG;
+  }
+}
 type FiveSleevesEngine = import('./game/FiveSleevesEngine').FiveSleevesEngine;
 import { MainMenu } from './components/MainMenu';
 import { TitleScreen } from './components/TitleScreen';
@@ -156,7 +171,8 @@ import {
   saveHomeBase, type HomeBaseState,
 } from './game/homeBase';
 import {
-  armourSummary, loadArmoury, saveArmoury, type ArmourState,
+  armourStatesEqual, armourSummary, commitArmouryChange, loadArmoury,
+  saveArmoury, type ArmourState,
 } from './game/armourAccessories';
 import { baseHomeMarker } from './game/baseBuilding';
 import {
@@ -171,7 +187,8 @@ import {
 } from './game/npcStory';
 import {
   battlePassSummary as battlePassSummaryText, claimAllBattlePassTiers,
-  claimBattlePassTier, loadBattlePass, saveBattlePass, totalBattlePassClaims,
+  claimBattlePassTier, loadBattlePass, mergeBattlePassStates,
+  saveBattlePass, totalBattlePassClaims,
   type BattlePassRecords, type BattlePassState,
 } from './game/battlePass';
 
@@ -358,7 +375,12 @@ export function App() {
   // like the 3D game. Pause freezes the engine (see effect below).
   const [titleOpen, setTitleOpen] = useState(true);
   const [pauseOpen, setPauseOpen] = useState(false);
+  // Arena command-list modal: pauses the bout exactly like the pause
+  // menu, without opening it. Holders are tracked so overlapping
+  // pause+moves never double-shift run clocks or unpause early.
+  const [movesOpen, setMovesOpen] = useState(false);
   const pauseStartedRef = useRef<number | null>(null);
+  const pauseHoldersRef = useRef<Set<string>>(new Set());
   const [canResumeStory, setCanResumeStory] = useState(false);
   const [initialSettings] = useState(() => loadSettingsWithRevision());
   const [settings, setSettings] = useState<PresentationSettings>(initialSettings.settings);
@@ -541,7 +563,7 @@ export function App() {
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [ladder, setLadder] = useState<ArenaLadderState>(() => loadLadder());
   // Active ladder match: rung being fought, fighter choice, banked result.
-  const [arenaRun, setArenaRun] = useState<{ rung: number; useCustom: boolean; result: ArenaResult | null } | null>(null);
+  const [arenaRun, setArenaRun] = useState<{ rung: number; p1Choice: P1FighterChoice; result: ArenaResult | null } | null>(null);
   const arenaRecordedRef = useRef<string | null>(null);
   // Boss Rush: personal best plus the live run (boss index, run clock start,
   // splits, banked results). activeBossRunIdRef guards the delayed
@@ -554,7 +576,7 @@ export function App() {
   const [bossRun, setBossRun] = useState<{
     runId: number;
     bossIndex: number;
-    useCustom: boolean;
+    p1Choice: P1FighterChoice;
     startedAtMs: number;
     bossesCleared: number;
     splitsMs: number[];
@@ -574,7 +596,7 @@ export function App() {
     runId: number;
     raidId: string;
     phaseIndex: number;
-    useCustom: boolean;
+    p1Choice: P1FighterChoice;
     difficulty: RaidStartChoice['difficulty'];
     ngTier: number;
     startedAtMs: number;
@@ -749,30 +771,37 @@ export function App() {
     seasonalObjectivesTotal: battlePassObjectives.length,
   };
   const battlePassAchievementKey = wardrobeMilestones.achievementIds.join(',');
-  const handleClaimBattlePassTier = useCallback((tierId: string): boolean => {
-    const result = claimBattlePassTier(battlePass, battlePassWindow, battlePassRecords, tierId);
-    if (!result.claimed) return false;
-    saveBattlePass(result.state);
+  const handleClaimBattlePassTier = useCallback(
+  (tierId: string): 'claimed' | 'claimed-session-only' | 'refused' => {
+    // Merge the stored slot first so a claim from another tab/window
+    // (or an earlier session-only claim) is never overwritten by this
+    // tab's stale copy — same rule the daily plaque already follows.
+    const base = mergeBattlePassStates(battlePass, loadBattlePass());
+    const result = claimBattlePassTier(base, battlePassWindow, battlePassRecords, tierId);
+    if (!result.claimed) { setBattlePass(base); return 'refused'; }
+    const persisted = saveBattlePass(result.state);
     setBattlePass(result.state);
     soundFX.playCipherBlip();
-    appendCipherLog('REBIND', `Season Pass tier ${result.tier.tier} plaque claimed (${battlePassWindow.event.title}). Display-only — no stats, no cost.`);
-    return true;
+    appendCipherLog('REBIND', `Season Pass tier ${result.tier.tier} plaque claimed (${battlePassWindow.event.title}). Display-only — no stats, no cost.${persisted ? '' : ' Storage unavailable, so it may not persist on this device.'}`);
+    return persisted ? 'claimed' : 'claimed-session-only';
     // battlePassWindow/battlePassRecords are rebuilt each render from the
     // primitive records below.
   }, [battlePass, battlePassWindow.instance, battlePassWindow.active,
     battlePassAchievementKey, ladder.highestCleared, bossBest.bestBossesCleared,
     bossBest.clears, prestige.highestTier, seasonalBadges, dailyLogin.totalClaims,
     battlePassObjectivesComplete, appendCipherLog]);
-  const handleClaimAllBattlePass = useCallback((): number => {
+  const handleClaimAllBattlePass = useCallback(
+  (): { claimedCount: number; persisted: boolean } => {
+    const base = mergeBattlePassStates(battlePass, loadBattlePass());
     const { state: next, claimedCount } = claimAllBattlePassTiers(
-      battlePass, battlePassWindow, battlePassRecords,
+      base, battlePassWindow, battlePassRecords,
     );
-    if (claimedCount === 0) return 0;
-    saveBattlePass(next);
+    if (claimedCount === 0) { setBattlePass(base); return { claimedCount: 0, persisted: true }; }
+    const persisted = saveBattlePass(next);
     setBattlePass(next);
     soundFX.playCipherBlip();
-    appendCipherLog('REBIND', `Season Pass: ${claimedCount} tier plaque${claimedCount === 1 ? '' : 's'} claimed (${battlePassWindow.event.title}). Display-only — no stats, no cost.`);
-    return claimedCount;
+    appendCipherLog('REBIND', `Season Pass: ${claimedCount} tier plaque${claimedCount === 1 ? '' : 's'} claimed (${battlePassWindow.event.title}). Display-only — no stats, no cost.${persisted ? '' : ' Storage unavailable, so they may not persist on this device.'}`);
+    return { claimedCount, persisted };
     // See handleClaimBattlePassTier for the dependency note.
   }, [battlePass, battlePassWindow.instance, battlePassWindow.active,
     battlePassAchievementKey, ladder.highestCleared, bossBest.bestBossesCleared,
@@ -1024,13 +1053,15 @@ export function App() {
     return () => window.clearTimeout(safety);
   }, [assetsReady, loadingVisible, launchDone]);
 
-  const openPause = useCallback(() => {
-    if (pauseStartedRef.current === null) pauseStartedRef.current = Date.now();
-    setPauseOpen(true);
+  const holdPause = useCallback((holder: string) => {
+    if (pauseHoldersRef.current.size === 0) pauseStartedRef.current = Date.now();
+    pauseHoldersRef.current.add(holder);
   }, []);
-  const closePause = useCallback(() => {
+  const releasePause = useCallback((holder: string) => {
+    pauseHoldersRef.current.delete(holder);
+    if (pauseHoldersRef.current.size > 0) return;
     // Shift live Boss Rush / Raid run clocks by the paused span so pause
-    // never inflates a recorded time.
+    // (menu or moves modal) never inflates a recorded time.
     if (pauseStartedRef.current !== null) {
       const pausedMs = Date.now() - pauseStartedRef.current;
       pauseStartedRef.current = null;
@@ -1041,8 +1072,20 @@ export function App() {
           ? { ...run, startedAtMs: run.startedAtMs + pausedMs } : run));
       }
     }
-    setPauseOpen(false);
   }, []);
+  const openPause = useCallback(() => {
+    holdPause('pause-menu');
+    setPauseOpen(true);
+  }, [holdPause]);
+  const closePause = useCallback(() => {
+    releasePause('pause-menu');
+    setPauseOpen(false);
+  }, [releasePause]);
+  const handleMovesOpenChange = useCallback((open: boolean) => {
+    if (open) holdPause('moves-modal');
+    else releasePause('moves-modal');
+    setMovesOpen(open);
+  }, [holdPause, releasePause]);
   gamepadUiHandlerRef.current = (action) => {
     if (action === 'pause') {
       if (pauseOpen) closePause();
@@ -1054,14 +1097,17 @@ export function App() {
     }
   };
   useEffect(() => {
-    engineRef.current?.setPaused(pauseOpen);
-    if (pauseOpen) engineRef.current?.clearTouchInput();
-  }, [pauseOpen, mode]);
+    const paused = pauseOpen || movesOpen;
+    engineRef.current?.setPaused(paused);
+    if (paused) engineRef.current?.clearTouchInput();
+  }, [pauseOpen, movesOpen, mode]);
   // Leaving gameplay (results lobby, quit, mode change) ends any pause.
   useEffect(() => {
     if (mode === 'menu' || mode === 'arena' || mode === 'boss-rush' || mode === 'raid') {
       pauseStartedRef.current = null;
+      pauseHoldersRef.current.clear();
       setPauseOpen(false);
+      setMovesOpen(false);
     }
   }, [mode]);
 
@@ -1095,6 +1141,7 @@ export function App() {
       // While a modal dialog is open, game shortcuts must not fire behind
       // it (Escape still closes; the dialog's focus trap handles the rest).
       if (activeStoryScene) return; // scene owns keyboard/gamepad until closed
+      if (movesOpen) return; // command-list modal owns keyboard (focus trap: Esc/Tab)
       if ((pauseOpen || sleeveOpen || panelTab || recordsOpen || prestigeOpen || wardrobeOpen || guildOpen || marketplaceOpen || homeBaseOpen || armouryOpen || mountsOpen || minigamesOpen || battlePassOpen || tutorialOpen || npcStoryOpen || fieldOpen) && code !== 'Escape') return;
       if ((mode === 'story' || mode === 'fighting') && code === 'KeyP') {
         setPhoto((v) => ({ ...v, open: !v.open }));
@@ -1156,7 +1203,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mode, titleOpen, pauseOpen, openPause, closePause, sleeveOpen, panelTab, wardrobeOpen, recordsOpen, prestigeOpen, guildOpen, marketplaceOpen, homeBaseOpen, armouryOpen, mountsOpen, minigamesOpen, battlePassOpen, tutorialOpen, npcStoryOpen, fieldOpen, shopOpen, mapOpen, skillsOpen, emoteOpen, photo.open, activeStoryScene, handleToggleMount]);
+  }, [mode, titleOpen, pauseOpen, movesOpen, openPause, closePause, sleeveOpen, panelTab, wardrobeOpen, recordsOpen, prestigeOpen, guildOpen, marketplaceOpen, homeBaseOpen, armouryOpen, mountsOpen, minigamesOpen, battlePassOpen, tutorialOpen, npcStoryOpen, fieldOpen, shopOpen, mapOpen, skillsOpen, emoteOpen, photo.open, activeStoryScene, handleToggleMount]);
 
   useEffect(() => {
     if (cheatSessionRef.current.leaderboardsPaused) return;
@@ -1431,18 +1478,18 @@ export function App() {
   ) => {
     // Rematch from a ladder result restarts the same rung with its modifiers.
     if (vsMode === 'arena-ladder' && arenaRun) {
-      startArenaRung(arenaRun.rung, arenaRun.useCustom);
+      startArenaRung(arenaRun.rung, arenaRun.p1Choice);
       return;
     }
     // Restart from a Boss Rush match restarts the whole run from boss 1.
     if (vsMode === 'boss-rush' && bossRun) {
-      startBossRush(bossRun.useCustom);
+      startBossRush(bossRun.p1Choice);
       return;
     }
     // Restart from a Raid phase restarts the whole attempt from phase 1.
     if (vsMode === 'raid' && raidRun) {
       startRaid({
-        raidId: raidRun.raidId, useCustom: raidRun.useCustom,
+        raidId: raidRun.raidId, p1Choice: raidRun.p1Choice,
         difficulty: raidRun.difficulty, ngTier: raidRun.ngTier,
       });
       return;
@@ -1450,7 +1497,8 @@ export function App() {
     engineRef.current?.startFightMatch(p1, opponentId, vsMode, stageId);
   };
 
-  const startArenaRung = useCallback((rungNumber: number, useCustom: boolean) => {
+  const startArenaRung = useCallback((rungNumber: number, p1ChoiceIn: P1FighterChoice) => {
+    const p1Choice = resolveP1FighterChoice(p1ChoiceIn);
     const rung: ArenaRung | undefined = ARENA_RUNGS.find((r) => r.rung === rungNumber);
     if (!rung) return;
     arenaRecordedRef.current = null;
@@ -1458,7 +1506,7 @@ export function App() {
     activeBossRunIdRef.current = null;
     setRaidRun(null);
     activeRaidRunIdRef.current = null;
-    setArenaRun({ rung: rungNumber, useCustom, result: null });
+    setArenaRun({ rung: rungNumber, p1Choice, result: null });
     setMode('fighting');
     engineRef.current?.setMode('fighting');
     // Optimistic intro so the select screen never flashes behind the ladder.
@@ -1467,7 +1515,7 @@ export function App() {
       arcadeStage: rung.rung, arcadeTotalStages: ARENA_RUNGS.length, winner: null,
       bannerText: `RUNG ${rung.rung} — ${rung.title.toUpperCase()}`,
     }));
-    const config = useCustom ? customConfig : AJAYE_CANON_CONFIG;
+    const config = p1ConfigFor(p1Choice, customConfig);
     engineRef.current?.setPendingGhost(
       ghostEnabled ? bestGhostFor(replays, 'arena-ladder', rung.rung) : null,
     );
@@ -1522,7 +1570,7 @@ export function App() {
 
   const handleArenaNext = useCallback(() => {
     if (!arenaRun) return;
-    startArenaRung(Math.min(ARENA_RUNGS.length, arenaRun.rung + 1), arenaRun.useCustom);
+    startArenaRung(Math.min(ARENA_RUNGS.length, arenaRun.rung + 1), arenaRun.p1Choice);
   }, [arenaRun, startArenaRung]);
 
   const handleBackToLadder = useCallback(() => {
@@ -1532,7 +1580,7 @@ export function App() {
   }, []);
 
   const startBoss = useCallback((
-    useCustom: boolean,
+    p1ChoiceIn: P1FighterChoice,
     bossIndex: number,
     runId: number,
     startedAtMs: number,
@@ -1541,12 +1589,13 @@ export function App() {
   ) => {
     const boss = BOSS_RUSH_BOSSES[bossIndex];
     if (!boss) return;
+    const p1Choice = resolveP1FighterChoice(p1ChoiceIn);
     activeBossRunIdRef.current = runId;
     setArenaRun(null);
     setRaidRun(null);
     activeRaidRunIdRef.current = null;
     setBossRun({
-      runId, bossIndex, useCustom, startedAtMs, bossesCleared, splitsMs,
+      runId, bossIndex, p1Choice, startedAtMs, bossesCleared, splitsMs,
       finalElapsedMs: null, results: null,
     });
     setRunClockMs(Math.max(0, Date.now() - startedAtMs));
@@ -1559,7 +1608,7 @@ export function App() {
       bannerText: `BOSS ${boss.boss}/${BOSS_RUSH_TOTAL} — ${boss.title.toUpperCase()}`,
     }));
     // Canon isolation: a legacy 'cipher' sleeve never enters as a domain.
-    const config = bossRushFighterConfig(useCustom ? customConfig : AJAYE_CANON_CONFIG);
+    const config = bossRushFighterConfig(p1ConfigFor(p1Choice, customConfig));
     engineRef.current?.setPendingGhost(
       ghostEnabled ? bestGhostFor(replays, 'boss-rush', boss.boss) : null,
     );
@@ -1573,11 +1622,11 @@ export function App() {
     });
   }, [customConfig, ghostEnabled, replays]);
 
-  const startBossRush = useCallback((useCustom: boolean) => {
+  const startBossRush = useCallback((p1Choice: P1FighterChoice) => {
     bossRecordedRef.current = null;
     if (bossTimeoutRef.current !== null) window.clearTimeout(bossTimeoutRef.current);
     const runId = ++bossRunIdRef.current;
-    startBoss(useCustom, 0, runId, Date.now(), [], 0);
+    startBoss(p1Choice, 0, runId, Date.now(), [], 0);
   }, [startBoss]);
 
   // Run clock: plain-text updates only (reduced-motion consistent), frozen
@@ -1605,7 +1654,7 @@ export function App() {
     const key = `${bossRun.runId}-${bossRun.bossIndex}-${fightState.p1Wins}-${fightState.p2Wins}-${fightState.winner}`;
     if (bossRecordedRef.current === key) return;
     bossRecordedRef.current = key;
-    const { runId, useCustom, startedAtMs, bossIndex } = bossRun;
+    const { runId, p1Choice, startedAtMs, bossIndex } = bossRun;
     const elapsedMs = Math.max(0, Date.now() - startedAtMs);
     const won = fightState.winner === 'p1';
     const bossesCleared = bossRun.bossesCleared + (won ? 1 : 0);
@@ -1614,7 +1663,7 @@ export function App() {
     if (won && bossIndex + 1 < BOSS_RUSH_TOTAL) {
       bossTimeoutRef.current = window.setTimeout(() => {
         if (activeBossRunIdRef.current !== runId) return;
-        startBoss(useCustom, bossIndex + 1, runId, startedAtMs, splitsMs, bossesCleared);
+        startBoss(p1Choice, bossIndex + 1, runId, startedAtMs, splitsMs, bossesCleared);
       }, 1800);
       return;
     }
@@ -1641,7 +1690,7 @@ export function App() {
     })));
     setRunClockMs(elapsedMs);
     setBossRun((run) => (run && run.runId === runId
-      ? { ...run, bossesCleared, splitsMs, finalElapsedMs: elapsedMs, results: { result, splitsMs, useCustom } }
+      ? { ...run, bossesCleared, splitsMs, finalElapsedMs: elapsedMs, results: { result, splitsMs, p1Choice } }
       : run));
     bossTimeoutRef.current = window.setTimeout(() => {
       if (activeBossRunIdRef.current !== runId) return;
@@ -1666,7 +1715,7 @@ export function App() {
     setBossRun(null);
     activeBossRunIdRef.current = null;
     setRaidRun({
-      runId, raidId: raid.id, phaseIndex, useCustom: choice.useCustom,
+      runId, raidId: raid.id, phaseIndex, p1Choice: resolveP1FighterChoice(choice.p1Choice),
       difficulty: choice.difficulty, ngTier: choice.ngTier,
       startedAtMs, phasesCleared, splitsMs, finalElapsedMs: null, results: null,
     });
@@ -1683,7 +1732,7 @@ export function App() {
       bannerText: `RAID ${raid.raid} PHASE ${phase.phase}/${raid.phases.length} — ${phase.title.toUpperCase()}`,
     }));
     // Canon isolation: a legacy 'cipher' sleeve never enters as a domain.
-    const config = raidFighterConfig(choice.useCustom ? customConfig : AJAYE_CANON_CONFIG);
+    const config = raidFighterConfig(p1ConfigFor(choice.p1Choice, customConfig));
     const mods = raidPhaseModifiers(
       raid, phase, choice.difficulty, choice.ngTier, prestige.tier, config.sleeveDomain,
     );
@@ -1746,7 +1795,7 @@ export function App() {
     const key = `${raidRun.runId}-${raidRun.phaseIndex}-${fightState.p1Wins}-${fightState.p2Wins}-${fightState.winner}`;
     if (raidRecordedRef.current === key) return;
     raidRecordedRef.current = key;
-    const { runId, useCustom, difficulty, ngTier, startedAtMs, phaseIndex } = raidRun;
+    const { runId, p1Choice, difficulty, ngTier, startedAtMs, phaseIndex } = raidRun;
     const elapsedMs = Math.max(0, Date.now() - startedAtMs);
     const won = fightState.winner === 'p1';
     const phasesCleared = raidRun.phasesCleared + (won ? 1 : 0);
@@ -1756,7 +1805,7 @@ export function App() {
       raidTimeoutRef.current = window.setTimeout(() => {
         if (activeRaidRunIdRef.current !== runId) return;
         startRaidPhase(
-          { raidId: raid.id, useCustom, difficulty, ngTier },
+          { raidId: raid.id, p1Choice, difficulty, ngTier },
           raid, phaseIndex + 1, runId, startedAtMs, splitsMs, phasesCleared,
         );
       }, 1800);
@@ -1792,7 +1841,7 @@ export function App() {
     })));
     setRaidClockMs(elapsedMs);
     setRaidRun((run) => (run && run.runId === runId
-      ? { ...run, phasesCleared, splitsMs, finalElapsedMs: elapsedMs, results: { result, splitsMs, useCustom } }
+      ? { ...run, phasesCleared, splitsMs, finalElapsedMs: elapsedMs, results: { result, splitsMs, p1Choice } }
       : run));
     raidTimeoutRef.current = window.setTimeout(() => {
       if (activeRaidRunIdRef.current !== runId) return;
@@ -2009,6 +2058,15 @@ export function App() {
     saveGuildSocial(guildSocial);
     saveSocialDaily(socialDaily);
     saveMarketplace(marketplace);
+    // Armoury: adopt a newer stored slot (another tab) instead of
+    // overwriting it with this tab's stale copy before exporting.
+    const storedArmoury = loadArmoury();
+    if (!armourStatesEqual(storedArmoury, armoury)) {
+      setArmoury(storedArmoury);
+      engineRef.current?.setArmourState(storedArmoury);
+    } else if (armoury.owned.length) {
+      saveArmoury(armoury);
+    }
     saveHomeBase(homeBase);
     saveMounts(mounts);
     // Dialogue/chapter progress travels once any exists; a fresh device
@@ -2016,7 +2074,12 @@ export function App() {
     if (npcStory.seenNodeIds.length || npcStory.readChapterIds.length) saveNpcStory(npcStory);
     // Season-pass plaques travel once any exist; a never-claimed device
     // exports no battle-pass slot, exactly like pre-pass bundles.
-    if (totalBattlePassClaims(battlePass) > 0) saveBattlePass(battlePass);
+    // Merge the stored slot so exporting never drops another tab's claim.
+    const mergedBattlePass = mergeBattlePassStates(battlePass, loadBattlePass());
+    if (totalBattlePassClaims(mergedBattlePass) > 0) {
+      saveBattlePass(mergedBattlePass);
+      setBattlePass(mergedBattlePass);
+    }
     // Daily streak travels with the save once it exists; a never-claimed
     // device exports no daily slot, exactly like pre-daily-login bundles.
     // Never overwrite a newer streak claimed in another tab/window.
@@ -2028,7 +2091,7 @@ export function App() {
         ? `Save exported (${included.join(', ')}).${skippedInvalid.length ? ` Skipped unreadable: ${skippedInvalid.join(', ')}.` : ''}`
         : 'No save data found on this device yet — play a mode first, then export.',
     );
-  }, [wardrobe, guildSocial, socialDaily, marketplace, homeBase, mounts, dailyLogin, raidRecords, battlePass, npcStory]);
+  }, [wardrobe, guildSocial, socialDaily, marketplace, armoury, homeBase, mounts, dailyLogin, raidRecords, battlePass, npcStory]);
 
   const handleImportSave = useCallback(async (file: File) => {
     const { applySaveBundle, parseSaveBundle } = await import('./game/saveTransfer');
@@ -2222,7 +2285,7 @@ export function App() {
         <ArenaLadder
           ladder={ladder}
           customName={customConfig.name}
-          onChallenge={(rung, useCustom) => startArenaRung(rung.rung, useCustom)}
+          onChallenge={(rung, p1Choice) => startArenaRung(rung.rung, p1Choice)}
           onReset={() => { const fresh = resetLadder(); saveLadder(fresh); setLadder(fresh); }}
           onBackToMenu={() => handleSelectMode('menu')}
           onOpenRecords={() => setRecordsOpen(true)}
@@ -2393,11 +2456,21 @@ export function App() {
           tillLabel={engineRef.current?.shopTill(100, 'buy').label}
           premiumGate={engineRef.current?.spiritConsentGate('shop-premium')}
           onChange={(next, balance) => {
+            // Transactional: stale-tab guard, Shard charge, verified
+            // save, refund if the write fails — never a phantom buy
+            // whose price or piece vanishes on reload.
             const delta = balance - stats.coins;
-            if (delta !== 0 && !(engineRef.current?.adjustShards(delta) ?? false)) return;
-            setArmoury(next);
-            saveArmoury(next);
-            engineRef.current?.setArmourState(next);
+            const result = commitArmouryChange({
+              base: armoury,
+              next,
+              charge: delta === 0 ? undefined
+                : () => engineRef.current?.adjustShards(delta) ?? false,
+              refund: delta === 0 ? undefined
+                : () => engineRef.current?.adjustShards(-delta) ?? false,
+            });
+            setArmoury(result.state);
+            engineRef.current?.setArmourState(result.state);
+            return result.status;
           }}
           onClose={() => setArmouryOpen(false)}
         />
@@ -2807,6 +2880,7 @@ export function App() {
           touchUi={touchUi}
           activeInput={activeInput}
           onOpenPause={openPause}
+          onMovesOpenChange={handleMovesOpenChange}
           onOpenPhoto={() => setPhoto((v) => ({ ...v, open: true }))}
         />
       )}

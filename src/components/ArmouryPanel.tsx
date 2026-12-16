@@ -6,7 +6,7 @@ import {
   armourShardPrice, armourShardSellPrice, armourShopStock, buyArmour,
   enchantmentFitsSlot, equipArmour, filterArmourItems, isEquipped,
   removeEnchantment, sellArmour, unequipArmour,
-  type ArmourSlot, type ArmourSort, type ArmourState,
+  type ArmourSlot, type ArmourSort, type ArmourState, type ArmouryCommitStatus,
 } from '../game/armourAccessories';
 import { RARITY_LIST, type RarityId } from '../game/rarity';
 import { consentSurfaceForShopItem } from '../game/morality';
@@ -30,7 +30,9 @@ interface ArmouryPanelProps {
    *  common/uncommon stock and selling always trade — no soft-lock,
    *  willTrade always; a light deed restores consent. */
   premiumGate?: { allowed: boolean; reason: string };
-  onChange: (state: ArmourState, balance: number) => void;
+  /** Host commits transactionally (stale-tab guard, charge, save,
+   *  refund on write failure) and reports the outcome for the notice. */
+  onChange: (state: ArmourState, balance: number) => ArmouryCommitStatus;
   onClose: () => void;
 }
 
@@ -80,8 +82,17 @@ export const ArmouryPanel: React.FC<ArmouryPanelProps> = ({
   }, [tab, level, rotation, state.owned, slot, rarity, query, sort]);
 
   const act = (result: { ok: boolean; reason: string; state: ArmourState; balance?: number }) => {
-    if (result.ok) onChange(result.state, result.balance ?? balance);
-    setNotice(result.ok ? '' : `Not possible: ${result.reason.replace(/-/g, ' ')}.`);
+    if (!result.ok) {
+      setNotice(`Not possible: ${result.reason.replace(/-/g, ' ')}.`);
+      return;
+    }
+    const status = onChange(result.state, result.balance ?? balance);
+    setNotice(status === 'saved' ? ''
+      : status === 'stale'
+        ? 'Armoury changed in another tab or window — refreshed from the saved slot, nothing was charged, granted or sold. Try again.'
+        : status === 'write-failed'
+          ? 'Not saved — storage unavailable, so nothing was charged, granted or sold.'
+          : 'Not possible: Shard balance unavailable or changed — nothing was charged, granted or sold.');
   };
 
   return (

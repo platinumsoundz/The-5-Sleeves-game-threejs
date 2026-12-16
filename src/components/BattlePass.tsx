@@ -20,10 +20,11 @@ interface BattlePassPanelProps {
   records: BattlePassRecords;
   win: SeasonalWindow;
   reducedMotion: boolean;
-  /** Returns true when the claim was recorded. */
-  onClaim: (tierId: string) => boolean;
-  /** Returns how many tiers were claimed. */
-  onClaimAll: () => number;
+  /** 'claimed-session-only' = recorded for this session but storage
+   *  refused the write, so it may not survive a reload. */
+  onClaim: (tierId: string) => 'claimed' | 'claimed-session-only' | 'refused';
+  /** How many tiers were claimed, and whether the write persisted. */
+  onClaimAll: () => { claimedCount: number; persisted: boolean };
   onClose: () => void;
 }
 
@@ -89,15 +90,20 @@ export const BattlePassPanel: React.FC<BattlePassPanelProps> = ({
   };
 
   const handleClaim = (tier: BattlePassTier) => {
-    setNotice(onClaim(tier.id)
-      ? `Tier ${tier.tier} plaque claimed for the ${win.event.title}. Display only — no stats, currency or unlock granted.`
-      : `Tier ${tier.tier} could not be claimed yet.`);
+    const outcome = onClaim(tier.id);
+    setNotice(outcome === 'refused'
+      ? `Tier ${tier.tier} could not be claimed yet.`
+      : `Tier ${tier.tier} plaque claimed for the ${win.event.title}. Display only — no stats, currency or unlock granted.`
+        + (outcome === 'claimed-session-only'
+          ? ' Storage unavailable, so this claim may not persist on this device.'
+          : ''));
   };
 
   const handleClaimAll = () => {
-    const count = onClaimAll();
+    const { claimedCount: count, persisted } = onClaimAll();
     setNotice(count > 0
       ? `${count} tier plaque${count === 1 ? '' : 's'} claimed for the ${win.event.title}. Display only.`
+        + (persisted ? '' : ' Storage unavailable, so these claims may not persist on this device.')
       : 'No tiers are ready to claim yet.');
   };
 

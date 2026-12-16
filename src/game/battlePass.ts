@@ -299,6 +299,27 @@ export function saveBattlePass(
   }
 }
 
+/**
+ * Union of two claim records (sanitised): a claim recorded in another
+ * tab/window — or held only in this session because storage failed —
+ * is never overwritten by a stale in-memory copy claiming a different
+ * tier. Claims are display plaques, so union is always safe; forged
+ * ids still drop in the sanitiser and unearned tiers still do not
+ * display as claimed (effectiveClaimedTierIds).
+ */
+export function mergeBattlePassStates(
+  a: BattlePassState,
+  b: BattlePassState,
+): BattlePassState {
+  const left = sanitizeBattlePass(a).claimedBySeason;
+  const right = sanitizeBattlePass(b).claimedBySeason;
+  const claimedBySeason: Record<string, string[]> = {};
+  for (const season of new Set([...Object.keys(left), ...Object.keys(right)])) {
+    claimedBySeason[season] = [...(left[season] ?? []), ...(right[season] ?? [])];
+  }
+  return sanitizeBattlePass({ claimedBySeason });
+}
+
 export function totalBattlePassClaims(state: BattlePassState): number {
   return Object.values(sanitizeBattlePass(state).claimedBySeason)
     .reduce((sum, ids) => sum + ids.length, 0);

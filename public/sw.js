@@ -8,7 +8,7 @@
 // every tab closes, or until the page posts { type: 'SKIP_WAITING' } (wire
 // that to an explicit "update ready — reload" prompt, never silently, so a
 // session is never swapped mid-game).
-const VERSION = 'v5'; // GTA adaptive HUD + fighter mode: retire pre-HUD shell/runtime caches
+const VERSION = 'v9'; // armoury transactional commit + stale-tab guard
 const SHELL_CACHE = `sleeves-threejs-shell-${VERSION}`;
 const RUNTIME_CACHE = `sleeves-threejs-runtime-${VERSION}`;
 const KNOWN_CACHES = [SHELL_CACHE, RUNTIME_CACHE];

@@ -908,12 +908,50 @@ export function loadArmoury(storage: ArmourStorage = localStorage): ArmourState 
   }
 }
 
-/** Returns false when storage is unavailable (quota/private mode). */
+/** Returns false when storage is unavailable (quota/private mode) or the
+ *  write does not read back — a silent no-op write must never look saved. */
 export function saveArmoury(state: ArmourState, storage: ArmourStorage = localStorage): boolean {
   try {
-    storage.setItem(ARMOURY_KEY, JSON.stringify(normalizeArmourState(state)));
-    return true;
+    const text = JSON.stringify(normalizeArmourState(state));
+    storage.setItem(ARMOURY_KEY, text);
+    return storage.getItem(ARMOURY_KEY) === text;
   } catch {
     return false;
   }
+}
+
+/** Value equality over the sanitised shape (owned order is meaningful:
+ *  it is the order pieces were acquired in). */
+export function armourStatesEqual(a: ArmourState, b: ArmourState): boolean {
+  return JSON.stringify(normalizeArmourState(a))
+    === JSON.stringify(normalizeArmourState(b));
+}
+
+export type ArmouryCommitStatus = 'saved' | 'stale' | 'write-failed' | 'charge-failed';
+
+/**
+ * One Armoury action as a transaction. The panel computes `next` from
+ * this tab's `base`; if the stored slot no longer matches `base`,
+ * another tab/window changed it (a union merge would resurrect a piece
+ * sold there and let its Shards be spent twice), so refuse and hand
+ * back the stored state to adopt. Otherwise charge first, then save;
+ * a failed save refunds the charge, so a buy/sell/equip can never
+ * report success while the piece (or its price) silently vanishes on
+ * reload. `state` is what the host should adopt in every outcome.
+ */
+export function commitArmouryChange({ base, next, storage = localStorage, charge, refund }: {
+  base: ArmourState;
+  next: ArmourState;
+  storage?: ArmourStorage;
+  charge?: () => boolean;
+  refund?: () => boolean;
+}): { status: ArmouryCommitStatus; state: ArmourState } {
+  const stored = loadArmoury(storage);
+  if (!armourStatesEqual(stored, base)) return { status: 'stale', state: stored };
+  if (charge && !charge()) return { status: 'charge-failed', state: normalizeArmourState(base) };
+  if (!saveArmoury(next, storage)) {
+    refund?.();
+    return { status: 'write-failed', state: normalizeArmourState(base) };
+  }
+  return { status: 'saved', state: normalizeArmourState(next) };
 }
