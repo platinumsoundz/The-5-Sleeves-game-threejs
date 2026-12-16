@@ -52,7 +52,7 @@ export const ArenaLadder: React.FC<ArenaLadderProps> = ({
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="sleeves-kicker">Guild Arena • Ranked Ladder</div>
+            <div className="sleeves-kicker">Fighting Minigame · Ranked Arena Ladder</div>
             <h2 id="arena-ladder-title" className="sleeves-heading mt-1">
               {champion ? 'Sleevebound Champion' : 'Climb the Ladder'}
             </h2>

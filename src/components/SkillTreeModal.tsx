@@ -48,6 +48,7 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
 }) => {
   const panelRef = useRef<HTMLDivElement | null>(null);
   const [tab, setTab] = useState<SkillTab>('skills');
+  const [branchTab, setBranchTab] = useState<SkillBranch>('brawler');
   useFocusTrap(panelRef, { onEscape: onClose });
 
   const tabs: { id: SkillTab; label: string }[] = [
@@ -60,23 +61,20 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
   return (
     <div className="sleeves-shell pointer-events-auto fixed inset-0 z-30 flex items-center justify-center p-2 sm:p-4">
       <UnityBackground context="skill-tree" />
-      <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby="skills-title" tabIndex={-1} className="sleeves-glass sleeves-circuit relative z-10 flex max-h-[92dvh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl p-3.5 shadow-2xl sm:p-5">
-        {/* Modal Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-zinc-800 pb-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="shrink-0 rounded-lg bg-purple-500/20 p-2 text-purple-400">
+      <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby="skills-title" tabIndex={-1} className="sleeves-glass sleeves-circuit relative z-10 flex max-h-[92dvh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl p-3 shadow-2xl sm:p-5">
+        {/* Compact Modal Header */}
+        <div className="flex items-center justify-between gap-2 border-b border-zinc-800 pb-2.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="shrink-0 rounded-lg bg-purple-500/20 p-1.5 text-purple-400">
               <Sparkles className="h-4 w-4" />
             </span>
             <div className="min-w-0">
               <p className="sleeves-kicker">Sleeve Arts · Four Domains Only</p>
-              <h3 id="skills-title" className="sleeves-heading">Skill Tree, Weapon Loadout &amp; Training</h3>
-              <p className="text-xs text-zinc-400">
-                Earn Skill Points from Level Ups, Elemental Pylons, Boss victories &amp; Sanctuary Training [T]
-              </p>
+              <h3 id="skills-title" className="sleeves-heading truncate text-base sm:text-xl">Skill Tree &amp; Loadout</h3>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <div className="rounded-lg border border-purple-500/40 bg-purple-950/40 px-3 py-1.5 text-xs font-bold tabular-nums text-purple-300">
+          <div className="flex shrink-0 items-center gap-1.5">
+            <div className="rounded-lg border border-purple-500/40 bg-purple-950/40 px-2.5 py-1 text-xs font-bold tabular-nums text-purple-300">
               {stats.skillPoints} SP
             </div>
             <button
@@ -90,7 +88,7 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
           </div>
         </div>
 
-        <div className="sleeves-domain-strip" role="list" aria-label="The four Sleeve domains">
+        <div className="sleeves-domain-strip !mt-2 hidden sm:grid" role="list" aria-label="The four Sleeve domains">
           {DOMAIN_LIST.map((domain) => (
             <span key={domain.id} role="listitem" data-domain={domain.id} style={{ borderTopColor: domain.color }}>
               <b>{domain.name}</b>
@@ -100,7 +98,7 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
         </div>
 
         {/* Navigation Tabs */}
-        <div className="mt-2.5 flex flex-wrap gap-1.5" role="tablist" aria-label="Skill tree sections">
+        <div className="mt-2 flex flex-wrap gap-1.5" role="tablist" aria-label="Skill tree sections">
           {tabs.map((entry) => (
             <button
               key={entry.id}
@@ -108,7 +106,7 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
               role="tab"
               aria-selected={tab === entry.id}
               onClick={() => setTab(entry.id)}
-              className={`min-h-10 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+              className={`min-h-11 rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
                 tab === entry.id
                   ? 'border-purple-400 bg-purple-950/60 text-purple-100'
                   : 'border-zinc-800 bg-zinc-900/75 text-zinc-400 hover:text-zinc-200'
@@ -119,80 +117,93 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
           ))}
         </div>
 
-        <div className="mt-3 min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
-          <p className="sleeves-currency-note">
-            Skill Points are earned in play and spent only here — every node shows its full SP cost.
-            They are in-game only and never convert to Shards, credits, real money or any paid balance.
-            Cipher is not a domain; Dark is a Darkness-spirit identity, not a fifth domain.
+        <div className="mt-2.5 min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-0.5">
+          <p className="sleeves-currency-note !mt-0 !py-1.5 text-[11px]">
+            In-game SP only (never Shards or credits). Four elements: Wind, Water, Earth, Fire (Dark/Cipher non-domain).
           </p>
 
           {tab === 'skills' && (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-              {BRANCHES.map((branch) => {
-                const nodes = SKILL_TREE.filter((s) => s.branch === branch.id);
-                return (
-                  <div
-                    key={branch.id}
-                    className="sleeves-glass rounded-xl border border-cyan-300/30 p-3.5"
+            <>
+              <div className="flex gap-1.5 lg:hidden" role="group" aria-label="Skill branch">
+                {BRANCHES.map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    aria-pressed={branchTab === b.id}
+                    onClick={() => setBranchTab(b.id)}
+                    className={`sleeves-chip flex-1 !px-2 text-[11px] font-bold ${branchTab === b.id ? 'sleeves-chip-active' : ''}`}
                   >
-                    <div className="flex items-center gap-2 border-b border-zinc-800 pb-2">
-                      {branch.icon}
-                      <div>
-                        <div className="text-xs font-bold text-white">{branch.title}</div>
-                        <div className="text-[10px] text-zinc-400">{branch.subtitle}</div>
+                    {b.id === 'brawler' ? 'Brawler' : b.id === 'arsenal' ? 'Arsenal' : 'Mobility'}
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+                {BRANCHES.map((branch) => {
+                  const nodes = SKILL_TREE.filter((s) => s.branch === branch.id);
+                  return (
+                    <div
+                      key={branch.id}
+                      className={`sleeves-glass rounded-xl border border-cyan-300/30 p-3 ${branchTab === branch.id ? 'block' : 'hidden lg:block'}`}
+                    >
+                      <div className="flex items-center gap-2 border-b border-zinc-800 pb-2">
+                        {branch.icon}
+                        <div>
+                          <div className="text-xs font-bold text-white">{branch.title}</div>
+                          <div className="text-[10px] text-zinc-400">{branch.subtitle}</div>
+                        </div>
+                      </div>
+                      <div className="mt-2.5 space-y-2">
+                        {nodes.map((node) => {
+                          const unlocked = stats.unlockedSkills.includes(node.id);
+                          const prereqMet = !node.requires || stats.unlockedSkills.includes(node.requires);
+                          const canUnlock = !unlocked && prereqMet && stats.skillPoints >= node.cost;
+                          return (
+                            <div
+                              key={node.id}
+                              className={`rounded-xl border p-2 transition ${
+                                unlocked
+                                  ? 'border-emerald-500/40 bg-emerald-950/25'
+                                  : 'border-zinc-800 bg-zinc-950/80'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5 text-xs font-bold text-white">
+                                    <span>{node.name}</span>
+                                    {node.keyHint && (
+                                      <span className="text-[10px] font-semibold text-amber-300">
+                                        [{node.keyHint}]
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="mt-0.5 text-[11px] leading-snug text-zinc-400">
+                                    {node.description}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={unlocked || !canUnlock}
+                                  onClick={() => onUnlockSkill(node.id)}
+                                  className={`min-h-11 shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                                    unlocked
+                                      ? 'border border-emerald-500/40 bg-emerald-950/40 text-emerald-300'
+                                      : canUnlock
+                                        ? 'bg-purple-500 text-white hover:bg-purple-400'
+                                        : 'border border-zinc-800 bg-zinc-900 text-zinc-500'
+                                  }`}
+                                >
+                                  {unlocked ? 'Learned' : `${node.cost} SP`}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
-                    <div className="mt-3 space-y-2.5">
-                      {nodes.map((node) => {
-                        const unlocked = stats.unlockedSkills.includes(node.id);
-                        const prereqMet = !node.requires || stats.unlockedSkills.includes(node.requires);
-                        const canUnlock = !unlocked && prereqMet && stats.skillPoints >= node.cost;
-                        return (
-                          <div
-                            key={node.id}
-                            className={`rounded-xl border p-2.5 transition ${
-                              unlocked
-                                ? 'border-emerald-500/40 bg-emerald-950/25'
-                                : 'border-zinc-800 bg-zinc-950/80'
-                            }`}
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <div>
-                                <div className="flex items-center gap-1.5 text-xs font-bold text-white">
-                                  <span>{node.name}</span>
-                                  {node.keyHint && (
-                                    <span className="text-[10px] font-semibold text-amber-300">
-                                      [{node.keyHint}]
-                                    </span>
-                                  )}
-                                </div>
-                                <p className="mt-1 text-[11px] leading-snug text-zinc-400">
-                                  {node.description}
-                                </p>
-                              </div>
-                              <button
-                                type="button"
-                                disabled={unlocked || !canUnlock}
-                                onClick={() => onUnlockSkill(node.id)}
-                                className={`min-h-9 shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                                  unlocked
-                                    ? 'border border-emerald-500/40 bg-emerald-950/40 text-emerald-300'
-                                    : canUnlock
-                                      ? 'bg-purple-500 text-white hover:bg-purple-400'
-                                      : 'border border-zinc-800 bg-zinc-900 text-zinc-500'
-                                }`}
-                              >
-                                {unlocked ? 'Learned' : `${node.cost} SP`}
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            </>
           )}
 
           {tab === 'weapons' && (

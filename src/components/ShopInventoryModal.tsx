@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Award, Hammer, Package, Shield, ShoppingBag, Sparkles, Store, Swords, Wind, X } from 'lucide-react';
+import { Award, Hammer, Package, ShoppingBag, Store, X } from 'lucide-react';
 import { PlayerStats } from '../types/game';
 import { SHOP_ITEMS } from '../game/canon';
 import { CRAFT_RECIPES, MATERIALS, canCraft, missingMaterials } from '../game/crafting';
@@ -70,6 +70,11 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
     consentSurfaceForShopItem(item) === 'shop-premium'
     && premiumGate !== undefined && !premiumGate.allowed;
   const [tab, setTab] = useState<ShopTab>('catalog');
+  const [catalogFilter, setCatalogFilter] = useState<'all' | 'upgrade' | 'consumable'>('all');
+  const [showStatsDrawer, setShowStatsDrawer] = useState(false);
+  const [beltSubTab, setBeltSubTab] = useState<'medical' | 'survival'>('medical');
+  const [fishingSubTab, setFishingSubTab] = useState<'gear' | 'codex'>('gear');
+  const [gatherSubTab, setGatherSubTab] = useState<'garden' | 'crafting'>('garden');
   useFocusTrap(panelRef, { onEscape: onClose });
   // Derived from existing save counters; display-only, no rewards.
   const fieldProgress = fieldAchievements({
@@ -77,11 +82,11 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
   });
 
   const tabs: { id: ShopTab; label: string }[] = [
-    { id: 'catalog', label: 'Supply Shop' },
-    { id: 'belt', label: 'Belt & Survival' },
-    { id: 'fishing', label: 'Fishing & Tools' },
+    { id: 'catalog', label: 'Shop' },
+    { id: 'belt', label: 'Belt' },
+    { id: 'fishing', label: 'Fishing' },
     { id: 'gathering', label: 'Gather & Craft' },
-    { id: 'achievements', label: `Commendations (${fieldProgress.unlocked}/${fieldProgress.total})` },
+    { id: 'achievements', label: `Awards (${fieldProgress.unlocked}/${fieldProgress.total})` },
   ];
 
   return (
@@ -147,13 +152,52 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
           ))}
         </div>
 
-        <div className="mt-3 min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+        <div className="mt-2.5 min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
           {tab === 'catalog' && (
             <>
-              <p className="sleeves-currency-note">
-                Shards are in-game only, earned in play and spent only in this shop. Every item shows its
-                full Shard price. Shards never convert to credits, real money or any paid balance, and cannot be bought.
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border sleeves-hud-border sleeves-hud-inset px-3 py-2 text-[11px]">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-zinc-200">
+                  <span>ATK <strong>{stats.attack}</strong></span>
+                  <span>DEF <strong>{stats.defense}</strong></span>
+                  <span>SPD <strong>+{(stats.speedBonus * 10).toFixed(0)}%</strong></span>
+                  <span>HP/Eng <strong>{stats.maxHp}/{stats.maxEnergy}</strong></span>
+                  <span>Pylons <strong>{stats.pylonsActivated.length}/4</strong></span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <select
+                    aria-label="Filter shop stock"
+                    value={catalogFilter}
+                    onChange={(e) => setCatalogFilter(e.target.value as 'all' | 'upgrade' | 'consumable')}
+                    className="sleeves-select min-h-11 text-xs"
+                  >
+                    <option value="all">All Stock ({SHOP_ITEMS.length})</option>
+                    <option value="upgrade">Upgrades</option>
+                    <option value="consumable">Supplies</option>
+                  </select>
+                  <button
+                    type="button"
+                    aria-expanded={showStatsDrawer}
+                    onClick={() => setShowStatsDrawer((v) => !v)}
+                    className="sleeves-chip min-h-11 px-2.5 text-[11px] font-semibold"
+                  >
+                    {showStatsDrawer ? 'Hide Sheet' : 'Concept & Key'}
+                  </button>
+                </div>
+              </div>
+              {showStatsDrawer && (
+                <div className="space-y-2 rounded-xl border sleeves-hud-border sleeves-hud-inset p-2.5">
+                  <p className="sleeves-currency-note">
+                    Shards are in-game only, earned in play and spent only in this shop. Shards never convert to credits or paid balance.
+                  </p>
+                  <ItemsConceptSheet />
+                  <div className="flex flex-wrap items-center gap-1.5" aria-label="Rarity tiers, lowest to highest">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Rarity</span>
+                    {RARITY_LIST.map((tier) => (
+                      <RarityTag key={tier.id} rarity={tier.id} />
+                    ))}
+                  </div>
+                </div>
+              )}
               {tillLabel && (
                 <p data-shop-till className="text-[11px] font-semibold text-emerald-300">
                   {tillLabel} · prices follow your standing and region; the till always trades.
@@ -198,59 +242,10 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                   )}
                 </section>
               )}
-              <ItemsConceptSheet />
-              {/* Rarity legend: tier word + colour, lowest to highest. */}
-              <div className="flex flex-wrap items-center gap-1.5" aria-label="Rarity tiers, lowest to highest">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Rarity</span>
-                {RARITY_LIST.map((tier) => (
-                  <RarityTag key={tier.id} rarity={tier.id} />
-                ))}
-              </div>
-              {/* Operative Combat Stats */}
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-2.5">
-                  <div className="flex items-center gap-1 text-[10px] uppercase text-zinc-400">
-                    <Swords className="h-3 w-3 text-rose-400" />
-                    Attack
-                  </div>
-                  <div className="mt-0.5 text-sm font-bold text-white">{stats.attack}</div>
-                </div>
-                <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-2.5">
-                  <div className="flex items-center gap-1 text-[10px] uppercase text-zinc-400">
-                    <Shield className="h-3 w-3 text-amber-400" />
-                    Defence
-                  </div>
-                  <div className="mt-0.5 text-sm font-bold text-white">{stats.defense}</div>
-                </div>
-                <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-2.5">
-                  <div className="flex items-center gap-1 text-[10px] uppercase text-zinc-400">
-                    <Wind className="h-3 w-3 text-emerald-400" />
-                    Speed
-                  </div>
-                  <div className="mt-0.5 text-sm font-bold text-white">
-                    +{(stats.speedBonus * 10).toFixed(0)}%
-                  </div>
-                </div>
-                <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-2.5">
-                  <div className="text-[10px] uppercase text-zinc-400">Max HP / Eng</div>
-                  <div className="mt-0.5 text-sm font-bold text-sky-300">
-                    {stats.maxHp} / {stats.maxEnergy}
-                  </div>
-                </div>
-                <div className="col-span-2 rounded-xl border border-zinc-800 bg-zinc-900/70 p-2.5 sm:col-span-1">
-                  <div className="flex items-center gap-1 text-[10px] uppercase text-zinc-400">
-                    <Sparkles className="h-3 w-3 text-purple-400" />
-                    Pylons
-                  </div>
-                  <div className="mt-0.5 text-sm font-bold text-purple-300">
-                    {stats.pylonsActivated.length} / 4
-                  </div>
-                </div>
-              </div>
 
               {/* Supply Catalog */}
               <div className="space-y-2">
-                {SHOP_ITEMS.map((item) => {
+                {SHOP_ITEMS.filter((item) => catalogFilter === 'all' || item.kind === catalogFilter).map((item) => {
                   const owned = item.kind === 'upgrade' && stats.ownedUpgrades.includes(item.id);
                   const waits = !owned && premiumWithheld(item);
                   const price = till(item.cost);
@@ -258,11 +253,11 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                   return (
                     <div
                       key={item.id}
-                      className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-zinc-800 bg-zinc-900/70 p-3 sm:flex-nowrap"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border sleeves-hud-border sleeves-hud-inset p-2.5 sm:flex-nowrap"
                       style={rarityFrameStyle(item.rarity)}
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="text-xs font-bold text-white">{item.name}</span>
                           <RarityTag rarity={item.rarity} />
                           <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400">
@@ -295,8 +290,34 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
 
           {tab === 'belt' && (
             <>
-              {/* Field Inventory Consumables */}
-              <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3">
+              <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Belt subsections">
+                <button
+                  type="button"
+                  aria-pressed={beltSubTab === 'medical'}
+                  onClick={() => setBeltSubTab('medical')}
+                  className={`min-h-11 rounded-lg border px-3 py-1 text-xs font-bold ${
+                    beltSubTab === 'medical'
+                      ? 'border-sky-400 bg-sky-950/60 text-sky-200'
+                      : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted'
+                  }`}
+                >
+                  Medical &amp; Energy
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={beltSubTab === 'survival'}
+                  onClick={() => setBeltSubTab('survival')}
+                  className={`min-h-11 rounded-lg border px-3 py-1 text-xs font-bold ${
+                    beltSubTab === 'survival'
+                      ? 'border-orange-400 bg-orange-950/60 text-orange-200'
+                      : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted'
+                  }`}
+                >
+                  Food, Water &amp; Scent
+                </button>
+              </div>
+              {beltSubTab === 'medical' && (
+              <div className="rounded-xl border sleeves-hud-border sleeves-hud-inset p-3">
                 <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
                   <Package className="h-3.5 w-3.5 text-sky-400" />
                   Field Belt Inventory
@@ -311,7 +332,7 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                       type="button"
                       disabled={stats.medPacks <= 0 || (stats.hp >= stats.maxHp && stats.contamination <= 0)}
                       onClick={() => onUseConsumable('med')}
-                      className="min-h-9 rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-2.5 py-1 text-xs font-semibold text-emerald-300 hover:border-emerald-400 disabled:opacity-40"
+                      className="min-h-11 rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-3 py-1 text-xs font-semibold text-emerald-300 hover:border-emerald-400 disabled:opacity-40"
                     >
                       Use
                     </button>
@@ -325,7 +346,7 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                       type="button"
                       disabled={stats.energyCells <= 0 || stats.energy >= stats.maxEnergy}
                       onClick={() => onUseConsumable('cell')}
-                      className="min-h-9 rounded-lg border border-sky-500/40 bg-sky-950/50 px-2.5 py-1 text-xs font-semibold text-sky-300 hover:border-sky-400 disabled:opacity-40"
+                      className="min-h-11 rounded-lg border border-sky-500/40 bg-sky-950/50 px-3 py-1 text-xs font-semibold text-sky-300 hover:border-sky-400 disabled:opacity-40"
                     >
                       Use
                     </button>
@@ -342,7 +363,7 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                         (stats.disease === 'none' && stats.contamination <= 0 && stats.immunityTimer > 30)
                       }
                       onClick={() => onUseConsumable('antidote')}
-                      className="min-h-9 rounded-lg border border-teal-500/40 bg-teal-950/50 px-2.5 py-1 text-xs font-semibold text-teal-300 hover:border-teal-400 disabled:opacity-40"
+                      className="min-h-11 rounded-lg border border-teal-500/40 bg-teal-950/50 px-3 py-1 text-xs font-semibold text-teal-300 hover:border-teal-400 disabled:opacity-40"
                     >
                       Use
                     </button>
@@ -359,7 +380,7 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                         (stats.hp >= stats.maxHp && stats.disease === 'none' && stats.stamina >= stats.maxStamina)
                       }
                       onClick={() => onUseConsumable('trauma')}
-                      className="min-h-9 rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-2.5 py-1 text-xs font-semibold text-emerald-300 hover:border-emerald-400 disabled:opacity-40"
+                      className="min-h-11 rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-3 py-1 text-xs font-semibold text-emerald-300 hover:border-emerald-400 disabled:opacity-40"
                     >
                       Use
                     </button>
@@ -373,7 +394,7 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                       type="button"
                       disabled={stats.staminaBoosts <= 0}
                       onClick={() => onUseConsumable('stamina')}
-                      className="min-h-9 rounded-lg border border-amber-500/40 bg-amber-950/50 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:border-amber-400 disabled:opacity-40"
+                      className="min-h-11 rounded-lg border border-amber-500/40 bg-amber-950/50 px-3 py-1 text-xs font-semibold text-amber-300 hover:border-amber-400 disabled:opacity-40"
                     >
                       Use
                     </button>
@@ -389,15 +410,16 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                       type="button"
                       disabled={stats.batteryCharge < 15 || stats.energy >= stats.maxEnergy}
                       onClick={() => onUseConsumable('battery')}
-                      className="min-h-9 rounded-lg border border-cyan-500/40 bg-cyan-950/50 px-2.5 py-1 text-xs font-semibold text-cyan-300 hover:border-cyan-400 disabled:opacity-40"
+                      className="min-h-11 rounded-lg border border-cyan-500/40 bg-cyan-950/50 px-3 py-1 text-xs font-semibold text-cyan-300 hover:border-cyan-400 disabled:opacity-40"
                     >
                       Drain
                     </button>
                   </div>
                 </div>
               </div>
+              )}
 
-              {/* Food, water and scent (survival.ts, shared with the 3D game) */}
+              {beltSubTab === 'survival' && (
               <div className="rounded-xl border border-orange-500/30 bg-orange-950/20 p-3">
                 <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-orange-300">
                   <Package className="h-3.5 w-3.5" />
@@ -405,8 +427,7 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                 </div>
                 <p className="mb-2 text-[10px] text-zinc-400">
                   Eat [7], drink [8], mask scent [9]. Forage, wells, ponds and springs in the
-                  world are free; the catalogue sells the same supplies for Shards.
-                  Enemies smell you downwind — rain, snow and ash wash scent away.
+                  world are free; rain, snow and ash wash scent away.
                 </p>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {SURVIVAL_ITEMS.map((item) => {
@@ -427,7 +448,7 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                           disabled={carried <= 0}
                           onClick={() => onUseConsumable(
                             item.kind === 'food' ? 'food' : item.kind === 'drink' ? 'drink' : 'mask')}
-                          className="min-h-9 rounded-lg border border-orange-500/40 bg-orange-950/50 px-2.5 py-1 text-xs font-semibold text-orange-300 hover:border-orange-400 disabled:opacity-40"
+                          className="min-h-11 rounded-lg border border-orange-500/40 bg-orange-950/50 px-3 py-1 text-xs font-semibold text-orange-300 hover:border-orange-400 disabled:opacity-40"
                         >
                           Use
                         </button>
@@ -436,20 +457,23 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                   })}
                 </div>
               </div>
+              )}
             </>
           )}
 
           {tab === 'fishing' && (
             <div className="rounded-xl border border-sky-500/30 bg-sky-950/20 p-3">
-              <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-300">
-                <Package className="h-3.5 w-3.5" />
-                Field Tools &amp; Fishing — rod: {bestRod(stats.fieldTools)?.name ?? 'none'} · caught {stats.fieldTools.totalCaught} · species {stats.fieldTools.caughtSpecies.length}/5
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-300">
+                  <Package className="h-3.5 w-3.5" />
+                  Rod: {bestRod(stats.fieldTools)?.name ?? 'none'} · caught {stats.fieldTools.totalCaught} · {stats.fieldTools.caughtSpecies.length}/5
+                </div>
+                <div className="flex gap-1.5">
+                  <button type="button" aria-pressed={fishingSubTab === 'gear'} onClick={() => setFishingSubTab('gear')} className={`sleeves-chip min-h-11 px-2.5 text-xs ${fishingSubTab === 'gear' ? 'sleeves-chip-active' : ''}`}>Rods &amp; Bait</button>
+                  <button type="button" aria-pressed={fishingSubTab === 'codex'} onClick={() => setFishingSubTab('codex')} className={`sleeves-chip min-h-11 px-2.5 text-xs ${fishingSubTab === 'codex' ? 'sleeves-chip-active' : ''}`}>Fish Codex</button>
+                </div>
               </div>
-              <p className="mb-2 text-[10px] text-zinc-400">
-                Cast with [0] or touch FISH at a pond or spring (wells are for drinking). Bait is optional
-                but helps; better rods land rarer fish and trade in your old rod. Eat fish
-                raw, cook them with the Field Cook Kit (+55 hunger), or sell them for Shards.
-              </p>
+              {fishingSubTab === 'gear' && (
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {FIELD_TOOLS.map((tool) => {
                   const owned = stats.fieldTools.ownedTools.includes(tool.id);
@@ -505,6 +529,8 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                   </div>
                 ); })}
               </div>
+              )}
+              {fishingSubTab === 'codex' && (
               <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {fishCodexView(stats.fieldTools).map((fish) => (
                   <div key={fish.id} className="rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2" style={rarityFrameStyle(fish.rarity)}>
@@ -516,13 +542,13 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                     </div>
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
                       <button type="button" disabled={fish.carried <= 0} onClick={() => onFieldToolAction('eat', fish.id)}
-                        className="min-h-8 rounded-lg border border-orange-500/40 bg-orange-950/50 px-2 py-0.5 text-[11px] font-semibold text-orange-300 disabled:opacity-40">Eat raw</button>
+                        className="min-h-11 rounded-lg border border-orange-500/40 bg-orange-950/50 px-2.5 py-0.5 text-[11px] font-semibold text-orange-300 disabled:opacity-40">Eat raw</button>
                       <button type="button" disabled={fish.carried <= 0 || !hasCookKit(stats.fieldTools)} onClick={() => onFieldToolAction('cook', fish.id)}
-                        className="min-h-8 rounded-lg border border-amber-500/40 bg-amber-950/50 px-2 py-0.5 text-[11px] font-semibold text-amber-300 disabled:opacity-40">
-                        {hasCookKit(stats.fieldTools) ? 'Cook' : 'Cook (needs kit)'}
+                        className="min-h-11 rounded-lg border border-amber-500/40 bg-amber-950/50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300 disabled:opacity-40">
+                        {hasCookKit(stats.fieldTools) ? 'Cook' : 'Cook (kit)'}
                       </button>
                       <button type="button" disabled={fish.carried <= 0} onClick={() => onFieldToolAction('sell', fish.id)}
-                        className="min-h-11 rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 disabled:opacity-40">◆ Sell · {till(fish.sellShards, 'sell')}</button>
+                        className="min-h-11 rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300 disabled:opacity-40">◆ Sell · {till(fish.sellShards, 'sell')}</button>
                     </div>
                   </div>
                 ))}
@@ -533,18 +559,45 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                   </div>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     <button type="button" disabled={stats.fieldTools.cookedFish <= 0} onClick={() => onFieldToolAction('eat', COOKED_FISH.id)}
-                      className="min-h-8 rounded-lg border border-orange-500/40 bg-orange-950/50 px-2 py-0.5 text-[11px] font-semibold text-orange-300 disabled:opacity-40">Eat</button>
+                      className="min-h-11 rounded-lg border border-orange-500/40 bg-orange-950/50 px-2.5 py-0.5 text-[11px] font-semibold text-orange-300 disabled:opacity-40">Eat</button>
                     <button type="button" disabled={stats.fieldTools.cookedFish <= 0} onClick={() => onFieldToolAction('sell', COOKED_FISH.id)}
-                      className="min-h-11 rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 disabled:opacity-40">◆ Sell · {till(COOKED_FISH.sellShards, 'sell')}</button>
+                      className="min-h-11 rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300 disabled:opacity-40">◆ Sell · {till(COOKED_FISH.sellShards, 'sell')}</button>
                   </div>
                 </div>
               </div>
+              )}
             </div>
           )}
 
           {tab === 'gathering' && (
             <>
-              {/* Digging, gardening & harvest tools */}
+              <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Gathering subsections">
+                <button
+                  type="button"
+                  aria-pressed={gatherSubTab === 'garden'}
+                  onClick={() => setGatherSubTab('garden')}
+                  className={`min-h-11 rounded-lg border px-3 py-1 text-xs font-bold ${
+                    gatherSubTab === 'garden'
+                      ? 'border-lime-400 bg-lime-950/60 text-lime-200'
+                      : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted'
+                  }`}
+                >
+                  Tools, Seeds &amp; Garden
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={gatherSubTab === 'crafting'}
+                  onClick={() => setGatherSubTab('crafting')}
+                  className={`min-h-11 rounded-lg border px-3 py-1 text-xs font-bold ${
+                    gatherSubTab === 'crafting'
+                      ? 'border-amber-400 bg-amber-950/60 text-amber-200'
+                      : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted'
+                  }`}
+                >
+                  Materials &amp; Crafting
+                </button>
+              </div>
+              {gatherSubTab === 'garden' && (
               <div className="rounded-xl border border-lime-500/30 bg-lime-950/20 p-3">
                 <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-lime-300">
                   <Hammer className="h-3.5 w-3.5" />
@@ -677,8 +730,9 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                   })}
                 </div>
               </div>
+              )}
 
-              {/* Materials & Crafting */}
+              {gatherSubTab === 'crafting' && (
               <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-3">
                 <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
                   <Hammer className="h-3.5 w-3.5" />
@@ -737,6 +791,7 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                   })}
                 </div>
               </div>
+              )}
             </>
           )}
 

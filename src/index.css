@@ -11,7 +11,8 @@
     overflow: hidden;
     background-color: #060a24; /* sleeves-hud-deep */
     color: #eef2ff; /* --sleeves-text */
-    font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
   }
 }
 
@@ -723,3 +724,52 @@ html, body, #root { height:100%; height:100dvh; }
   }
 }
 
+/* Compact menu buttons, remastered tabs/settings & GTA-style perimeter HUD utilities */
+.sleeves-condensed { font-family: "Barlow Condensed", "Plus Jakarta Sans", ui-sans-serif, sans-serif; }
+.sleeves-title-btn-compact{min-height:44px;padding:8px 12px;font-size:12px;letter-spacing:.05em}
+.sleeves-gta-glass{background:linear-gradient(155deg,rgba(12,16,48,.84),rgba(6,10,36,.9));border:1px solid rgba(103,232,249,.32);backdrop-filter:blur(10px);box-shadow:0 10px 28px rgba(0,0,0,.5)}
+.sleeves-high-contrast .sleeves-gta-glass{background:#050510;border-color:#fff}
+.sleeves-no-scroll-shell{height:100dvh;max-height:100dvh;overflow:hidden}
+
+/* Clean segmented/underline tabs — crisp AAA console hierarchy */
+.sleeves-tabbar{display:flex;align-items:center;gap:4px;border-bottom:1px solid rgba(103,232,249,.18)}
+.sleeves-tab{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:8px 14px;border:1px solid transparent;border-bottom:2px solid transparent;border-radius:10px 10px 0 0;background:transparent;color:rgba(219,234,254,.72);font-size:12px;font-weight:700;letter-spacing:.04em;cursor:pointer;transition:color .16s,background .16s,border-color .16s}
+.sleeves-tab:hover{color:#fff;background:rgba(103,232,249,.08)}
+.sleeves-tab-active{color:var(--sleeves-gold-bright);background:linear-gradient(180deg,rgba(232,198,111,.12),rgba(103,232,249,.04));border-bottom-color:var(--sleeves-gold)}
+
+/* Segmented group (e.g. Touch Pad Auto/On/Off, Sub-tabs) */
+.sleeves-segbar{display:inline-flex;gap:3px;padding:3px;border-radius:12px;border:1px solid rgba(103,232,249,.22);background:rgba(6,10,36,.72)}
+.sleeves-seg{min-height:44px;padding:6px 12px;border-radius:9px;border:1px solid transparent;background:transparent;color:rgba(219,234,254,.75);font-size:12px;font-weight:700;cursor:pointer;transition:all .15s}
+.sleeves-seg:hover{color:#fff}
+.sleeves-seg-active{border-color:rgba(232,198,111,.65);background:linear-gradient(160deg,rgba(72,48,140,.75),rgba(18,24,68,.9));color:var(--sleeves-gold-bright);box-shadow:0 2px 10px rgba(0,0,0,.35)}
+
+/* Console setting cards & rails */
+.sleeves-rail-btn{display:flex;align-items:center;gap:9px;width:100%;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid transparent;background:transparent;color:rgba(219,234,254,.78);font-size:12.5px;font-weight:600;text-align:left;cursor:pointer;transition:all .15s}
+.sleeves-rail-btn:hover{background:rgba(103,232,249,.08);color:#fff}
+.sleeves-rail-btn-active{border-color:rgba(103,232,249,.45);background:linear-gradient(135deg,rgba(36,42,104,.72),rgba(10,16,52,.88));color:var(--sleeves-cyan);box-shadow:inset 0 0 0 1px rgba(232,198,111,.18)}
+
+.sleeves-setting-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;min-height:54px;padding:10px 14px;border-radius:12px;border:1px solid rgba(103,232,249,.2);background:rgba(10,14,48,.62)}
+.sleeves-setting-row:hover{border-color:rgba(103,232,249,.38)}
+.sleeves-setting-row label{min-height:0}
+
+/* Styled range track & thumb inside settings & Quick Field Settings */
+.sleeves-range{-webkit-appearance:none;appearance:none;height:6px;min-height:44px;background:transparent;cursor:pointer}
+.sleeves-range::-webkit-slider-runnable-track{height:6px;border-radius:999px;background:linear-gradient(90deg,rgba(103,232,249,.45),rgba(232,198,111,.45));border:1px solid rgba(103,232,249,.35)}
+.sleeves-range::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;margin-top:-7px;border-radius:999px;border:2px solid #060a24;background:var(--sleeves-cyan);box-shadow:0 0 10px rgba(103,232,249,.7)}
+.sleeves-range::-moz-range-track{height:6px;border-radius:999px;background:linear-gradient(90deg,rgba(103,232,249,.45),rgba(232,198,111,.45));border:1px solid rgba(103,232,249,.35)}
+.sleeves-range::-moz-range-thumb{width:18px;height:18px;border-radius:999px;border:2px solid #060a24;background:var(--sleeves-cyan);box-shadow:0 0 10px rgba(103,232,249,.7)}
+
+/* Hero mode spotlight & tactical pause action tiles */
+.sleeves-hero-card{border:1px solid rgba(232,198,111,.55);background:linear-gradient(145deg,rgba(56,34,122,.78),rgba(10,18,58,.92));box-shadow:inset 0 0 32px rgba(103,232,249,.12),0 16px 38px rgba(0,0,0,.45);transition:border-color .18s,transform .18s,box-shadow .18s}
+.sleeves-hero-card:hover,.sleeves-hero-card:focus-visible{border-color:var(--sleeves-gold-bright);box-shadow:inset 0 0 36px rgba(232,198,111,.18),0 0 24px rgba(232,198,111,.28);transform:translateY(-2px);outline:none}
+.sleeves-pause-tile{display:flex;align-items:center;gap:10px;min-height:48px;padding:10px 12px;border-radius:12px;border:1px solid rgba(103,232,249,.28);background:linear-gradient(155deg,rgba(30,22,82,.72),rgba(10,14,48,.86));color:var(--sleeves-text);font-size:12.5px;font-weight:700;text-align:left;cursor:pointer;transition:border-color .16s,transform .16s,background .16s}
+.sleeves-pause-tile:hover:not(:disabled),.sleeves-pause-tile:focus-visible{border-color:var(--sleeves-cyan);background:linear-gradient(155deg,rgba(44,32,108,.85),rgba(12,20,66,.92));transform:translateY(-1px);outline:none}
+.sleeves-pause-tile:disabled{opacity:.45;cursor:not-allowed}
+
+.sleeves-high-contrast .sleeves-tab-active,.sleeves-high-contrast .sleeves-seg-active,.sleeves-high-contrast .sleeves-rail-btn-active,.sleeves-high-contrast .sleeves-setting-row,.sleeves-high-contrast .sleeves-hero-card,.sleeves-high-contrast .sleeves-pause-tile{background:#050510;border-color:#fff;color:#fff}
+
+@media(max-width:640px){
+  .sleeves-title-btn{min-height:46px;padding:8px 14px;font-size:13px}
+  .sleeves-panel{padding:12px}
+  .sleeves-tab{padding:8px 8px;font-size:11px}
+}

@@ -123,6 +123,9 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   };
   const onStickUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerId !== stickPointer.current) return;
+    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
     onHeld('block', false);
     endStick();
   };
@@ -159,7 +162,19 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   };
   const onCameraUp = (e: React.PointerEvent<HTMLDivElement>) => {
     cameraPointers.current.delete(e.pointerId);
+    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
     if (cameraPointers.current.size < 2) pinchDistance.current = null;
+  };
+
+  const releasePressed = (id: string) => {
+    setPressed((p) => {
+      if (!p.has(id)) return p;
+      const n = new Set(p);
+      n.delete(id);
+      return n;
+    });
   };
 
   const holdProps = (id: string, held: 'sprint' | 'block') => ({
@@ -169,18 +184,28 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       setPressed((p) => new Set(p).add(id));
       onHeld(held, true);
     },
-    onPointerUp: () => { setPressed((p) => { const n = new Set(p); n.delete(id); return n; }); onHeld(held, false); },
-    onPointerCancel: () => { setPressed((p) => { const n = new Set(p); n.delete(id); return n; }); onHeld(held, false); },
+    onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+      releasePressed(id);
+      onHeld(held, false);
+    },
+    onPointerCancel: () => { releasePressed(id); onHeld(held, false); },
+    onLostPointerCapture: () => { releasePressed(id); onHeld(held, false); },
     onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
   });
   const tapProps = (action: TouchAction) => ({
     onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
       e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
       setPressed((p) => new Set(p).add(action));
       onAction(action);
     },
-    onPointerUp: () => setPressed((p) => { const n = new Set(p); n.delete(action); return n; }),
-    onPointerCancel: () => setPressed((p) => { const n = new Set(p); n.delete(action); return n; }),
+    onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+      releasePressed(action);
+    },
+    onPointerCancel: () => releasePressed(action),
+    onLostPointerCapture: () => releasePressed(action),
     onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
   });
 

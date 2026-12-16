@@ -237,13 +237,13 @@ export const Raid: React.FC<RaidProps> = ({
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="sleeves-kicker">Guild Raid • World Boss • Endgame</div>
+            <div className="sleeves-kicker">Fighting Minigame · Boss Raid · Endgame</div>
             <h2 id="raid-title" className="sleeves-heading mt-1">
-              One World Boss. Three Phases. Your Party.
+              3D Arena Boss Gauntlet · Three Phases
             </h2>
             <p className="mt-1 max-w-xl text-xs leading-relaxed text-zinc-300">
-              {raid.description} Win a phase and the next shell steps in at once; wipe and the
-              attempt ends. Leaving mid-raid abandons it unrecorded. {raid.recommended}
+              {raid.description} Runs inside the 3D Fighting Minigame stage with temporary Raid squad
+              buffs (they never carry into Open World). {raid.recommended}
             </p>
           </div>
           <button type="button" onClick={onBackToMenu} className="sleeves-chip inline-flex items-center gap-1.5">
@@ -379,12 +379,12 @@ export const Raid: React.FC<RaidProps> = ({
 
         <div className="mt-4 rounded-xl border border-cyan-300/25 bg-cyan-950/30 p-3">
           <p className="flex items-center gap-1.5 text-xs font-bold text-cyan-100">
-            <Users className="h-4 w-4" aria-hidden="true" /> Party tactics
+            <Users className="h-4 w-4" aria-hidden="true" /> Temporary Raid Squad Tactics
             <Shield className="ml-2 h-4 w-4" aria-hidden="true" />
             <span className="font-normal text-zinc-300">
               {party.members.length
                 ? party.members.map((m) => `${m.name} (${partyRoleLabel(m.role)})`).join(' · ')
-                : 'Your story party joins the raid (roster loads with the world).'}
+                : 'Temporary Raid squad loads for the fight only and resets when you return to Open World.'}
             </span>
           </p>
           <ul className="mt-2 grid gap-1 text-[11px] leading-relaxed text-zinc-300 sm:grid-cols-2">
@@ -396,9 +396,8 @@ export const Raid: React.FC<RaidProps> = ({
             ))}
           </ul>
           <p className="mt-2 text-[11px] text-zinc-400">
-            Orders share one tactical cooldown ({profile.supportCooldownSeconds + 6}s on{' '}
-            {profile.label}); Free never consumes it. Use the party bar or Alt+1..5/0 in the
-            fight. Matching a phase attunement grants +15 start energy.
+            Raid-only tactical buffs share one cooldown ({profile.supportCooldownSeconds + 6}s on{' '}
+            {profile.label}); Free never consumes it. Commands here stay isolated from Open World.
           </p>
         </div>
 

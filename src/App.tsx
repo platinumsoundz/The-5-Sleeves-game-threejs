@@ -536,6 +536,7 @@ export function App() {
   const [dailyLogin, setDailyLogin] = useState<DailyLoginState>(() => loadDailyLogin());
   const [dailyLoginNotice, setDailyLoginNotice] = useState('');
   const [party, setParty] = useState<PartyState>(() => createParty([]));
+  const [raidParty, setRaidParty] = useState<PartyState>(() => createParty([]));
   const [tutorial, setTutorial] = useState<TutorialState>(() => loadTutorialState());
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [ladder, setLadder] = useState<ArenaLadderState>(() => loadLadder());
@@ -979,6 +980,7 @@ export function App() {
           : prev));
       },
         onPartyChange: (next) => setParty(next),
+        onRaidPartyChange: (next) => setRaidParty(next),
         onGamepadActivity: () => setActiveInput('gamepad'),
         onGamepadUiAction: (action) => gamepadUiHandlerRef.current(action),
       });
@@ -1264,7 +1266,8 @@ export function App() {
     }
     // Arena Ladder / Boss Rush / Raid screens sit over the fighting backdrop.
     engineRef.current?.setMode(nextMode === 'arena' || nextMode === 'boss-rush' || nextMode === 'raid' ? 'fighting' : nextMode);
-    if (nextMode === 'raid') engineRef.current?.getParty();
+    if (nextMode === 'raid') engineRef.current?.prepareRaidParty();
+    else if (nextMode !== 'fighting') engineRef.current?.clearRaidParty();
   };
 
   // Universal exit actions: save story progress before leaving, always.
@@ -1670,7 +1673,7 @@ export function App() {
     setRaidClockMs(Math.max(0, Date.now() - startedAtMs));
     setMode('fighting');
     engineRef.current?.setMode('fighting');
-    engineRef.current?.getParty();
+    if (phaseIndex === 0) engineRef.current?.prepareRaidParty();
     // Optimistic intro so the select screen never flashes between phases.
     // arcadeStage packs raid*10+phase so replays/ghosts stay per-raid.
     setFightState((prev) => ({
@@ -2246,7 +2249,7 @@ export function App() {
           difficulty={settings.difficulty}
           onDifficultyChange={(difficulty) => setSettings((prev) => ({ ...prev, difficulty }))}
           earnedNgTier={prestige.tier}
-          party={party}
+          party={raidParty}
           results={raidRun?.results ?? null}
           onStart={startRaid}
           onReset={() => { const fresh = resetRaidRecords(); saveRaidRecords(fresh); setRaidRecords(fresh); }}
@@ -2586,11 +2589,12 @@ export function App() {
       {mode === 'fighting' && !playback && !(photo.open && photo.hideUi) && <StyleRankPlaque fight={fightState} />}
       {mode === 'fighting' && raidRun && !playback && !(photo.open && photo.hideUi) && (
         <PartyBar
-          party={party}
+          party={raidParty}
           difficulty={settings.difficulty}
-          onCommand={(c, scope) => engineRef.current?.issuePartyCommand(c, scope)}
-          onCycle={() => engineRef.current?.cyclePartySelection()}
-          onSelectMember={(id) => engineRef.current?.selectPartyMember(id)}
+          variantLabel="RAID SQUAD (TEMP)"
+          onCommand={(c, scope) => engineRef.current?.issueRaidPartyCommand(c, scope)}
+          onCycle={() => engineRef.current?.cycleRaidPartySelection()}
+          onSelectMember={(id) => engineRef.current?.selectRaidPartyMember(id)}
         />
       )}
       {mode === 'story' && !(photo.open && photo.hideUi) && (

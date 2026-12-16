@@ -64,7 +64,7 @@ export const TitleLogo: React.FC<{
 
   if (model.kind === 'text' || !model.uri) return null;
   const fail = () => setFailed((prev) => (prev.includes(model.kind) ? prev : [...prev, model.kind]));
-  const className = 'mx-auto w-full max-w-md select-none';
+  const className = 'mx-auto w-full max-w-xs max-h-[16dvh] sm:max-w-sm sm:max-h-[22dvh] select-none';
   if (model.kind === 'animated-webm') {
     return (
       <video
@@ -200,7 +200,7 @@ export const MenuLogo: React.FC = () => {
       alt=""
       aria-hidden="true"
       draggable={false}
-      className="pointer-events-none relative z-10 mx-auto w-52 max-w-[60vw] select-none object-contain sm:w-64"
+      className="pointer-events-none relative z-10 mx-auto max-h-[8dvh] w-auto max-w-[55vw] select-none object-contain sm:max-h-[12dvh]"
       onError={() => setFailed(true)}
     />
   );

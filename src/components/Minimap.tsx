@@ -30,7 +30,6 @@ interface MinimapProps {
   missions?: MissionObjective[];
 }
 
-const RADAR_RADIUS = 56;
 const WORLD_RANGE = 66;
 
 // Locked Blueprint A disc (r4600), resolved from atlasMirror at exact
@@ -74,22 +73,29 @@ const DISC_SERVICES = SPOKES.flatMap((spoke) => {
 });
 
 export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null, missions = [] }) => {
-  // Exact Blueprint A whole-disc navigation image under the drawn disc;
-  // on error the drawn SVG remains (never blank).
+  const [viewMode, setViewMode] = useState<'radar' | 'disc'>('radar');
+  const [keyOpen, setKeyOpen] = useState(false);
   const [navFailed, setNavFailed] = useState(false);
-  // Route-planner pin (WorldMapModal): guidance only, never travel.
   const [routePin, setRoutePin] = useState(
     () => loadRoutePin(typeof localStorage !== 'undefined' ? localStorage : null));
+  const [compactPhone, setCompactPhone] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false);
   useEffect(() => {
     const refresh = () => setRoutePin(
       loadRoutePin(typeof localStorage !== 'undefined' ? localStorage : null));
+    const onResize = () => setCompactPhone(window.innerWidth < 640);
     window.addEventListener(ROUTE_PIN_EVENT, refresh);
     window.addEventListener('storage', refresh);
+    window.addEventListener('resize', onResize, { passive: true });
     return () => {
       window.removeEventListener(ROUTE_PIN_EVENT, refresh);
       window.removeEventListener('storage', refresh);
+      window.removeEventListener('resize', onResize);
     };
   }, []);
+  const radarRadius = compactPhone ? 44 : 52;
+  const diameter = radarRadius * 2;
+
   const pinDisc = routePin ? atlasPointPercent(routePin.position) : null;
   const pinGuidance = routePin
     ? guidanceTo(dioramaToAtlas({ x: snapshot.playerX, z: snapshot.playerZ }),
@@ -102,227 +108,229 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null, m
     ? atlasPointPercent({ x: homeMarker.x, z: homeMarker.z }) : null;
   // Sector-local Tower 01 beacon (0, -20) — gameplay space, not the
   // Blueprint A Wind Tower atlas coordinate (0, -3700).
-  const towerPt = radarOffset(0 - snapshot.playerX, -20 - snapshot.playerZ, RADAR_RADIUS, WORLD_RANGE);
+  const towerPt = radarOffset(0 - snapshot.playerX, -20 - snapshot.playerZ, radarRadius, WORLD_RANGE);
   const objective = objectiveMarker(missions);
   const companions = companionMarkers(snapshot.npcs);
   const objectivePt = objective ? radarOffset(
     objective.dioramaPosition.x - snapshot.playerX,
     objective.dioramaPosition.z - snapshot.playerZ,
-    RADAR_RADIUS, WORLD_RANGE) : null;
+    radarRadius, WORLD_RANGE) : null;
   const objectiveGuidance = objective
     ? guidanceTo(dioramaToAtlas({ x: snapshot.playerX, z: snapshot.playerZ }),
         objective.atlasPosition, headingDegFromYaw(snapshot.playerYaw))
     : null;
+  const downedCompanions = companions.filter((c) => c.downed);
 
   return (
-    <div className="sleeves-glass pointer-events-auto flex flex-col items-center rounded-xl border border-cyan-300/40 p-2 shadow-lg">
-      <div className="mb-1 flex w-full items-center justify-between px-1 text-[10px] font-bold uppercase tracking-wider text-cyan-100/70">
-        <span>Radar</span>
-        <span className="text-emerald-400">N ↑</span>
-      </div>
-      <div
-        className="relative overflow-hidden rounded-full border border-cyan-300/30 bg-indigo-950"
-        style={{ width: RADAR_RADIUS * 2, height: RADAR_RADIUS * 2 }}
-        role="img"
-        aria-label={`Radar. ${snapshot.enemies.length} hostiles nearby${snapshot.enemies.some((e) => e.isBoss) ? ', including a boss' : ''}. ${snapshot.pylons.filter((py) => py.activated).length} of ${snapshot.pylons.length} elemental pylons activated. Tower 01 marked with a diamond.${objective ? ` Objective: ${objective.title} at ${objective.placeLabel}.` : ''}${companions.length ? ` Companions: ${companions.map((c) => c.downed ? `${c.name} down` : c.name).join(', ')}.` : ''}`}
-      >
-        <div aria-hidden="true" className="absolute inset-0">
-        {/* Crosshair rings */}
-        <div className="pointer-events-none absolute inset-4 rounded-full border border-cyan-300/15" />
-        <div className="pointer-events-none absolute left-1/2 top-0 h-full w-px -translate-x-1/2 bg-cyan-300/15" />
-        <div className="pointer-events-none absolute left-0 top-1/2 h-px w-full -translate-y-1/2 bg-cyan-300/15" />
-
-        {/* Rebind Tower 01 beacon */}
-        <div
-          className="absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-white/70 bg-purple-500"
-          style={{ left: towerPt.x, top: towerPt.y }}
-          title="Rebind Tower 01"
-        />
-
-        {/* Elemental Pylons */}
-        {snapshot.pylons.map((p, idx) => {
-          const pt = radarOffset(p.x - snapshot.playerX, p.z - snapshot.playerZ, RADAR_RADIUS, WORLD_RANGE);
-          return (
-            <div
-              key={`pylon-${idx}`}
-              className="absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-sm border border-white/60"
-              style={{
-                left: pt.x,
-                top: pt.y,
-                backgroundColor: p.color,
-                opacity: p.activated ? 1 : 0.45,
-              }}
-            />
-          );
-        })}
-
-        {/* Shards / Loot */}
-        {snapshot.coins.map((c, idx) => {
-          const pt = radarOffset(c.x - snapshot.playerX, c.z - snapshot.playerZ, RADAR_RADIUS, WORLD_RANGE);
-          if (pt.clamped) return null;
-          return (
-            <div
-              key={`coin-${idx}`}
-              className="absolute h-1 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-emerald-400"
-              style={{ left: pt.x, top: pt.y }}
-            />
-          );
-        })}
-
-        {/* Unopened Supply Crates */}
-        {(snapshot.crates ?? [])
-          .filter((cr) => !cr.opened)
-          .map((cr, idx) => {
-            const pt = radarOffset(cr.x - snapshot.playerX, cr.z - snapshot.playerZ, RADAR_RADIUS, WORLD_RANGE);
-            if (pt.clamped) return null;
-            return (
-              <div
-                key={`crate-${idx}`}
-                className="absolute h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-cyan-400"
-                style={{ left: pt.x, top: pt.y }}
-              />
-            );
-          })}
-
-        {/* Vehicles */}
-        {(snapshot.vehicles ?? []).map((veh, idx) => {
-          const pt = radarOffset(veh.x - snapshot.playerX, veh.z - snapshot.playerZ, RADAR_RADIUS, WORLD_RANGE);
-          return (
-            <div
-              key={`veh-${idx}`}
-              className={`absolute h-1.5 w-2 -translate-x-1/2 -translate-y-1/2 rounded-sm ${
-                veh.occupied ? 'bg-cyan-300' : 'bg-amber-400'
-              }`}
-              style={{ left: pt.x, top: pt.y }}
-            />
-          );
-        })}
-
-        {/* Friendly NPCs (companions get ring+initial markers below) & Wildlife */}
-        {friendlyNpcRows(snapshot.npcs).map((npc, idx) => {
-          const pt = radarOffset(npc.x - snapshot.playerX, npc.z - snapshot.playerZ, RADAR_RADIUS, WORLD_RANGE);
-          if (pt.clamped) return null;
-          return (
-            <div
-              key={`npc-${idx}`}
-              className="absolute h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-sky-400"
-              style={{ left: pt.x, top: pt.y }}
-            />
-          );
-        })}
-        {(snapshot.wildlife ?? []).map((ani, idx) => {
-          const pt = radarOffset(ani.x - snapshot.playerX, ani.z - snapshot.playerZ, RADAR_RADIUS, WORLD_RANGE);
-          if (pt.clamped) return null;
-          return (
-            <div
-              key={`wild-${idx}`}
-              className="absolute h-1 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-lime-400"
-              style={{ left: pt.x, top: pt.y }}
-            />
-          );
-        })}
-
-        {/* Settlements: rim-clamped direction markers when out of range */}
-        {RADAR_SETTLEMENTS.map((settlement) => {
-          const pt = radarOffset(
-            settlement.x - snapshot.playerX, settlement.z - snapshot.playerZ,
-            RADAR_RADIUS, WORLD_RANGE,
-          );
-          return (
-            <div
-              key={settlement.id}
-              className="absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/70 bg-emerald-500"
-              style={{ left: pt.x, top: pt.y, opacity: pt.clamped ? 0.55 : 1 }}
-              title={settlement.label}
-            />
-          );
-        })}
-
-        {/* Med-pods & deployable cover */}
-        {(snapshot.medPods ?? []).map((pod, idx) => {
-          const pt = radarOffset(pod.x - snapshot.playerX, pod.z - snapshot.playerZ, RADAR_RADIUS, WORLD_RANGE);
-          if (pt.clamped) return null;
-          return (
-            <div
-              key={`pod-${idx}`}
-              className={`absolute h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full ${pod.ready ? 'bg-teal-300' : 'bg-zinc-600'}`}
-              style={{ left: pt.x, top: pt.y }}
-            />
-          );
-        })}
-        {(snapshot.covers ?? []).map((cov, idx) => {
-          const pt = radarOffset(cov.x - snapshot.playerX, cov.z - snapshot.playerZ, RADAR_RADIUS, WORLD_RANGE);
-          if (pt.clamped) return null;
-          return (
-            <div
-              key={`cover-${idx}`}
-              className="absolute h-1 w-2 -translate-x-1/2 -translate-y-1/2 rounded-sm bg-emerald-300"
-              style={{ left: pt.x, top: pt.y }}
-            />
-          );
-        })}
-
-        {/* Enemies & Boss */}
-        {snapshot.enemies.map((e, idx) => {
-          const pt = radarOffset(e.x - snapshot.playerX, e.z - snapshot.playerZ, RADAR_RADIUS, WORLD_RANGE);
-          return (
-            <div
-              key={`enemy-${idx}`}
-              className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full ${
-                e.isBoss ? 'h-2.5 w-2.5 border border-amber-300 bg-rose-500' : 'h-1.5 w-1.5 bg-rose-400'
-              }`}
-              style={{ left: pt.x, top: pt.y }}
-            />
-          );
-        })}
-
-        {/* Companions: ring + initial, cross when down (never colour alone) */}
-        {companions.map((companion) => {
-          const pt = radarOffset(companion.x - snapshot.playerX, companion.z - snapshot.playerZ, RADAR_RADIUS, WORLD_RANGE);
-          return (
-            <div
-              key={`companion-${companion.id}`}
-              className={`absolute flex h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border text-[8px] font-extrabold leading-none ${
-                companion.downed
-                  ? 'border-dashed border-rose-200 bg-rose-950 text-rose-100'
-                  : 'border-white bg-teal-500 text-white'
-              }`}
-              style={{ left: pt.x, top: pt.y, opacity: pt.clamped ? 0.6 : 1 }}
-              title={companion.label}
-            >
-              {companion.downed ? companion.glyph : companion.initial}
-            </div>
-          );
-        })}
-
-        {/* Active quest objective: star, rim-clamped when out of range */}
-        {objective && objectivePt && (
-          <div
-            className="absolute -translate-x-1/2 -translate-y-1/2 text-[13px] font-extrabold leading-none text-amber-300 [text-shadow:0_0_3px_#000]"
-            style={{ left: objectivePt.x, top: objectivePt.y, opacity: objectivePt.clamped ? 0.75 : 1 }}
-            title={objective.label}
+    <div className="sleeves-gta-glass pointer-events-auto relative flex flex-col items-center rounded-2xl p-1.5 shadow-lg">
+      <div className="flex items-center gap-1">
+        <div className="flex flex-col gap-1">
+          <button
+            type="button"
+            onClick={() => setViewMode((m) => (m === 'radar' ? 'disc' : 'radar'))}
+            className="flex min-h-11 min-w-11 flex-col items-center justify-center rounded-xl border sleeves-hud-border sleeves-hud-inset px-1 text-[9px] font-bold uppercase tracking-wider text-cyan-200 hover:border-cyan-400"
+            aria-label={`Switch minimap view (${viewMode === 'radar' ? 'Local Radar' : 'Blueprint A Disc'})`}
+            title="Tap to flip between Local Radar and Blueprint A Disc"
           >
-            {objective.glyph}
-          </div>
-        )}
+            <span>{viewMode === 'radar' ? 'Rad' : 'Disc'}</span>
+            <span className="text-[8px] text-emerald-400">N</span>
+          </button>
+          <button
+            type="button"
+            aria-expanded={keyOpen}
+            onClick={() => setKeyOpen((v) => !v)}
+            className="flex min-h-11 min-w-11 items-center justify-center rounded-xl border sleeves-hud-border sleeves-hud-inset px-1 text-[9px] font-semibold sleeves-hud-soft hover:border-amber-400"
+            aria-label="Toggle radar marker key"
+          >
+            Key
+          </button>
+        </div>
 
-        {/* Player Arrow */}
-        <div
-          className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
-          style={{ transform: `translate(-50%, -50%) rotate(${headingDeg}deg)` }}
+        {viewMode === 'radar' ? (
+          <div
+            className="relative overflow-hidden rounded-full border border-cyan-300/40 bg-indigo-950/90"
+            style={{ width: diameter, height: diameter }}
+          role="img"
+          aria-label={`Radar. ${snapshot.enemies.length} hostiles nearby${snapshot.enemies.some((e) => e.isBoss) ? ', including a boss' : ''}. ${snapshot.pylons.filter((py) => py.activated).length} of ${snapshot.pylons.length} elemental pylons activated. Tower 01 marked with a diamond.${objective ? ` Objective: ${objective.title} at ${objective.placeLabel}.` : ''}${companions.length ? ` Companions: ${companions.map((c) => c.downed ? `${c.name} down` : c.name).join(', ')}.` : ''}`}
         >
-          <div className="h-0 w-0 border-b-[9px] border-l-[5px] border-r-[5px] border-b-emerald-400 border-l-transparent border-r-transparent" />
-        </div>
-        </div>
-      </div>
+          <div aria-hidden="true" className="absolute inset-0">
+            <div className="pointer-events-none absolute inset-3 rounded-full border border-cyan-300/15" />
+            <div className="pointer-events-none absolute left-1/2 top-0 h-full w-px -translate-x-1/2 bg-cyan-300/15" />
+            <div className="pointer-events-none absolute left-0 top-1/2 h-px w-full -translate-y-1/2 bg-cyan-300/15" />
 
-      {/* Locked Blueprint A disc inset: exact atlas coordinates, display only. */}
-      <div className="mt-1.5 flex w-full flex-col items-center">
-        <div className="mb-0.5 flex w-full items-center justify-between px-1 text-[9px] font-bold uppercase tracking-wider text-cyan-100/70">
-          <span>Blueprint A disc</span>
-          <span>r{ATLAS_DISC.radius}</span>
+            <div
+              className="absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-white/70 bg-purple-500"
+              style={{ left: towerPt.x, top: towerPt.y }}
+              title="Rebind Tower 01"
+            />
+
+            {snapshot.pylons.map((p, idx) => {
+              const pt = radarOffset(p.x - snapshot.playerX, p.z - snapshot.playerZ, radarRadius, WORLD_RANGE);
+              return (
+                <div
+                  key={`pylon-${idx}`}
+                  className="absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-sm border border-white/60"
+                  style={{
+                    left: pt.x,
+                    top: pt.y,
+                    backgroundColor: p.color,
+                    opacity: p.activated ? 1 : 0.45,
+                  }}
+                />
+              );
+            })}
+
+            {snapshot.coins.map((c, idx) => {
+              const pt = radarOffset(c.x - snapshot.playerX, c.z - snapshot.playerZ, radarRadius, WORLD_RANGE);
+              if (pt.clamped) return null;
+              return (
+                <div
+                  key={`coin-${idx}`}
+                  className="absolute h-1 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-emerald-400"
+                  style={{ left: pt.x, top: pt.y }}
+                />
+              );
+            })}
+
+            {(snapshot.crates ?? [])
+              .filter((cr) => !cr.opened)
+              .map((cr, idx) => {
+                const pt = radarOffset(cr.x - snapshot.playerX, cr.z - snapshot.playerZ, radarRadius, WORLD_RANGE);
+                if (pt.clamped) return null;
+                return (
+                  <div
+                    key={`crate-${idx}`}
+                    className="absolute h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-cyan-400"
+                    style={{ left: pt.x, top: pt.y }}
+                  />
+                );
+              })}
+
+            {(snapshot.vehicles ?? []).map((veh, idx) => {
+              const pt = radarOffset(veh.x - snapshot.playerX, veh.z - snapshot.playerZ, radarRadius, WORLD_RANGE);
+              return (
+                <div
+                  key={`veh-${idx}`}
+                  className={`absolute h-1.5 w-2 -translate-x-1/2 -translate-y-1/2 rounded-sm ${
+                    veh.occupied ? 'bg-cyan-300' : 'bg-amber-400'
+                  }`}
+                  style={{ left: pt.x, top: pt.y }}
+                />
+              );
+            })}
+
+            {friendlyNpcRows(snapshot.npcs).map((npc, idx) => {
+              const pt = radarOffset(npc.x - snapshot.playerX, npc.z - snapshot.playerZ, radarRadius, WORLD_RANGE);
+              if (pt.clamped) return null;
+              return (
+                <div
+                  key={`npc-${idx}`}
+                  className="absolute h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-sky-400"
+                  style={{ left: pt.x, top: pt.y }}
+                />
+              );
+            })}
+            {(snapshot.wildlife ?? []).map((ani, idx) => {
+              const pt = radarOffset(ani.x - snapshot.playerX, ani.z - snapshot.playerZ, radarRadius, WORLD_RANGE);
+              if (pt.clamped) return null;
+              return (
+                <div
+                  key={`wild-${idx}`}
+                  className="absolute h-1 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-lime-400"
+                  style={{ left: pt.x, top: pt.y }}
+                />
+              );
+            })}
+
+            {RADAR_SETTLEMENTS.map((settlement) => {
+              const pt = radarOffset(
+                settlement.x - snapshot.playerX, settlement.z - snapshot.playerZ,
+                radarRadius, WORLD_RANGE,
+              );
+              return (
+                <div
+                  key={settlement.id}
+                  className="absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/70 bg-emerald-500"
+                  style={{ left: pt.x, top: pt.y, opacity: pt.clamped ? 0.55 : 1 }}
+                  title={settlement.label}
+                />
+              );
+            })}
+
+            {(snapshot.medPods ?? []).map((pod, idx) => {
+              const pt = radarOffset(pod.x - snapshot.playerX, pod.z - snapshot.playerZ, radarRadius, WORLD_RANGE);
+              if (pt.clamped) return null;
+              return (
+                <div
+                  key={`pod-${idx}`}
+                  className={`absolute h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full ${pod.ready ? 'bg-teal-300' : 'sleeves-hud-track'}`}
+                  style={{ left: pt.x, top: pt.y }}
+                />
+              );
+            })}
+            {(snapshot.covers ?? []).map((cov, idx) => {
+              const pt = radarOffset(cov.x - snapshot.playerX, cov.z - snapshot.playerZ, radarRadius, WORLD_RANGE);
+              if (pt.clamped) return null;
+              return (
+                <div
+                  key={`cover-${idx}`}
+                  className="absolute h-1 w-2 -translate-x-1/2 -translate-y-1/2 rounded-sm bg-emerald-300"
+                  style={{ left: pt.x, top: pt.y }}
+                />
+              );
+            })}
+
+            {snapshot.enemies.map((e, idx) => {
+              const pt = radarOffset(e.x - snapshot.playerX, e.z - snapshot.playerZ, radarRadius, WORLD_RANGE);
+              return (
+                <div
+                  key={`enemy-${idx}`}
+                  className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full ${
+                    e.isBoss ? 'h-2.5 w-2.5 border border-amber-300 bg-rose-500' : 'h-1.5 w-1.5 bg-rose-400'
+                  }`}
+                  style={{ left: pt.x, top: pt.y }}
+                />
+              );
+            })}
+
+            {companions.map((companion) => {
+              const pt = radarOffset(companion.x - snapshot.playerX, companion.z - snapshot.playerZ, radarRadius, WORLD_RANGE);
+              return (
+                <div
+                  key={`companion-${companion.id}`}
+                  className={`absolute flex h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border text-[8px] font-extrabold leading-none ${
+                    companion.downed
+                      ? 'border-dashed border-rose-200 bg-rose-950 text-rose-100'
+                      : 'border-white bg-teal-500 text-white'
+                  }`}
+                  style={{ left: pt.x, top: pt.y, opacity: pt.clamped ? 0.6 : 1 }}
+                  title={companion.label}
+                >
+                  {companion.downed ? companion.glyph : companion.initial}
+                </div>
+              );
+            })}
+
+            {objective && objectivePt && (
+              <div
+                className="absolute -translate-x-1/2 -translate-y-1/2 text-[13px] font-extrabold leading-none text-amber-300 [text-shadow:0_0_3px_#000]"
+                style={{ left: objectivePt.x, top: objectivePt.y, opacity: objectivePt.clamped ? 0.75 : 1 }}
+                title={objective.label}
+              >
+                {objective.glyph}
+              </div>
+            )}
+
+            <div
+              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
+              style={{ transform: `translate(-50%, -50%) rotate(${headingDeg}deg)` }}
+            >
+              <div className="h-0 w-0 border-b-[9px] border-l-[5px] border-r-[5px] border-b-emerald-400 border-l-transparent border-r-transparent" />
+            </div>
+          </div>
         </div>
-        <div className="relative" style={{ width: RADAR_RADIUS * 2, height: RADAR_RADIUS * 2 }}>
+      ) : (
+        <div className="relative" style={{ width: diameter, height: diameter }}>
           {navUri && !navFailed && (
             <img
               src={`${import.meta.env.BASE_URL}${navUri}`}
@@ -335,124 +343,148 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null, m
               onError={() => setNavFailed(true)}
             />
           )}
-        <svg
-          viewBox="0 0 100 100"
-          className="relative rounded-full border border-cyan-300/30 bg-indigo-950/40"
-          style={{ width: RADAR_RADIUS * 2, height: RADAR_RADIUS * 2 }}
-          role="img"
-          aria-label={`Blueprint A disc, radius ${ATLAS_DISC.radius}. Training Yard at centre (0, 0). Five settlements on ring ${ATLAS_DISC.settlementRingRadius} and five towers on ring ${ATLAS_DISC.towerRingRadius}: ${[...DISC_SETTLEMENTS, ...DISC_TOWERS].map((m) => `${m.label} (${m.position.x}, ${m.position.z})`).join('; ')}. Five spoke roads from the centre. Dark is a Darkness-spirit identity, not a domain. Fast travel from the World Map once Tower 01 is stabilised and the settlement is discovered.`}
-        >
-          <circle cx={50} cy={50} r={50} className="fill-none stroke-cyan-300/30" strokeWidth={0.8} />
-          <circle cx={50} cy={50} r={DISC_RING_TOWERS} className="fill-none stroke-cyan-300/15" strokeWidth={0.6} />
-          <circle cx={50} cy={50} r={DISC_RING_SETTLEMENTS} className="fill-none stroke-cyan-300/15" strokeWidth={0.6} />
-          {DISC_ROAD_ENDS.map((road) => (
-            <line
-              key={road.id}
-              x1={50}
-              y1={50}
-              x2={road.end.xPercent}
-              y2={road.end.yPercent}
-              className="stroke-cyan-200/40"
-              strokeWidth={0.9}
-            >
-              <title>{road.label}</title>
-            </line>
-          ))}
-          {DISC_TOWERS.map((marker) => (
-            <rect
-              key={marker.id}
-              x={marker.xPercent - 1.8}
-              y={marker.yPercent - 1.8}
-              width={3.6}
-              height={3.6}
-              transform={`rotate(45 ${marker.xPercent} ${marker.yPercent})`}
-              className="fill-purple-500 stroke-white/80"
-              strokeWidth={0.5}
-            >
-              <title>{`${marker.label} (${marker.position.x}, ${marker.position.z})`}</title>
-            </rect>
-          ))}
-          {DISC_SETTLEMENTS.map((marker) => (
-            <circle
-              key={marker.id}
-              cx={marker.xPercent}
-              cy={marker.yPercent}
-              r={marker.id === 'training-yard' ? 2.6 : 2.1}
-              className={marker.id === 'training-yard' ? 'fill-amber-400 stroke-white/80' : 'fill-emerald-400 stroke-white/80'}
-              strokeWidth={0.5}
-            >
-              <title>{`${marker.label} (${marker.position.x}, ${marker.position.z})`}</title>
-            </circle>
-          ))}
-          {DISC_SERVICES.map((marker) => (
-            <text
-              key={marker.id}
-              x={marker.xPercent}
-              y={marker.yPercent}
-              textAnchor="middle"
-              dominantBaseline="central"
-              fontSize={marker.kind === 'shop' ? 4.6 : 4}
-              className={marker.kind === 'shop'
-                ? 'fill-amber-300'
-                : marker.kind === 'enemy-camp' ? 'fill-rose-400' : 'fill-cyan-300'}
-            >
-              <title>{`${BLUEPRINT_MARKER_LEGEND[marker.kind].label}: ${marker.label}`}</title>
-              {BLUEPRINT_MARKER_LEGEND[marker.kind].glyph}
-            </text>
-          ))}
-          {homeMarker && homeDisc && (
-            <text
-              x={homeDisc.xPercent}
-              y={homeDisc.yPercent}
-              textAnchor="middle"
-              dominantBaseline="central"
-              fontSize={7}
-              className="fill-amber-300 stroke-zinc-900"
-              strokeWidth={0.4}
-            >
-              <title>{`${homeMarker.label} (${homeMarker.x}, ${homeMarker.z})`}</title>
-              ⌂
-            </text>
-          )}
-          {routePin && pinDisc && (
-            <text x={pinDisc.xPercent} y={pinDisc.yPercent} textAnchor="middle"
-              dominantBaseline="central" fontSize={8}
-              className="fill-amber-300 stroke-zinc-900" strokeWidth={0.4}>
-              <title>{`Waypoint: ${routePin.label}`}</title>
-              ◆
-            </text>
-          )}
-          {objective && (
-            <text x={objective.xPercent} y={objective.yPercent} textAnchor="middle"
-              dominantBaseline="central" fontSize={9}
-              className="fill-amber-300 stroke-zinc-900" strokeWidth={0.4}>
-              <title>{objective.label}</title>
-              {objective.glyph}
-            </text>
-          )}
-          {/* Player, projected at diorama scale onto the disc */}
-          <g transform={`translate(${playerDisc.xPercent} ${playerDisc.yPercent}) rotate(${headingDeg})`}>
-            <polygon points="0,-3.4 2.2,2.6 0,1.4 -2.2,2.6" className="fill-white stroke-zinc-900" strokeWidth={0.5}>
-              <title>Your position on the disc</title>
-            </polygon>
-          </g>
-        </svg>
+          <svg
+            viewBox="0 0 100 100"
+            className="relative rounded-full border border-cyan-300/40 bg-indigo-950/45"
+            style={{ width: diameter, height: diameter }}
+            role="img"
+            aria-label={`Blueprint A disc, radius ${ATLAS_DISC.radius}. Training Yard at centre (0, 0). Five settlements on ring ${ATLAS_DISC.settlementRingRadius} and five towers on ring ${ATLAS_DISC.towerRingRadius}: ${[...DISC_SETTLEMENTS, ...DISC_TOWERS].map((m) => `${m.label} (${m.position.x}, ${m.position.z})`).join('; ')}. Five spoke roads from the centre. Dark is a Darkness-spirit identity, not a domain.`}
+          >
+            <circle cx={50} cy={50} r={50} className="fill-none stroke-cyan-300/30" strokeWidth={0.8} />
+            <circle cx={50} cy={50} r={DISC_RING_TOWERS} className="fill-none stroke-cyan-300/15" strokeWidth={0.6} />
+            <circle cx={50} cy={50} r={DISC_RING_SETTLEMENTS} className="fill-none stroke-cyan-300/15" strokeWidth={0.6} />
+            {DISC_ROAD_ENDS.map((road) => (
+              <line
+                key={road.id}
+                x1={50}
+                y1={50}
+                x2={road.end.xPercent}
+                y2={road.end.yPercent}
+                className="stroke-cyan-200/40"
+                strokeWidth={0.9}
+              >
+                <title>{road.label}</title>
+              </line>
+            ))}
+            {DISC_TOWERS.map((marker) => (
+              <rect
+                key={marker.id}
+                x={marker.xPercent - 1.8}
+                y={marker.yPercent - 1.8}
+                width={3.6}
+                height={3.6}
+                transform={`rotate(45 ${marker.xPercent} ${marker.yPercent})`}
+                className="fill-purple-500 stroke-white/80"
+                strokeWidth={0.5}
+              >
+                <title>{`${marker.label} (${marker.position.x}, ${marker.position.z})`}</title>
+              </rect>
+            ))}
+            {DISC_SETTLEMENTS.map((marker) => (
+              <circle
+                key={marker.id}
+                cx={marker.xPercent}
+                cy={marker.yPercent}
+                r={marker.id === 'training-yard' ? 2.6 : 2.1}
+                className={marker.id === 'training-yard' ? 'fill-amber-400 stroke-white/80' : 'fill-emerald-400 stroke-white/80'}
+                strokeWidth={0.5}
+              >
+                <title>{`${marker.label} (${marker.position.x}, ${marker.position.z})`}</title>
+              </circle>
+            ))}
+            {DISC_SERVICES.map((marker) => (
+              <text
+                key={marker.id}
+                x={marker.xPercent}
+                y={marker.yPercent}
+                textAnchor="middle"
+                dominantBaseline="central"
+                fontSize={marker.kind === 'shop' ? 4.6 : 4}
+                className={marker.kind === 'shop'
+                  ? 'fill-amber-300'
+                  : marker.kind === 'enemy-camp' ? 'fill-rose-400' : 'fill-cyan-300'}
+              >
+                <title>{`${BLUEPRINT_MARKER_LEGEND[marker.kind].label}: ${marker.label}`}</title>
+                {BLUEPRINT_MARKER_LEGEND[marker.kind].glyph}
+              </text>
+            ))}
+            {homeMarker && homeDisc && (
+              <text
+                x={homeDisc.xPercent}
+                y={homeDisc.yPercent}
+                textAnchor="middle"
+                dominantBaseline="central"
+                fontSize={7}
+                className="fill-amber-300 sleeves-hud-stroke"
+                strokeWidth={0.4}
+              >
+                <title>{`${homeMarker.label} (${homeMarker.x}, ${homeMarker.z})`}</title>
+                ⌂
+              </text>
+            )}
+            {routePin && pinDisc && (
+              <text x={pinDisc.xPercent} y={pinDisc.yPercent} textAnchor="middle"
+                dominantBaseline="central" fontSize={8}
+                className="fill-amber-300 sleeves-hud-stroke" strokeWidth={0.4}>
+                <title>{`Waypoint: ${routePin.label}`}</title>
+                ◆
+              </text>
+            )}
+            {objective && (
+              <text x={objective.xPercent} y={objective.yPercent} textAnchor="middle"
+                dominantBaseline="central" fontSize={9}
+                className="fill-amber-300 sleeves-hud-stroke" strokeWidth={0.4}>
+                <title>{objective.label}</title>
+                {objective.glyph}
+              </text>
+            )}
+            <g transform={`translate(${playerDisc.xPercent} ${playerDisc.yPercent}) rotate(${headingDeg})`}>
+              <polygon points="0,-3.4 2.2,2.6 0,1.4 -2.2,2.6" className="fill-white sleeves-hud-stroke" strokeWidth={0.5}>
+                <title>Your position on the disc</title>
+              </polygon>
+            </g>
+          </svg>
         </div>
-        <span className="mt-0.5 px-1 text-center text-[9px] leading-tight text-cyan-100/60">
-          Training Yard centre · £ shop/safe · ▲ camp · ⬢ cave · ⌂ home · {MINIMAP_MARKER_LEGEND} · white arrow = you · Dark ≠ domain
-          {objective && objectiveGuidance && (
-            <> · {objective.glyph} {objective.title}: {objectiveGuidance.arrived ? 'here'
-              : `${objectiveGuidance.cardinal} ${Math.round(objectiveGuidance.distance).toLocaleString()}m`}</>
-          )}
-          {companions.filter((c) => c.downed).map((c) => (
-            <span key={`down-${c.id}`}> · {c.glyph} {c.name} down — revive</span>
-          ))}
-          {routePin && pinGuidance && (
-            <> · ◆ {routePin.label}: {pinGuidance.arrived ? 'arrived'
-              : `${pinGuidance.cardinal} ${Math.round(pinGuidance.distance).toLocaleString()}m`}</>
-          )}
-        </span>
+      )}
       </div>
+
+      {(objective && objectiveGuidance) ? (
+        <div className="mt-1 max-w-[118px] truncate text-center text-[9px] font-bold text-amber-200">
+          {objective.glyph} {objectiveGuidance.arrived ? 'Here' : `${Math.round(objectiveGuidance.distance)}m ${objectiveGuidance.cardinal}`}
+        </div>
+      ) : routePin && pinGuidance ? (
+        <div className="mt-1 max-w-[118px] truncate text-center text-[9px] font-bold text-cyan-200">
+          ◆ {pinGuidance.arrived ? 'Here' : `${Math.round(pinGuidance.distance)}m ${pinGuidance.cardinal}`}
+        </div>
+      ) : (
+        <div className="mt-1 text-center text-[9px] font-semibold text-cyan-100/70">
+          {viewMode === 'radar' ? `${RADAR_SETTLEMENTS.length} spokes` : `Disc r${ATLAS_DISC.radius}`}
+        </div>
+      )}
+
+      {downedCompanions.length > 0 && (
+        <div className="mt-0.5 text-center text-[9px] font-bold text-rose-300">
+          {downedCompanions.map((c) => `${c.glyph} ${c.name} down`).join(' · ')}
+        </div>
+      )}
+
+      {keyOpen && (
+        <div className="sleeves-gta-glass absolute right-0 top-full z-30 mt-1 w-52 rounded-xl p-2 text-[9px] leading-relaxed text-cyan-100/90 shadow-xl">
+          <div>
+            £ shop · ▲ camp · ⬢ cave · ⌂ home · {MINIMAP_MARKER_LEGEND} · Dark ≠ domain
+          </div>
+          {objective && objectiveGuidance && (
+            <div className="mt-1 text-amber-200">
+              {objective.glyph} {objective.title}: {objectiveGuidance.arrived ? 'here' : `${objectiveGuidance.cardinal} ${Math.round(objectiveGuidance.distance).toLocaleString()}m`}
+            </div>
+          )}
+          {routePin && pinGuidance && (
+            <div className="mt-0.5 text-cyan-200">
+              ◆ {routePin.label}: {pinGuidance.arrived ? 'arrived' : `${pinGuidance.cardinal} ${Math.round(pinGuidance.distance).toLocaleString()}m`}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };

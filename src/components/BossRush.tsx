@@ -176,7 +176,7 @@ export const BossRush: React.FC<BossRushProps> = ({
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="sleeves-kicker">Guild Boss Rush • Timed Run</div>
+            <div className="sleeves-kicker">Fighting Minigame · Boss Rush · Timed Run</div>
             <h2 id="boss-rush-title" className="sleeves-heading mt-1">
               Eight Bosses. One Run. One Clock.
             </h2>

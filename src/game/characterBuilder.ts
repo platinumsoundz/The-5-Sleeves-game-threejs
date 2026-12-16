@@ -206,7 +206,7 @@ export function createAjayeRig(domain: ElementDomain, outfitHex = 0x27272a, skin
   rightArm.add(rightHand);
 
   const weaponAnchor = new THREE.Group();
-  weaponAnchor.position.set(0, -0.52, 0.06);
+  weaponAnchor.position.set(0, -0.52, 0);
   rightArm.add(weaponAnchor);
 
   bodyGroup.add(leftArm, rightArm);
@@ -657,28 +657,62 @@ function createBluntMaulMesh(): THREE.Group {
 
 export async function swapRigWeapon(rig: ArticulatedCharacter, weaponModelPath: string): Promise<void> {
   while (rig.weaponAnchor.children.length > 0) {
-    rig.weaponAnchor.remove(rig.weaponAnchor.children[0]);
+    const old = rig.weaponAnchor.children[0];
+    rig.weaponAnchor.remove(old);
+    old.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const m = obj as THREE.Mesh;
+        if (Array.isArray(m.material)) m.material.forEach((mat) => mat.dispose());
+        else m.material?.dispose();
+      }
+    });
   }
+  rig.weaponAnchor.rotation.set(0, 0, 0);
+  rig.weaponAnchor.userData.weaponKind = 'none';
   if (!weaponModelPath || weaponModelPath === 'none') return;
   if (weaponModelPath === 'procedural:katana') {
+    rig.weaponAnchor.userData.weaponKind = 'melee';
     rig.weaponAnchor.add(createKatanaMesh());
     return;
   }
   if (weaponModelPath === 'procedural:bo-staff') {
+    rig.weaponAnchor.userData.weaponKind = 'melee';
     rig.weaponAnchor.add(createBoStaffMesh());
     return;
   }
   if (weaponModelPath === 'procedural:blunt-maul') {
+    rig.weaponAnchor.userData.weaponKind = 'melee';
     rig.weaponAnchor.add(createBluntMaulMesh());
     return;
   }
+
+  // Calibrate per weapon pack so every gun in weaponAnchor rest space points
+  // its barrel forward (+Z), top/sights up (+Y), and grip centered at (0,0,0):
+  // - Kenney k-blaster-* models face -Z natively with grip toward +Z / -Y
+  // - Quaternius q-guns50-* models face +X natively with grip near origin / -Y
+  const isQuaternius = weaponModelPath.includes('q-guns50');
   const isPistol = weaponModelPath.includes('pistol');
-  const isRifle = weaponModelPath.includes('rifle') || weaponModelPath.includes('blaster-d');
-  const targetScale = isPistol ? 0.26 : isRifle ? 0.42 : 0.34;
+  const isRifle = weaponModelPath.includes('rifle');
+  const isHeavyBlaster = weaponModelPath.includes('blaster-d');
+
+  const targetScale = isPistol ? 0.20 : isRifle ? 0.26 : isHeavyBlaster ? 0.56 : 0.44;
   const weapon = await modelManager.load(weaponModelPath, { scale: targetScale });
   if (weapon) {
-    weapon.rotation.y = Math.PI;
-    weapon.position.set(0, 0.02, 0.08);
+    rig.weaponAnchor.userData.weaponKind = 'gun';
+    if (isQuaternius) {
+      // +X forward -> rotate -PI/2 around Y so barrel points +Z and top stays +Y
+      weapon.rotation.set(0, -Math.PI / 2, 0);
+      weapon.position.set(0, 0.03, isRifle ? -0.02 : 0.005);
+    } else if (weaponModelPath.includes('k-blaster')) {
+      // -Z forward -> rotate PI around Y so barrel points +Z and top stays +Y
+      weapon.rotation.set(0, Math.PI, 0);
+      weapon.position.set(0, isHeavyBlaster ? 0.04 : 0.05, isHeavyBlaster ? 0.09 : 0.08);
+    } else {
+      const box = new THREE.Box3().setFromObject(weapon);
+      const size = box.getSize(new THREE.Vector3());
+      weapon.rotation.set(0, size.x > size.z ? -Math.PI / 2 : Math.PI, 0);
+      weapon.position.set(0, 0.03, 0.04);
+    }
     rig.weaponAnchor.add(weapon);
   }
 }
@@ -997,18 +1031,27 @@ export function animateCharacterRig(rig: ArticulatedCharacter, anim: RigAnimInpu
         rig.bodyGroup.rotation.y += dt * 16.5;
       }
     } else if (style === 'gun') {
-      // Aim firearm firmly forward with crisp recoil kick
+      // Aim firearm firmly forward with wrist pitch counter-rotation and crisp recoil kick
       const recoil = Math.abs(Math.sin(anim.attackTimer * 26));
       rig.rightArm.rotation.x = -1.54 - recoil * 0.28;
       rig.leftArm.rotation.x = -1.16 - recoil * 0.14;
       rig.bodyGroup.rotation.x = -0.09 * recoil;
       rig.bodyGroup.rotation.y = -0.14;
+      rig.weaponAnchor.rotation.x = THREE.MathUtils.damp(
+        rig.weaponAnchor.rotation.x,
+        -rig.rightArm.rotation.x + recoil * 0.08,
+        24,
+        dt,
+      );
+      rig.weaponAnchor.rotation.z = THREE.MathUtils.damp(rig.weaponAnchor.rotation.z, 0.06, 16, dt);
       targetLungeZ = -0.06 * recoil;
     } else if (style === 'bo-staff') {
       // Two-handed wide staff sweep
       rig.rightArm.rotation.x = -1.35 + swing * 0.65;
       rig.leftArm.rotation.x = -1.25 - swing * 0.45;
       rig.bodyGroup.rotation.y = swing * 0.55;
+      rig.weaponAnchor.rotation.x = THREE.MathUtils.damp(rig.weaponAnchor.rotation.x, 0, 14, dt);
+      rig.weaponAnchor.rotation.z = THREE.MathUtils.damp(rig.weaponAnchor.rotation.z, 0, 14, dt);
     } else {
       // Katana / Blunt Maul alternating slash & heavy overhead smash
       if (step % 2 === 0) {
@@ -1020,12 +1063,34 @@ export function animateCharacterRig(rig: ArticulatedCharacter, anim: RigAnimInpu
         rig.rightArm.rotation.z = 0.32 * swing;
         rig.bodyGroup.rotation.y = -0.38;
       }
+      rig.weaponAnchor.rotation.x = THREE.MathUtils.damp(rig.weaponAnchor.rotation.x, 0, 14, dt);
+      rig.weaponAnchor.rotation.z = THREE.MathUtils.damp(rig.weaponAnchor.rotation.z, 0, 14, dt);
     }
-  } else if (anim.comboStyle === 'gun' && rig.weaponAnchor.children.length > 0) {
-    // Ready pistol/rifle posture when a gun mesh is attached
+  } else if (
+    anim.comboStyle === 'gun'
+    && rig.weaponAnchor.children.length > 0
+    && rig.weaponAnchor.userData.weaponKind !== 'melee'
+    && !anim.isBlocking
+    && !anim.isGliding
+    && !anim.isClimbing
+    && !anim.isLedgeHanging
+    && !anim.isSliding
+    && !anim.isVaulting
+    && anim.castTimer <= 0
+  ) {
+    // Ready pistol/rifle posture: raise arm and level wrist so gun barrel points forward
     rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, -1.28, 10, dt);
+    rig.weaponAnchor.rotation.x = THREE.MathUtils.damp(
+      rig.weaponAnchor.rotation.x,
+      -rig.rightArm.rotation.x - 0.04,
+      14,
+      dt,
+    );
+    rig.weaponAnchor.rotation.z = THREE.MathUtils.damp(rig.weaponAnchor.rotation.z, 0.06, 12, dt);
     rig.bodyGroup.rotation.y = THREE.MathUtils.damp(rig.bodyGroup.rotation.y, 0, 12, dt);
   } else {
+    rig.weaponAnchor.rotation.x = THREE.MathUtils.damp(rig.weaponAnchor.rotation.x, 0, 14, dt);
+    rig.weaponAnchor.rotation.z = THREE.MathUtils.damp(rig.weaponAnchor.rotation.z, 0, 14, dt);
     rig.bodyGroup.rotation.y = THREE.MathUtils.damp(rig.bodyGroup.rotation.y, 0, 12, dt);
   }
   rig.bodyGroup.position.z = THREE.MathUtils.damp(rig.bodyGroup.position.z, targetLungeZ, 18, dt);

@@ -16,10 +16,11 @@ import { difficultyProfile, type DifficultyId } from '../game/difficulty';
  * first, then Shift-click) orders just that companion. Alt+1..5/0 do the
  * same from the keyboard, Alt+Tab cycles the selected companion.
  */
-export function PartyBar({ party, difficulty, inline = false, onCommand, onCycle, onSelectMember }: {
+export function PartyBar({ party, difficulty, inline = false, variantLabel, onCommand, onCycle, onSelectMember }: {
   party: PartyState;
   difficulty: DifficultyId;
   inline?: boolean;
+  variantLabel?: string;
   onCommand: (c: PartyCommand, scope: 'selected' | 'all') => void;
   onCycle: () => void;
   onSelectMember: (id: string) => void;
@@ -28,9 +29,9 @@ export function PartyBar({ party, difficulty, inline = false, onCommand, onCycle
   const profile = difficultyProfile(difficulty);
   const selected = party.members.find((m) => m.id === party.selectedId);
   return (
-    <div className={inline ? 'sleeves-party-inline' : 'sleeves-party'} role="region" aria-label="Party commands">
+    <div className={inline ? 'sleeves-party-inline' : 'sleeves-party'} role="region" aria-label={variantLabel ? 'Raid squad tactical commands' : 'Party commands'}>
       <div className="sleeves-party-head">
-        <span>PARTY</span>
+        <span>{variantLabel ?? 'PARTY'}</span>
         <span aria-live="polite">{summariseParty(party)}</span>
         <button
           type="button"
@@ -43,7 +44,7 @@ export function PartyBar({ party, difficulty, inline = false, onCommand, onCycle
       </div>
       <p className="sleeves-party-difficulty" title={profile.badge}>
         Difficulty: <strong>{profile.label}</strong>
-        <span className="sleeves-party-difficulty-note"> · rewards unchanged</span>
+        <span className="sleeves-party-difficulty-note">{variantLabel ? ' · Raid-only' : ' · rewards unchanged'}</span>
       </p>
       <ul aria-label="Party members">
         {party.members.map((m) => {

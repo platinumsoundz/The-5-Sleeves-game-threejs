@@ -3,6 +3,7 @@ import {
   Swords, Compass, UserCog, Volume2, VolumeX, Music, Download, Upload,
   GraduationCap, Trophy, Skull, Crown, Ghost, Shirt, Users, Shield,
   Store, Home, Car, Fish, Ticket, Gamepad2, Keyboard, Smartphone,
+  Settings, BookOpen, Calendar, ArrowLeft, ChevronRight,
 } from 'lucide-react';
 import { GameMode, MusicTrackId } from '../types/game';
 import { MUSIC_TRACKS } from '../game/canon';
@@ -112,55 +113,71 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     activeInput === 'gamepad' ? 'Controller' : activeInput === 'touch' ? 'Touch' : 'Keyboard';
 
   return (
-    <div data-menu-root="main-menu" className="sleeves-shell sleeves-scroll-screen pointer-events-auto fixed inset-0 z-20 flex flex-col gap-3 overflow-y-auto px-3 py-3 sm:p-5 md:p-8">
+    <div
+      data-menu-root="main-menu"
+      className="sleeves-shell sleeves-no-scroll-shell pointer-events-auto fixed inset-0 z-20 flex flex-col gap-2 px-2.5 py-2 sm:gap-3 sm:p-5 md:p-6"
+    >
       <UnityBackground context="menu" />
       <MenuLogo />
 
-      {/* Clean Single-Row Top Bar */}
-      <div className="relative z-10 mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-2">
-        <div className="pointer-events-auto flex items-center gap-3 rounded-xl border border-cyan-400/35 bg-zinc-950/90 px-3 py-2 text-xs text-zinc-200 shadow-lg">
-          <span className="font-bold tracking-wider text-amber-300 uppercase">{t('menu.kicker')}</span>
-          <span className="text-zinc-500" aria-hidden="true">·</span>
-          <span className="text-zinc-300">{assetsReady ? t('menu.assetsReady') : t('menu.assetsLoading')}</span>
-          <span className="hidden items-center gap-1 text-cyan-200 sm:inline-flex">
-            <span className="text-zinc-500" aria-hidden="true">·</span>
-            {activeInput === 'gamepad' ? <Gamepad2 className="h-3.5 w-3.5" aria-hidden="true" />
-              : activeInput === 'touch' ? <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
-              : <Keyboard className="h-3.5 w-3.5" aria-hidden="true" />}
-            {inputLabel}
-          </span>
+      {/* Top Utility Header Bar */}
+      <header className="relative z-10 mx-auto flex w-full max-w-6xl shrink-0 items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2.5">
+          {onBackToTitle && (
+            <button
+              type="button"
+              onClick={onBackToTitle}
+              title="Back to title screen"
+              className="sleeves-gta-glass flex min-h-11 items-center gap-1.5 rounded-xl px-2.5 text-xs font-bold sleeves-hud-text transition hover:border-amber-300"
+            >
+              <ArrowLeft className="h-3.5 w-3.5 text-cyan-300" aria-hidden="true" />
+              <span className="hidden sm:inline">Title</span>
+            </button>
+          )}
+          <div className="min-w-0 text-[11px] sleeves-hud-muted">
+            <span className="font-extrabold tracking-widest text-amber-300 uppercase">{t('menu.kicker')}</span>
+            <span className="hidden opacity-50 sm:inline" aria-hidden="true"> · </span>
+            <span className="hidden sleeves-hud-soft sm:inline">{assetsReady ? t('menu.assetsReady') : t('menu.assetsLoading')}</span>
+            <span className="hidden items-center gap-1 text-cyan-200 md:inline-flex">
+              <span className="opacity-50" aria-hidden="true"> · </span>
+              {activeInput === 'gamepad' ? <Gamepad2 className="h-3.5 w-3.5" aria-hidden="true" />
+                : activeInput === 'touch' ? <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+                : <Keyboard className="h-3.5 w-3.5" aria-hidden="true" />}
+              {inputLabel}
+            </span>
+          </div>
         </div>
 
-        <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 sm:gap-2">
-          <div className="flex items-center gap-1.5 sleeves-glass sleeves-circuit rounded-xl px-2.5 py-1.5 shadow-xl">
-            <Music aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-purple-400" />
+        <div className="flex shrink-0 items-center gap-1.5">
+          <div className="sleeves-gta-glass flex items-center gap-1.5 rounded-xl px-2">
+            <Music aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-purple-300" />
             <select
               value={musicTrack}
               onChange={(e) => onMusicTrackChange(e.target.value as MusicTrackId)}
-              className="max-w-[130px] bg-transparent text-xs font-medium text-zinc-200 outline-none sm:max-w-none"
+              className="min-h-11 max-w-[92px] bg-transparent text-[11px] font-semibold sleeves-hud-text outline-none sm:max-w-[148px] sm:text-xs"
               aria-label={t('common.musicPlayer')}
             >
               {MUSIC_TRACKS.map((tr) => (
-                <option key={tr.id} value={tr.id} className="bg-zinc-950 text-zinc-100">
+                <option key={tr.id} value={tr.id} className="sleeves-hud-deep sleeves-hud-text">
                   {tr.label}
                 </option>
               ))}
             </select>
           </div>
 
-          <div className="flex items-center gap-1.5 sleeves-glass sleeves-circuit rounded-xl px-2.5 py-1.5 shadow-xl">
-            <label htmlFor="sleeves-menu-language" className="sr-only sm:not-sr-only text-xs font-medium text-zinc-300">
+          <div className="sleeves-gta-glass hidden items-center rounded-xl px-2 sm:flex">
+            <label htmlFor="sleeves-menu-language" className="sr-only">
               {t('settings.language')}
             </label>
             <select
               id="sleeves-menu-language"
               value={locale}
               onChange={(e) => onLocaleChange(e.target.value as LocaleCode)}
-              className="min-h-11 bg-transparent text-xs font-medium text-zinc-200 outline-none"
+              className="min-h-11 bg-transparent text-xs font-semibold sleeves-hud-text outline-none"
               aria-label={t('settings.language')}
             >
               {LOCALES.map((l) => (
-                <option key={l.code} value={l.code} lang={l.code} className="bg-zinc-950 text-zinc-100">
+                <option key={l.code} value={l.code} lang={l.code} className="sleeves-hud-deep sleeves-hud-text">
                   {l.nativeName}
                 </option>
               ))}
@@ -170,38 +187,40 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           <button
             type="button"
             aria-pressed={muted}
+            aria-label={muted ? t('common.audioMuted') : t('common.audioOn')}
             onClick={onToggleMute}
-            className="flex min-h-11 items-center gap-1.5 sleeves-glass sleeves-circuit rounded-xl px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-emerald-500/60 hover:text-white"
+            className="sleeves-gta-glass flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold sleeves-hud-text transition hover:border-cyan-300"
           >
-            {muted ? <VolumeX aria-hidden="true" className="h-4 w-4 text-zinc-400" /> : <Volume2 aria-hidden="true" className="h-4 w-4 text-emerald-400" />}
-            <span className="hidden xs:inline">{muted ? t('common.audioMuted') : t('common.audioOn')}</span>
+            {muted ? <VolumeX aria-hidden="true" className="h-4 w-4 text-rose-300" /> : <Volume2 aria-hidden="true" className="h-4 w-4 text-emerald-300" />}
+            <span className="hidden md:inline">{muted ? t('common.audioMuted') : t('common.audioOn')}</span>
           </button>
         </div>
-      </div>
+      </header>
 
-      {/* Tabbed Hero & Mode Hub */}
-      <div className="relative z-10 mx-auto my-auto w-full max-w-5xl">
-        <div className="pointer-events-auto sleeves-glass sleeves-circuit rounded-2xl p-4 shadow-2xl sm:p-6 md:p-7">
-          <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
+      {/* Main Command Console */}
+      <main className="relative z-10 mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col">
+        <div className="sleeves-glass sleeves-circuit flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl p-3 shadow-2xl sm:p-5">
+          {/* Console Title & Operative Telemetry Line */}
+          <div className="flex shrink-0 flex-wrap items-end justify-between gap-2 pb-2">
             <div className="min-w-0">
-              <div className="text-[11px] font-semibold uppercase tracking-widest text-emerald-400">
+              <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-emerald-300">
                 {t('menu.badge')}
               </div>
-              <h1 className="sleeves-title mt-1 text-2xl font-bold text-white sm:text-3xl md:text-5xl">
+              <h1 className="sleeves-title mt-0.5 text-xl font-black sleeves-hud-text sm:text-3xl">
                 {t('menu.title')}
               </h1>
-              <p className="mt-1 max-w-2xl text-xs text-zinc-300 sm:text-sm">{t('menu.intro')}</p>
+              <p className="hidden text-xs sleeves-hud-muted sm:block">{t('menu.intro')}</p>
             </div>
             {(heroSummary || seasonalSummary) && (
-              <div className="rounded-xl border border-cyan-400/20 bg-zinc-950/60 px-3 py-2 text-[11px] text-zinc-200 md:max-w-xs md:text-right">
-                {heroSummary && <div className="font-semibold text-amber-200">{heroSummary}</div>}
-                {seasonalSummary && <div className="mt-0.5 text-cyan-200/90">{seasonalSummary}</div>}
+              <div className="min-w-0 text-left text-[11px] md:max-w-sm md:text-right">
+                {heroSummary && <div className="truncate font-bold text-amber-200">{heroSummary}</div>}
+                {seasonalSummary && <div className="hidden truncate text-cyan-200/90 sm:block">{seasonalSummary}</div>}
               </div>
             )}
           </div>
 
-          {/* Section Tabs */}
-          <div role="tablist" aria-label="Menu sections" className="mt-4 flex flex-wrap gap-1.5 border-b border-cyan-400/20 pb-3">
+          {/* Crisp Underline Navigation Tabs */}
+          <div role="tablist" aria-label="Menu sections" className="sleeves-tabbar shrink-0 overflow-x-auto">
             {([
               { id: 'play', label: 'Play Modes' },
               { id: 'gear', label: 'Gear & Progress' },
@@ -214,243 +233,307 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 role="tab"
                 aria-selected={section === tabItem.id}
                 onClick={() => setSection(tabItem.id)}
-                className={`sleeves-chip text-xs font-bold ${section === tabItem.id ? 'sleeves-chip-active' : ''}`}
+                className={`sleeves-tab flex-1 whitespace-nowrap sm:flex-none ${section === tabItem.id ? 'sleeves-tab-active' : ''}`}
               >
                 {tabItem.label}
               </button>
             ))}
-            {onBackToTitle && (
-              <button type="button" onClick={onBackToTitle} className="sleeves-chip ml-auto text-xs" title="Back to title screen">
-                Title Screen
-              </button>
-            )}
           </div>
 
-          {section === 'play' && (
-            <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3" role="group" aria-label={t('mode.menu')}>
-              <button
-                type="button"
-                onClick={() => onSelectMode('story')}
-                className="sleeves-mode-btn group flex flex-col justify-between rounded-xl p-3.5 text-left sm:p-4"
+          {/* Active Section Viewport */}
+          <div className="mt-3 min-h-0 flex-1 overflow-y-auto pr-0.5">
+            {section === 'play' && (
+              <div
+                className="grid h-full grid-cols-1 gap-2.5 lg:grid-cols-[1.08fr_1.42fr]"
+                role="group"
+                aria-label={t('mode.menu')}
               >
-                <div className="flex items-center justify-between">
-                  <span className="rounded-lg bg-emerald-500/20 p-2 text-emerald-400">
-                    <Compass aria-hidden="true" className="h-5 w-5" />
-                  </span>
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
-                    {t('menu.storyTag')}
-                  </span>
-                </div>
-                <div className="mt-3">
-                  <div className="text-base font-bold text-white sm:text-lg">{t('menu.story')}</div>
-                  <div className="mt-1 text-xs text-zinc-300">{t('menu.storyDesc')}</div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onSelectMode('fighting')}
-                className="sleeves-mode-btn group flex flex-col justify-between rounded-xl p-3.5 text-left sm:p-4"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="rounded-lg bg-purple-500/20 p-2 text-purple-400">
-                    <Swords aria-hidden="true" className="h-5 w-5" />
-                  </span>
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-purple-400">
-                    {t('menu.fightingTag')}
-                  </span>
-                </div>
-                <div className="mt-3">
-                  <div className="text-base font-bold text-white sm:text-lg">{t('menu.fighting')}</div>
-                  <div className="mt-1 text-xs text-zinc-300">{t('menu.fightingDesc')}</div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onSelectMode('arena')}
-                className="sleeves-mode-btn group flex flex-col justify-between rounded-xl p-3.5 text-left sm:p-4"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="rounded-lg bg-amber-500/20 p-2 text-amber-400">
-                    <Trophy aria-hidden="true" className="h-5 w-5" />
-                  </span>
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-400">
-                    {t('menu.arenaTag')}
-                  </span>
-                </div>
-                <div className="mt-3">
-                  <div className="text-base font-bold text-white sm:text-lg">{t('menu.arena')}</div>
-                  <div className="mt-1 text-xs text-zinc-300">{t('menu.arenaDesc')} {arenaSummary}</div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onSelectMode('boss-rush')}
-                className="sleeves-mode-btn group flex flex-col justify-between rounded-xl p-3.5 text-left sm:p-4"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="rounded-lg bg-rose-500/20 p-2 text-rose-400">
-                    <Skull aria-hidden="true" className="h-5 w-5" />
-                  </span>
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-rose-400">
-                    {t('menu.bossRushTag')}
-                  </span>
-                </div>
-                <div className="mt-3">
-                  <div className="text-base font-bold text-white sm:text-lg">{t('menu.bossRush')}</div>
-                  <div className="mt-1 text-xs text-zinc-300">{t('menu.bossRushDesc')} {bossRushSummary}</div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onSelectMode('raid')}
-                className="sleeves-mode-btn group flex flex-col justify-between rounded-xl p-3.5 text-left sm:p-4"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="rounded-lg bg-cyan-500/20 p-2 text-cyan-300">
-                    <Shield aria-hidden="true" className="h-5 w-5" />
-                  </span>
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
-                    {t('menu.raidTag')}
-                  </span>
-                </div>
-                <div className="mt-3">
-                  <div className="text-base font-bold text-white sm:text-lg">{t('menu.raid')}</div>
-                  <div className="mt-1 text-xs text-zinc-300">{t('menu.raidDesc')} {raidSummary}</div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onSelectMode('customizer')}
-                className="sleeves-mode-btn group flex flex-col justify-between rounded-xl p-3.5 text-left sm:p-4"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="rounded-lg bg-sky-500/20 p-2 text-sky-400">
-                    <UserCog aria-hidden="true" className="h-5 w-5" />
-                  </span>
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-sky-400">
-                    {t('menu.studioTag')}
-                  </span>
-                </div>
-                <div className="mt-3">
-                  <div className="text-base font-bold text-white sm:text-lg">{t('menu.studio')}</div>
-                  <div className="mt-1 text-xs text-zinc-300">{t('menu.studioDesc')}</div>
-                </div>
-              </button>
-            </div>
-          )}
-
-          {section === 'gear' && (
-            <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-              <button type="button" onClick={onOpenArmoury} className="sleeves-mode-btn rounded-xl p-3.5 text-left">
-                <div className="flex items-center gap-2 text-sm font-bold text-white">
-                  <Shield aria-hidden="true" className="h-4 w-4 text-sky-400" /> Armoury
-                </div>
-                <p className="mt-1 text-xs text-sky-200/90">{armourySummary}</p>
-              </button>
-              <button type="button" onClick={onOpenMounts} className="sleeves-mode-btn rounded-xl p-3.5 text-left">
-                <div className="flex items-center gap-2 text-sm font-bold text-white">
-                  <Car aria-hidden="true" className="h-4 w-4 text-emerald-400" /> Mounts &amp; Vehicles
-                </div>
-                <p className="mt-1 text-xs text-emerald-200/90">{mountSummary}</p>
-              </button>
-              <button type="button" onClick={onOpenWardrobe} className="sleeves-mode-btn rounded-xl p-3.5 text-left">
-                <div className="flex items-center gap-2 text-sm font-bold text-white">
-                  <Shirt aria-hidden="true" className="h-4 w-4 text-fuchsia-400" /> {t('common.wardrobe')}
-                </div>
-                <p className="mt-1 text-xs text-fuchsia-200/90">{wardrobeSummary}</p>
-              </button>
-              <button type="button" onClick={onOpenPrestige} className="sleeves-mode-btn rounded-xl p-3.5 text-left">
-                <div className="flex items-center gap-2 text-sm font-bold text-white">
-                  <Crown aria-hidden="true" className="h-4 w-4 text-amber-300" /> {t('common.newGamePlus')}
-                </div>
-                <p className="mt-1 text-xs text-amber-200/90">{prestigeSummary}</p>
-              </button>
-              <button type="button" onClick={onOpenRecords} className="sleeves-mode-btn rounded-xl p-3.5 text-left">
-                <div className="flex items-center gap-2 text-sm font-bold text-white">
-                  <Ghost aria-hidden="true" className="h-4 w-4 text-cyan-300" /> {t('common.records')}
-                </div>
-                <p className="mt-1 text-xs text-cyan-200/90">{recordsSummary}</p>
-              </button>
-              {onOpenFieldSystems && (
-                <button type="button" onClick={onOpenFieldSystems} className="sleeves-mode-btn rounded-xl p-3.5 text-left">
-                  <div className="flex items-center gap-2 text-sm font-bold text-white">
-                    <Compass aria-hidden="true" className="h-4 w-4 text-cyan-300" /> Field Systems
+                {/* Hero Spotlight: Story Mode */}
+                <button
+                  type="button"
+                  onClick={() => onSelectMode('story')}
+                  className="sleeves-hero-card group flex flex-col justify-between rounded-2xl p-3.5 text-left sm:p-5"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.18em] text-amber-300">
+                        <Compass aria-hidden="true" className="h-4 w-4 text-emerald-300" />
+                        {t('menu.storyTag')}
+                      </span>
+                      <span className="text-[11px] font-semibold text-emerald-200/90">3rd / 1st Person</span>
+                    </div>
+                    <h2 className="sleeves-title mt-2 text-lg font-black sleeves-hud-text sm:mt-3 sm:text-2xl">
+                      {t('menu.story')}
+                    </h2>
+                    <p className="mt-1 line-clamp-2 text-xs leading-relaxed sleeves-hud-muted sm:line-clamp-4 sm:text-sm">
+                      {t('menu.storyDesc')}
+                    </p>
                   </div>
-                  <p className="mt-1 text-xs text-cyan-200/90">Campaign, party &amp; Cipher, combo drill, save slots</p>
+
+                  <div className="mt-3 flex items-center justify-between border-t border-amber-300/25 pt-2.5 sm:mt-5 sm:pt-3.5">
+                    <span className="text-xs font-semibold text-cyan-200/90">
+                      Main Game · Sector 01
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 rounded-xl bg-amber-300 px-3.5 py-2 text-xs font-black uppercase tracking-wider sleeves-hud-on-accent transition group-hover:bg-amber-200">
+                      Play Open World <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                  </div>
                 </button>
-              )}
-              <button type="button" onClick={() => onOpenPanel('achievements')} className="sleeves-mode-btn rounded-xl p-3.5 text-left">
-                <div className="flex items-center gap-2 text-sm font-bold text-white">
-                  <Trophy aria-hidden="true" className="h-4 w-4 text-amber-400" /> {t('common.achievements')}
-                </div>
-                <p className="mt-1 text-xs text-zinc-300">Milestones, ranks &amp; codex entries</p>
-              </button>
-            </div>
-          )}
 
-          {section === 'world' && (
-            <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-              <button type="button" onClick={() => onOpenPanel('daily')} className="sleeves-mode-btn rounded-xl p-3.5 text-left">
-                <div className="text-sm font-bold text-white">{t('common.daily')}</div>
-                <p className="mt-1 text-xs text-emerald-200/90">{dailySummary}</p>
-              </button>
-              <button type="button" onClick={onOpenBattlePass} className="sleeves-mode-btn rounded-xl p-3.5 text-left">
-                <div className="flex items-center gap-2 text-sm font-bold text-white">
-                  <Ticket aria-hidden="true" className="h-4 w-4 text-amber-300" /> Season Pass
-                </div>
-                <p className="mt-1 text-xs text-amber-200/90">{battlePassSummary}</p>
-              </button>
-              <button type="button" onClick={onOpenGuild} className="sleeves-mode-btn rounded-xl p-3.5 text-left">
-                <div className="flex items-center gap-2 text-sm font-bold text-white">
-                  <Users aria-hidden="true" className="h-4 w-4 text-amber-400" /> {t('common.guildFriends')}
-                </div>
-                <p className="mt-1 text-xs text-amber-200/90">{guildSummary}</p>
-              </button>
-              <button type="button" onClick={onOpenMarketplace} className="sleeves-mode-btn rounded-xl p-3.5 text-left">
-                <div className="flex items-center gap-2 text-sm font-bold text-white">
-                  <Store aria-hidden="true" className="h-4 w-4 text-amber-300" /> {t('common.marketplace')}
-                </div>
-                <p className="mt-1 text-xs text-amber-200/90">{marketplaceSummary}</p>
-              </button>
-              <button type="button" onClick={onOpenHomeBase} className="sleeves-mode-btn rounded-xl p-3.5 text-left">
-                <div className="flex items-center gap-2 text-sm font-bold text-white">
-                  <Home aria-hidden="true" className="h-4 w-4 text-cyan-300" /> {t('common.homeBase')}
-                </div>
-                <p className="mt-1 text-xs text-cyan-200/90">{homeBaseSummary}</p>
-              </button>
-              <button type="button" onClick={onOpenMinigames} className="sleeves-mode-btn rounded-xl p-3.5 text-left">
-                <div className="flex items-center gap-2 text-sm font-bold text-white">
-                  <Fish aria-hidden="true" className="h-4 w-4 text-sky-400" /> Minigames
-                </div>
-                <p className="mt-1 text-xs text-sky-200/90">{minigamesSummary}</p>
-              </button>
-            </div>
-          )}
+                {/* Side Minigames (3D Fighting Arena) & Studio Grid */}
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between rounded-lg border border-purple-400/25 bg-purple-950/25 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.14em] text-purple-200">
+                    <span>Side Minigames · 3D Fighting Arena</span>
+                    <span className="hidden font-semibold text-cyan-200/75 sm:inline">Separate from Open World</span>
+                  </div>
+                  <div className="grid flex-1 grid-cols-2 gap-2 sm:gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => onSelectMode('fighting')}
+                    className="sleeves-mode-btn group flex flex-col justify-between rounded-xl p-2.5 text-left sm:p-3.5"
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <Swords aria-hidden="true" className="h-4 w-4 shrink-0 text-purple-300 sm:h-5 sm:w-5" />
+                      <span className="truncate text-[10px] font-bold uppercase tracking-wider text-purple-300">
+                        {t('menu.fightingTag')}
+                      </span>
+                    </div>
+                    <div className="mt-2">
+                      <div className="text-sm font-extrabold sleeves-hud-text sm:text-base">{t('menu.fighting')}</div>
+                      <div className="mt-0.5 line-clamp-1 text-[11px] sleeves-hud-muted sm:line-clamp-2 sm:text-xs">
+                        {t('menu.fightingDesc')}
+                      </div>
+                    </div>
+                  </button>
 
-          {section === 'system' && (
-            <div className="mt-4 flex flex-wrap items-center gap-2">
-              <button type="button" onClick={() => onOpenPanel('settings')} className="sleeves-chip">
-                {t('common.settings')}
-              </button>
-              <button type="button" onClick={() => onOpenPanel('codex')} className="sleeves-chip">
-                {t('common.codex')}
-              </button>
-              <button type="button" onClick={onOpenTutorial} className="sleeves-chip inline-flex items-center gap-1.5">
-                <GraduationCap aria-hidden="true" className="h-3.5 w-3.5" /> {t('common.tutorial')}
-              </button>
-              <button type="button" onClick={onExportSave} className="sleeves-chip inline-flex items-center gap-1.5">
-                <Download aria-hidden="true" className="h-3.5 w-3.5" /> {t('common.exportSave')}
-              </button>
-              <button type="button" onClick={() => importInputRef.current?.click()} className="sleeves-chip inline-flex items-center gap-1.5">
-                <Upload aria-hidden="true" className="h-3.5 w-3.5" /> {t('common.importSave')}
-              </button>
-            </div>
-          )}
+                  <button
+                    type="button"
+                    onClick={() => onSelectMode('arena')}
+                    className="sleeves-mode-btn group flex flex-col justify-between rounded-xl p-2.5 text-left sm:p-3.5"
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <Trophy aria-hidden="true" className="h-4 w-4 shrink-0 text-amber-300 sm:h-5 sm:w-5" />
+                      <span className="truncate text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                        {t('menu.arenaTag')}
+                      </span>
+                    </div>
+                    <div className="mt-2">
+                      <div className="text-sm font-extrabold sleeves-hud-text sm:text-base">{t('menu.arena')}</div>
+                      <div className="mt-0.5 line-clamp-1 text-[11px] sleeves-hud-muted sm:line-clamp-2 sm:text-xs">
+                        {arenaSummary || t('menu.arenaDesc')}
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onSelectMode('boss-rush')}
+                    className="sleeves-mode-btn group flex flex-col justify-between rounded-xl p-2.5 text-left sm:p-3.5"
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <Skull aria-hidden="true" className="h-4 w-4 shrink-0 text-rose-300 sm:h-5 sm:w-5" />
+                      <span className="truncate text-[10px] font-bold uppercase tracking-wider text-rose-300">
+                        {t('menu.bossRushTag')}
+                      </span>
+                    </div>
+                    <div className="mt-2">
+                      <div className="text-sm font-extrabold sleeves-hud-text sm:text-base">{t('menu.bossRush')}</div>
+                      <div className="mt-0.5 line-clamp-1 text-[11px] sleeves-hud-muted sm:line-clamp-2 sm:text-xs">
+                        {bossRushSummary || t('menu.bossRushDesc')}
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onSelectMode('raid')}
+                    className="sleeves-mode-btn group flex flex-col justify-between rounded-xl p-2.5 text-left sm:p-3.5"
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <Shield aria-hidden="true" className="h-4 w-4 shrink-0 text-cyan-300 sm:h-5 sm:w-5" />
+                      <span className="truncate text-[10px] font-bold uppercase tracking-wider text-cyan-300">
+                        {t('menu.raidTag')}
+                      </span>
+                    </div>
+                    <div className="mt-2">
+                      <div className="text-sm font-extrabold sleeves-hud-text sm:text-base">{t('menu.raid')}</div>
+                      <div className="mt-0.5 line-clamp-1 text-[11px] sleeves-hud-muted sm:line-clamp-2 sm:text-xs">
+                        {raidSummary || t('menu.raidDesc')}
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onSelectMode('customizer')}
+                    className="sleeves-mode-btn group col-span-2 flex items-center justify-between gap-3 rounded-xl p-2.5 text-left sm:p-3.5"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <UserCog aria-hidden="true" className="h-5 w-5 shrink-0 text-sky-300" />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-extrabold sleeves-hud-text sm:text-base">{t('menu.studio')}</span>
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-sky-300">
+                            · {t('menu.studioTag')}
+                          </span>
+                        </div>
+                        <div className="truncate text-[11px] sleeves-hud-muted sm:text-xs">{t('menu.studioDesc')}</div>
+                      </div>
+                    </div>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-cyan-300" aria-hidden="true" />
+                  </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {section === 'gear' && (
+              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-3">
+                <button type="button" onClick={onOpenArmoury} className="sleeves-mode-btn flex flex-col justify-between rounded-xl p-3 text-left sm:p-4">
+                  <div className="flex items-center gap-2 text-xs font-extrabold sleeves-hud-text sm:text-sm">
+                    <Shield aria-hidden="true" className="h-4 w-4 shrink-0 text-sky-300" /> Armoury
+                  </div>
+                  <p className="mt-1.5 line-clamp-2 text-[11px] text-sky-200/90 sm:text-xs">{armourySummary}</p>
+                </button>
+                <button type="button" onClick={onOpenMounts} className="sleeves-mode-btn flex flex-col justify-between rounded-xl p-3 text-left sm:p-4">
+                  <div className="flex items-center gap-2 text-xs font-extrabold sleeves-hud-text sm:text-sm">
+                    <Car aria-hidden="true" className="h-4 w-4 shrink-0 text-emerald-300" /> Mounts &amp; Vehicles
+                  </div>
+                  <p className="mt-1.5 line-clamp-2 text-[11px] text-emerald-200/90 sm:text-xs">{mountSummary}</p>
+                </button>
+                <button type="button" onClick={onOpenWardrobe} className="sleeves-mode-btn flex flex-col justify-between rounded-xl p-3 text-left sm:p-4">
+                  <div className="flex items-center gap-2 text-xs font-extrabold sleeves-hud-text sm:text-sm">
+                    <Shirt aria-hidden="true" className="h-4 w-4 shrink-0 text-fuchsia-300" /> {t('common.wardrobe')}
+                  </div>
+                  <p className="mt-1.5 line-clamp-2 text-[11px] text-fuchsia-200/90 sm:text-xs">{wardrobeSummary}</p>
+                </button>
+                <button type="button" onClick={onOpenPrestige} className="sleeves-mode-btn flex flex-col justify-between rounded-xl p-3 text-left sm:p-4">
+                  <div className="flex items-center gap-2 text-xs font-extrabold sleeves-hud-text sm:text-sm">
+                    <Crown aria-hidden="true" className="h-4 w-4 shrink-0 text-amber-300" /> {t('common.newGamePlus')}
+                  </div>
+                  <p className="mt-1.5 line-clamp-2 text-[11px] text-amber-200/90 sm:text-xs">{prestigeSummary}</p>
+                </button>
+                <button type="button" onClick={onOpenRecords} className="sleeves-mode-btn flex flex-col justify-between rounded-xl p-3 text-left sm:p-4">
+                  <div className="flex items-center gap-2 text-xs font-extrabold sleeves-hud-text sm:text-sm">
+                    <Ghost aria-hidden="true" className="h-4 w-4 shrink-0 text-cyan-300" /> {t('common.records')}
+                  </div>
+                  <p className="mt-1.5 line-clamp-2 text-[11px] text-cyan-200/90 sm:text-xs">{recordsSummary}</p>
+                </button>
+                {onOpenFieldSystems && (
+                  <button type="button" onClick={onOpenFieldSystems} className="sleeves-mode-btn flex flex-col justify-between rounded-xl p-3 text-left sm:p-4">
+                    <div className="flex items-center gap-2 text-xs font-extrabold sleeves-hud-text sm:text-sm">
+                      <Compass aria-hidden="true" className="h-4 w-4 shrink-0 text-cyan-300" /> Field Systems
+                    </div>
+                    <p className="mt-1.5 line-clamp-2 text-[11px] text-cyan-200/90 sm:text-xs">Party, Cipher &amp; save slots</p>
+                  </button>
+                )}
+                <button type="button" onClick={() => onOpenPanel('achievements')} className="sleeves-mode-btn col-span-2 flex flex-col justify-between rounded-xl p-3 text-left sm:p-4 lg:col-span-1">
+                  <div className="flex items-center gap-2 text-xs font-extrabold sleeves-hud-text sm:text-sm">
+                    <Trophy aria-hidden="true" className="h-4 w-4 shrink-0 text-amber-300" /> {t('common.achievements')}
+                  </div>
+                  <p className="mt-1.5 line-clamp-2 text-[11px] sleeves-hud-muted sm:text-xs">Milestones, ranks &amp; codex</p>
+                </button>
+              </div>
+            )}
+
+            {section === 'world' && (
+              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-3">
+                <button type="button" onClick={() => onOpenPanel('daily')} className="sleeves-mode-btn flex flex-col justify-between rounded-xl p-3 text-left sm:p-4">
+                  <div className="flex items-center gap-2 text-xs font-extrabold sleeves-hud-text sm:text-sm">
+                    <Calendar aria-hidden="true" className="h-4 w-4 shrink-0 text-emerald-300" /> {t('common.daily')}
+                  </div>
+                  <p className="mt-1.5 line-clamp-2 text-[11px] text-emerald-200/90 sm:text-xs">{dailySummary}</p>
+                </button>
+                <button type="button" onClick={onOpenBattlePass} className="sleeves-mode-btn flex flex-col justify-between rounded-xl p-3 text-left sm:p-4">
+                  <div className="flex items-center gap-2 text-xs font-extrabold sleeves-hud-text sm:text-sm">
+                    <Ticket aria-hidden="true" className="h-4 w-4 shrink-0 text-amber-300" /> Season Pass
+                  </div>
+                  <p className="mt-1.5 line-clamp-2 text-[11px] text-amber-200/90 sm:text-xs">{battlePassSummary}</p>
+                </button>
+                <button type="button" onClick={onOpenGuild} className="sleeves-mode-btn flex flex-col justify-between rounded-xl p-3 text-left sm:p-4">
+                  <div className="flex items-center gap-2 text-xs font-extrabold sleeves-hud-text sm:text-sm">
+                    <Users aria-hidden="true" className="h-4 w-4 shrink-0 text-amber-300" /> {t('common.guildFriends')}
+                  </div>
+                  <p className="mt-1.5 line-clamp-2 text-[11px] text-amber-200/90 sm:text-xs">{guildSummary}</p>
+                </button>
+                <button type="button" onClick={onOpenMarketplace} className="sleeves-mode-btn flex flex-col justify-between rounded-xl p-3 text-left sm:p-4">
+                  <div className="flex items-center gap-2 text-xs font-extrabold sleeves-hud-text sm:text-sm">
+                    <Store aria-hidden="true" className="h-4 w-4 shrink-0 text-amber-300" /> {t('common.marketplace')}
+                  </div>
+                  <p className="mt-1.5 line-clamp-2 text-[11px] text-amber-200/90 sm:text-xs">{marketplaceSummary}</p>
+                </button>
+                <button type="button" onClick={onOpenHomeBase} className="sleeves-mode-btn flex flex-col justify-between rounded-xl p-3 text-left sm:p-4">
+                  <div className="flex items-center gap-2 text-xs font-extrabold sleeves-hud-text sm:text-sm">
+                    <Home aria-hidden="true" className="h-4 w-4 shrink-0 text-cyan-300" /> {t('common.homeBase')}
+                  </div>
+                  <p className="mt-1.5 line-clamp-2 text-[11px] text-cyan-200/90 sm:text-xs">{homeBaseSummary}</p>
+                </button>
+                <button type="button" onClick={onOpenMinigames} className="sleeves-mode-btn flex flex-col justify-between rounded-xl p-3 text-left sm:p-4">
+                  <div className="flex items-center gap-2 text-xs font-extrabold sleeves-hud-text sm:text-sm">
+                    <Fish aria-hidden="true" className="h-4 w-4 shrink-0 text-sky-300" /> Minigames
+                  </div>
+                  <p className="mt-1.5 line-clamp-2 text-[11px] text-sky-200/90 sm:text-xs">{minigamesSummary}</p>
+                </button>
+              </div>
+            )}
+
+            {section === 'system' && (
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                <button type="button" onClick={() => onOpenPanel('settings')} className="sleeves-mode-btn flex items-center gap-3 rounded-xl p-3.5 text-left">
+                  <Settings aria-hidden="true" className="h-5 w-5 shrink-0 text-cyan-300" />
+                  <div>
+                    <div className="text-sm font-extrabold sleeves-hud-text">{t('common.settings')}</div>
+                    <div className="text-[11px] sleeves-hud-muted">FPS, audio, keybinds &amp; accessibility</div>
+                  </div>
+                </button>
+                <button type="button" onClick={() => onOpenPanel('codex')} className="sleeves-mode-btn flex items-center gap-3 rounded-xl p-3.5 text-left">
+                  <BookOpen aria-hidden="true" className="h-5 w-5 shrink-0 text-amber-300" />
+                  <div>
+                    <div className="text-sm font-extrabold sleeves-hud-text">{t('common.codex')}</div>
+                    <div className="text-[11px] sleeves-hud-muted">Sector lore, field journal &amp; entries</div>
+                  </div>
+                </button>
+                <button type="button" onClick={onOpenTutorial} className="sleeves-mode-btn flex items-center gap-3 rounded-xl p-3.5 text-left">
+                  <GraduationCap aria-hidden="true" className="h-5 w-5 shrink-0 text-emerald-300" />
+                  <div>
+                    <div className="text-sm font-extrabold sleeves-hud-text">{t('common.tutorial')}</div>
+                    <div className="text-[11px] sleeves-hud-muted">Movement, sleeves &amp; arena primer</div>
+                  </div>
+                </button>
+                <button type="button" onClick={onExportSave} className="sleeves-mode-btn flex items-center gap-3 rounded-xl p-3.5 text-left">
+                  <Download aria-hidden="true" className="h-5 w-5 shrink-0 text-sky-300" />
+                  <div>
+                    <div className="text-sm font-extrabold sleeves-hud-text">{t('common.exportSave')}</div>
+                    <div className="text-[11px] sleeves-hud-muted">Download JSON device backup</div>
+                  </div>
+                </button>
+                <button type="button" onClick={() => importInputRef.current?.click()} className="sleeves-mode-btn flex items-center gap-3 rounded-xl p-3.5 text-left">
+                  <Upload aria-hidden="true" className="h-5 w-5 shrink-0 text-purple-300" />
+                  <div>
+                    <div className="text-sm font-extrabold sleeves-hud-text">{t('common.importSave')}</div>
+                    <div className="text-[11px] sleeves-hud-muted">Restore from backup file</div>
+                  </div>
+                </button>
+                <div className="sleeves-setting-row flex items-center justify-between gap-2 sm:hidden">
+                  <label htmlFor="sleeves-menu-language-mobile" className="text-xs font-bold sleeves-hud-soft">
+                    {t('settings.language')}
+                  </label>
+                  <select
+                    id="sleeves-menu-language-mobile"
+                    value={locale}
+                    onChange={(e) => onLocaleChange(e.target.value as LocaleCode)}
+                    className="sleeves-select text-xs"
+                  >
+                    {LOCALES.map((l) => (
+                      <option key={l.code} value={l.code} lang={l.code}>
+                        {l.nativeName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+          </div>
 
           <input
             ref={importInputRef}
@@ -465,12 +548,12 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             }}
           />
           {saveNotice && (
-            <p className="mt-3 text-xs text-cyan-200" role="status" aria-live="polite">
+            <p className="mt-2 shrink-0 text-xs font-semibold text-cyan-200" role="status" aria-live="polite">
               {saveNotice}
             </p>
           )}
         </div>
-      </div>
+      </main>
     </div>
   );
 };

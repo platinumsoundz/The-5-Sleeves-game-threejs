@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { Clapperboard, Compass, GraduationCap, Play, Settings } from 'lucide-react';
+import { Clapperboard, Compass, GraduationCap, Play, Settings, ChevronDown, ChevronUp } from 'lucide-react';
 import { UnityBackground } from './UnityBackground';
 import { useFocusTrap } from './accessibility';
 import { useI18n } from '../i18n/i18n';
@@ -7,15 +7,6 @@ import { ReturnToGuildButton } from './ReturnToGuildButton';
 import { ShowcasePlayer, TitleLogo } from './TitleMedia';
 import { loadMoralityState, moralityUiView } from '../game/morality';
 
-// Title screen (ported from the 3D game's #title): the flow is now
-// startup ident -> title -> main menu (mode select), instead of dropping
-// straight into the mode grid. CHOOSE MODE opens the existing MainMenu,
-// RESUME jumps into Story when a story save exists on this device
-// (disabled with a note otherwise, like 3D), HOW TO PLAY reuses the
-// existing Tutorial and SETTINGS reuses PresentationPanel — no duplicate
-// systems. Daily/seasonal lines are summaries only; claiming still lives
-// in the existing Daily/Seasonal panels. Native buttons + the shared
-// menu navigation give touch, mouse, WASD/arrows and D-pad + A/B.
 interface TitleScreenProps {
   assetsReady: boolean;
   canResume: boolean;
@@ -37,18 +28,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 }) => {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const chooseRef = useRef<HTMLButtonElement | null>(null);
-  // No onEscape: Escape/B on the title does nothing (it is the root screen).
   useFocusTrap(rootRef, { initialFocusRef: chooseRef });
   const { t } = useI18n();
   const [logoShowing, setLogoShowing] = useState(true);
   const [showcaseOpen, setShowcaseOpen] = useState(false);
   const onLogoStatus = useCallback((showing: boolean) => setLogoShowing(showing), []);
-  // Read-only morality standing on the title (deeds decide light/dark;
-  // choices/ending stay in Pause -> Morality). No deed is recorded here.
   const [morality] = useState(() => moralityUiView(
     loadMoralityState(typeof localStorage !== 'undefined' ? localStorage : null)));
   const moralityEnding = morality.rows.find((row) => row.id === 'ending')?.value;
   const showMorality = morality.lightDeeds + morality.darkDeeds > 0;
+  const [detailsOpen, setDetailsOpen] = useState(false);
+
   return (
     <div
       ref={rootRef}
@@ -57,24 +47,24 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="sleeves-title-heading"
-      className="sleeves-shell sleeves-scroll-screen pointer-events-auto fixed inset-0 z-20 flex flex-col overflow-y-auto px-3 py-4 sm:p-6 md:p-10"
+      className="sleeves-shell sleeves-no-scroll-shell pointer-events-auto fixed inset-0 z-20 flex flex-col justify-between px-3 py-3 sm:p-6 md:p-8"
     >
       <UnityBackground context="menu" />
-      <div className="relative z-10 mx-auto my-auto w-full max-w-xl text-center">
+      <div className="relative z-10 mx-auto my-auto flex w-full max-w-md flex-col items-center text-center">
         <TitleLogo reducedMotion={reducedMotion} onStatus={onLogoStatus} />
-        <p className="sleeves-kicker mt-3">{t('title.kicker')}</p>
+        <p className="sleeves-kicker mt-1.5">{t('title.kicker')}</p>
         <h1
           id="sleeves-title-heading"
           className={logoShowing
             ? 'sr-only'
-            : 'sleeves-title mt-1.5 text-3xl font-black text-white sm:text-5xl md:text-6xl'}
+            : 'sleeves-title mt-1 text-2xl font-black sleeves-hud-text sm:text-4xl md:text-5xl'}
         >
           THE <span className="text-cyan-300">5</span> SLEEVES
         </h1>
-        <p className="mt-2.5 text-xs tracking-wide text-zinc-200 sm:text-sm">{t('title.subtitle')}</p>
-        <div className="sleeves-title-divider" aria-hidden="true"><span /></div>
+        <p className="mt-1 text-[11px] tracking-wide sleeves-hud-muted sm:text-xs">{t('title.subtitle')}</p>
+        <div className="sleeves-title-divider !mt-2.5" aria-hidden="true"><span /></div>
 
-        <nav className="mx-auto mt-5 flex w-full max-w-sm flex-col gap-2.5" aria-label={t('title.actions')}>
+        <nav className="mx-auto mt-3 flex w-full max-w-sm flex-col gap-2" aria-label={t('title.actions')}>
           <button ref={chooseRef} type="button" onClick={onChooseMode} className="sleeves-title-btn sleeves-title-btn-primary">
             <Compass aria-hidden="true" className="h-5 w-5 shrink-0" /> {t('title.chooseMode')}
           </button>
@@ -85,43 +75,61 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             aria-describedby={canResume ? undefined : 'sleeves-title-resume-note'}
             className="sleeves-title-btn"
           >
-            <Play aria-hidden="true" className="h-5 w-5" /> {t('title.resume')}
+            <Play aria-hidden="true" className="h-5 w-5 shrink-0" /> {t('title.resume')}
           </button>
           {!canResume && (
-            <p id="sleeves-title-resume-note" className="-mt-1 text-xs text-zinc-300">{t('title.resumeNone')}</p>
+            <p id="sleeves-title-resume-note" className="-mt-1 text-[11px] sleeves-hud-muted">{t('title.resumeNone')}</p>
           )}
-          <button type="button" onClick={() => setShowcaseOpen(true)} className="sleeves-title-btn sleeves-title-btn-ghost">
-            <Clapperboard aria-hidden="true" className="h-5 w-5" /> {t('title.watchShowcase')}
-          </button>
-          <button type="button" onClick={onHowToPlay} className="sleeves-title-btn sleeves-title-btn-ghost">
-            <GraduationCap aria-hidden="true" className="h-5 w-5" /> {t('title.howToPlay')}
-          </button>
-          <ReturnToGuildButton onReturn={onReturnToGuild} />
-          <button type="button" onClick={onSettings} className="sleeves-title-btn sleeves-title-btn-ghost">
-            <Settings aria-hidden="true" className="h-5 w-5" /> {t('common.settings')}
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => setShowcaseOpen(true)} className="sleeves-title-btn sleeves-title-btn-compact sleeves-title-btn-ghost">
+              <Clapperboard aria-hidden="true" className="h-4 w-4 shrink-0 text-cyan-300" /> <span className="truncate">{t('title.watchShowcase')}</span>
+            </button>
+            <button type="button" onClick={onHowToPlay} className="sleeves-title-btn sleeves-title-btn-compact sleeves-title-btn-ghost">
+              <GraduationCap aria-hidden="true" className="h-4 w-4 shrink-0 text-emerald-300" /> <span className="truncate">{t('title.howToPlay')}</span>
+            </button>
+            <ReturnToGuildButton onReturn={onReturnToGuild} className="sleeves-title-btn sleeves-title-btn-compact" />
+            <button type="button" onClick={onSettings} className="sleeves-title-btn sleeves-title-btn-compact sleeves-title-btn-ghost">
+              <Settings aria-hidden="true" className="h-4 w-4 shrink-0 text-amber-300" /> <span className="truncate">{t('common.settings')}</span>
+            </button>
+          </div>
         </nav>
 
         {(dailySummary || seasonalSummary || showMorality) && (
-          <div className="sleeves-glass sleeves-circuit mx-auto mt-6 grid w-full max-w-sm gap-1 rounded-xl px-4 py-3 text-left text-xs text-zinc-200">
-            {dailySummary && <p><span aria-hidden="true">☀ </span>{t('common.daily')}: {dailySummary}</p>}
-            {seasonalSummary && <p>{seasonalSummary}</p>}
-            {showMorality && (
-              <p>
-                <span aria-hidden="true">◐ </span>
-                Morality: {morality.bandLabel} ({morality.score > 0 ? '+' : ''}{morality.score})
-                {' · '}{morality.lightDeeds} light / {morality.darkDeeds} dark deeds
-                {moralityEnding ? <> · Ending: {moralityEnding}</> : null}
-                {' — choices in Pause → Morality.'}
-              </p>
+          <div className="mx-auto mt-2.5 w-full max-w-sm">
+            <button
+              type="button"
+              aria-expanded={detailsOpen}
+              onClick={() => setDetailsOpen((o) => !o)}
+              className="sleeves-setting-row min-h-11 w-full justify-between !py-2 text-left text-[11px] sleeves-hud-soft transition hover:border-cyan-300"
+            >
+              <span className="truncate">
+                ☀ {dailySummary ? `${t('common.daily')}: ${dailySummary}` : seasonalSummary || `Morality: ${morality.bandLabel}`}
+              </span>
+              <span className="ml-2 inline-flex shrink-0 items-center gap-1 font-bold text-cyan-300">
+                {detailsOpen ? <>Hide <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" /></> : <>More <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" /></>}
+              </span>
+            </button>
+            {detailsOpen && (
+              <div className="sleeves-gta-glass mt-1.5 grid gap-1 rounded-xl px-3 py-2 text-left text-[11px] sleeves-hud-muted">
+                {dailySummary && <p><span aria-hidden="true">☀ </span>{t('common.daily')}: {dailySummary}</p>}
+                {seasonalSummary && <p>{seasonalSummary}</p>}
+                {showMorality && (
+                  <p>
+                    <span aria-hidden="true">◐ </span>
+                    Morality: {morality.bandLabel} ({morality.score > 0 ? '+' : ''}{morality.score})
+                    {' · '}{morality.lightDeeds} light / {morality.darkDeeds} dark
+                    {moralityEnding ? <> · {moralityEnding}</> : null}
+                  </p>
+                )}
+              </div>
             )}
           </div>
         )}
 
-        <p className="mt-6 text-xs text-zinc-300" role="status">
-          {assetsReady ? t('menu.assetsReady') : t('menu.assetsLoading')}
-        </p>
-        <p className="mt-2 text-[11px] text-zinc-400">{t('title.hint')}</p>
+        <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[11px] sleeves-hud-muted">
+          <span role="status">{assetsReady ? t('menu.assetsReady') : t('menu.assetsLoading')}</span>
+          <span className="hidden opacity-60 sm:inline">· {t('title.hint')}</span>
+        </div>
       </div>
       {showcaseOpen && (
         <ShowcasePlayer reducedMotion={reducedMotion} onClose={() => setShowcaseOpen(false)} />

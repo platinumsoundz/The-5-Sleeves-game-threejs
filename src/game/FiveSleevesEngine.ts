@@ -273,6 +273,7 @@ export interface EngineCallbacks {
   /** Branching NPC dialogue (npcStory.ts); ambient comms line still fires. */
   onNpcDialogue?: (npc: { id: string; name: string; role: string }) => void;
   onPartyChange?: (party: PartyState) => void;
+  onRaidPartyChange?: (party: PartyState) => void;
   onAssetReady: () => void;
   onLoadProgress?: (progress: number, stage: string) => void;
   /** A recordable match finished; carries its sealed replay/ghost. */
@@ -479,6 +480,8 @@ export class FiveSleevesEngine {
   private vehicleRamCooldown = 0;
   private aiHandler = new WorldAIHandler();
   private party: PartyState = createParty([]);
+  private raidParty: PartyState = createParty([]);
+  private raidLobbyActive = false;
   private partySupportCooldown = 0;
   // Live stations (liveStations.ts): dungeon/camp caches, shop keepers,
   // safe-zone discovery/heal and gated fast-travel execution. Persisted
@@ -3088,6 +3091,9 @@ export class FiveSleevesEngine {
     // slots and are deliberately NOT cleared by a story reset (same as the
     // Arena Ladder / Boss Rush records). Enemies stay prestige-scaled.
     this.resetStoryWorldObjects();
+    this.party = createParty(this.buildDefaultPartyRoster());
+    try { localStorage.removeItem('five-sleeves.party.v1'); } catch { /* private mode */ }
+    this.callbacks.onPartyChange?.(this.party);
     this.emitMissions();
     this.callbacks.onStatsChange({ ...this.stats });
     this.callbacks.onCipherComms('REBIND', 'Story state reset to Book One entry.');
@@ -3298,12 +3304,20 @@ export class FiveSleevesEngine {
     if (this.fighter2Rig) this.fighter2Rig.root.visible = nextMode === 'fighting' || nextMode === 'arena' || nextMode === 'boss-rush' || nextMode === 'raid';
 
     if (nextMode === 'story') {
+      this.clearRaidParty();
       if (this.controller.position.length() < 0.1) {
         this.controller.reset(0, 0, 16, Math.PI);
       }
-    } else if (nextMode === 'fighting' || nextMode === 'arena') {
-      this.fightState.phase = 'select';
-      this.callbacks.onFightingChange({ ...this.fightState });
+    } else if (nextMode === 'raid') {
+      this.prepareRaidParty();
+    } else {
+      if (nextMode === 'menu' || nextMode === 'customizer' || nextMode === 'arena' || nextMode === 'boss-rush') {
+        this.clearRaidParty();
+      }
+      if (nextMode === 'fighting' || nextMode === 'arena') {
+        this.fightState.phase = 'select';
+        this.callbacks.onFightingChange({ ...this.fightState });
+      }
     }
   }
 
@@ -3415,25 +3429,83 @@ export class FiveSleevesEngine {
     return local;
   }
 
+  private buildDefaultPartyRoster(): { id: string; name: string; role: string }[] {
+    return this.world ? this.world.npcs.map((n) => ({ id: n.id, name: n.name, role: n.role })) : [];
+  }
+
+  private isRaidContext(): boolean {
+    return this.raidLobbyActive || this.mode === 'raid' || (this.mode === 'fighting' && this.fightState.vsMode === 'raid');
+  }
+
   private ensureParty(): void {
     if (this.party.members.length || !this.world) return;
-    const roster = this.world.npcs.map((n) => ({ id: n.id, name: n.name, role: n.role }));
+    const roster = this.buildDefaultPartyRoster();
     try { this.party = deserializeParty(localStorage.getItem('five-sleeves.party.v1'), roster); }
     catch { this.party = createParty(roster); }
     this.callbacks.onPartyChange?.(this.party);
   }
+
+  public prepareRaidParty(): PartyState {
+    this.raidLobbyActive = true;
+    const roster = this.buildDefaultPartyRoster();
+    this.raidParty = createParty(roster);
+    this.callbacks.onRaidPartyChange?.(this.raidParty);
+    return this.raidParty;
+  }
+
+  public clearRaidParty(): void {
+    this.raidLobbyActive = false;
+    this.raidParty = createParty([]);
+    this.callbacks.onRaidPartyChange?.(this.raidParty);
+    if (this.world) {
+      this.ensureParty();
+      this.callbacks.onPartyChange?.(this.party);
+    }
+  }
+
+  public issueRaidPartyCommand(command: PartyCommand, scope: 'selected' | 'all' = 'all'): void {
+    if (!this.raidParty.members.length) {
+      this.raidParty = createParty(this.buildDefaultPartyRoster());
+    }
+    const { state, ack } = issueCommand(this.raidParty, command, scope);
+    this.raidParty = state;
+    this.callbacks.onRaidPartyChange?.(state);
+    const tactic = this.applyRaidPartyTactic(command);
+    this.callbacks.onCipherComms(
+      'CIPHER',
+      `Raid squad order — ${ack} (${partyCommandLabel(command)})${tactic ? ` ${tactic}` : ''}`,
+    );
+  }
+
+  public cycleRaidPartySelection(): void {
+    if (!this.raidParty.members.length) {
+      this.raidParty = createParty(this.buildDefaultPartyRoster());
+    }
+    this.raidParty = cycleSelection(this.raidParty);
+    this.callbacks.onRaidPartyChange?.(this.raidParty);
+  }
+
+  public selectRaidPartyMember(id: string): void {
+    if (!this.raidParty.members.length) {
+      this.raidParty = createParty(this.buildDefaultPartyRoster());
+    }
+    this.raidParty = selectMember(this.raidParty, id);
+    this.callbacks.onRaidPartyChange?.(this.raidParty);
+  }
+
   public issuePartyCommand(command: PartyCommand, scope: 'selected' | 'all' = 'all'): void {
+    if (this.isRaidContext()) {
+      this.issueRaidPartyCommand(command, scope);
+      return;
+    }
     this.ensureParty();
     const { state, ack } = issueCommand(this.party, command, scope);
     this.party = state;
     this.persistParty();
     this.callbacks.onPartyChange?.(state);
-    // In a raid fight the order is also a real tactic (volley / patch /
-    // guard / energy on a shared cooldown — see raid.ts raidPartyEffect).
-    const tactic = this.applyRaidPartyTactic(command);
     this.callbacks.onCipherComms(
       'CIPHER',
-      `Party order acknowledged — ${ack} (${partyCommandLabel(command)})${tactic ? ` ${tactic}` : ''}`,
+      `Party order acknowledged — ${ack} (${partyCommandLabel(command)})`,
     );
   }
 
@@ -3447,7 +3519,7 @@ export class FiveSleevesEngine {
       || this.fightState.phase !== 'fight' || this.playback) return null;
     const effect = raidPartyEffect(
       command,
-      this.party.members.map((m) => m.role),
+      this.raidParty.members.map((m) => m.role),
       this.difficulty,
     );
     if (effect.kind === 'none') {
@@ -3489,12 +3561,20 @@ export class FiveSleevesEngine {
     return `${effect.label}. Tactics recharge in ${effect.cooldownSeconds}s.`;
   }
   public cyclePartySelection(): void {
+    if (this.isRaidContext()) {
+      this.cycleRaidPartySelection();
+      return;
+    }
     this.ensureParty();
     this.party = cycleSelection(this.party);
     this.persistParty();
     this.callbacks.onPartyChange?.(this.party);
   }
   public selectPartyMember(id: string): void {
+    if (this.isRaidContext()) {
+      this.selectRaidPartyMember(id);
+      return;
+    }
     this.ensureParty();
     this.party = selectMember(this.party, id);
     this.persistParty();
@@ -3503,7 +3583,14 @@ export class FiveSleevesEngine {
   private persistParty(): void {
     try { localStorage.setItem('five-sleeves.party.v1', serializeParty(this.party)); } catch { /* private mode */ }
   }
-  public getParty(): PartyState { this.ensureParty(); return this.party; }
+  public getParty(): PartyState {
+    if (this.isRaidContext()) {
+      if (!this.raidParty.members.length) this.prepareRaidParty();
+      return this.raidParty;
+    }
+    this.ensureParty();
+    return this.party;
+  }
 
   public triggerAction(
     action:
@@ -8038,6 +8125,7 @@ export class FiveSleevesEngine {
           this.customPreviewRig.headGroup.rotation.x = 0;
           this.customPreviewRig.leftArm.rotation.set(0, 0, 0.08);
           this.customPreviewRig.rightArm.rotation.set(0, 0, -0.08);
+          this.customPreviewRig.weaponAnchor.rotation.set(0, 0, 0);
           this.applyActiveEmote(this.customPreviewRig);
         }
         this.camera.position.set(0, 1.35, this.customPreviewZoom);

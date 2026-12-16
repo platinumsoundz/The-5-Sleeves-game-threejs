@@ -34,7 +34,7 @@ import {
 } from '../game/serviceDirectory';
 import { hourLabel } from '../game/worldAtmosphere';
 
-type MapTab = 'tactical' | 'atlas' | 'regions';
+type MapTab = 'tactical' | 'atlas' | 'routes' | 'services' | 'regions';
 
 interface WorldMapModalProps {
   stats: PlayerStats;
@@ -98,6 +98,7 @@ const TACTICAL_ROADS = ATLAS_ROADS.map((road) => {
 export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, onClose, missions = [], fastTravel, onFastTravel, worldHour = null }) => {
   const panelRef = useRef<HTMLDivElement | null>(null);
   const [tab, setTab] = useState<MapTab>('tactical');
+  const [tacticalMobilePane, setTacticalMobilePane] = useState<'map' | 'intel'>('map');
   const [navRegion, setNavRegion] = useState<NavMapRegion>('whole');
   const [navFailed, setNavFailed] = useState(false);
   const [travelNotice, setTravelNotice] = useState('');
@@ -177,11 +178,13 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
         </div>
 
         {/* Navigation Tabs */}
-        <div className="mt-3 flex flex-wrap gap-1.5" role="tablist" aria-label="World map views">
+        <div className="mt-2.5 flex flex-wrap gap-1.5" role="tablist" aria-label="World map views">
           {[
-            { id: 'tactical' as const, label: 'Sector Tactical Map' },
-            { id: 'atlas' as const, label: 'Blueprint A Disc Atlas' },
-            { id: 'regions' as const, label: 'Region Dressing' },
+            { id: 'tactical' as const, label: 'Tactical' },
+            { id: 'atlas' as const, label: 'Disc Atlas' },
+            { id: 'routes' as const, label: 'Travel & Routes' },
+            { id: 'services' as const, label: 'Services' },
+            { id: 'regions' as const, label: 'Regions' },
           ].map((entry) => (
             <button
               key={entry.id}
@@ -189,10 +192,10 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
               role="tab"
               aria-selected={tab === entry.id}
               onClick={() => setTab(entry.id)}
-              className={`min-h-11 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+              className={`min-h-11 rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
                 tab === entry.id
                   ? 'border-emerald-400 bg-emerald-950/60 text-emerald-200'
-                  : 'border-zinc-800 bg-zinc-900/75 text-zinc-400 hover:text-zinc-200'
+                  : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted hover:text-white'
               }`}
             >
               {entry.label}
@@ -200,11 +203,38 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
           ))}
         </div>
 
-        <div className="mt-3 min-h-0 flex-1 overflow-y-auto pr-1">
+        <div className="mt-2.5 min-h-0 flex-1 overflow-y-auto pr-1">
           {tab === 'tactical' && (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <>
+              <div className="mb-2 grid grid-cols-2 gap-1.5 lg:hidden" role="group" aria-label="Mobile tactical pane">
+                <button
+                  type="button"
+                  aria-pressed={tacticalMobilePane === 'map'}
+                  onClick={() => setTacticalMobilePane('map')}
+                  className={`min-h-11 rounded-lg border px-2 py-1 text-xs font-bold ${
+                    tacticalMobilePane === 'map'
+                      ? 'border-cyan-400 bg-cyan-950/60 text-cyan-200'
+                      : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted'
+                  }`}
+                >
+                  Tactical Map
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={tacticalMobilePane === 'intel'}
+                  onClick={() => setTacticalMobilePane('intel')}
+                  className={`min-h-11 rounded-lg border px-2 py-1 text-xs font-bold ${
+                    tacticalMobilePane === 'intel'
+                      ? 'border-cyan-400 bg-cyan-950/60 text-cyan-200'
+                      : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted'
+                  }`}
+                >
+                  Zone Intel &amp; Key
+                </button>
+              </div>
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
               {/* Interactive 2D World Map Canvas */}
-              <div className="relative aspect-square w-full overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900 lg:col-span-2" role="img" aria-label={`Tactical map of Sector 01. You are in ${activeZone.name}. Tower 01 is north, Sanctuary south-west, Hydro Docks east.`}>
+              <div className={`${tacticalMobilePane === 'map' ? 'block' : 'hidden'} relative mx-auto aspect-square w-full max-w-[min(100%,56dvh)] overflow-hidden rounded-xl border sleeves-hud-border sleeves-hud-inset lg:col-span-2 lg:block lg:max-w-none`} role="img" aria-label={`Tactical map of Sector 01. You are in ${activeZone.name}. Tower 01 is north, Sanctuary south-west, Hydro Docks east.`}>
                 <div
                   className="pointer-events-none absolute inset-0 opacity-20"
                   style={{
@@ -432,7 +462,7 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
               </div>
 
               {/* Sector Intel & Legend */}
-              <div className="flex flex-col justify-between gap-3">
+              <div className={`${tacticalMobilePane === 'intel' ? 'flex' : 'hidden'} flex-col justify-between gap-2.5 lg:flex`}>
                 <div className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-900/70 p-3.5">
                   <div>
                     <div className="text-[11px] font-semibold text-zinc-400">Current Biome Zone</div>
@@ -506,39 +536,40 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
                   </div>
                 </div>
               </div>
-            </div>
+              </div>
+            </>
           )}
 
           {tab === 'atlas' && (
             <section
-              aria-label={`Blueprint A disc atlas, radius ${ATLAS_DISC.radius}. Training Yard at centre (0, 0), five settlements on ring ${ATLAS_DISC.settlementRingRadius}, five towers on ring ${ATLAS_DISC.towerRingRadius}, five spoke roads. Dark is a Darkness-spirit identity, not a domain. Fast travel is gated: first tower stabilised, discovered destination, settlement origin, no combat, Shard fare.`}
-              className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3.5"
+              aria-label={`Blueprint A disc atlas, radius ${ATLAS_DISC.radius}. Training Yard at centre (0, 0), five settlements on ring ${ATLAS_DISC.settlementRingRadius}, five towers on ring ${ATLAS_DISC.towerRingRadius}, five spoke roads. Dark is a Darkness-spirit identity, not a domain.`}
+              className="rounded-xl border sleeves-hud-border sleeves-hud-inset p-3"
             >
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h4 className="text-xs font-bold text-zinc-200">Blueprint A Disc Atlas (locked)</h4>
-                <span className="text-[11px] text-zinc-400">
-                  Disc r{ATLAS_DISC.radius} · settlements r{ATLAS_DISC.settlementRingRadius} · towers r
-                  {ATLAS_DISC.towerRingRadius} · fast travel gated (discover settlements on foot first)
-                </span>
-              </div>
-              <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Blueprint A navigation map region (Dark is a region, not a domain)">
-                {NAV_MAP_REGIONS.map((region) => (
-                  <button
-                    key={region}
-                    type="button"
-                    aria-pressed={navRegion === region}
-                    onClick={() => { setNavRegion(region); setNavFailed(false); }}
-                    className={navRegion === region
-                      ? 'min-h-11 min-w-11 rounded-md border border-cyan-300 bg-cyan-950/60 px-2.5 py-1 text-[11px] font-bold text-cyan-100'
-                      : 'min-h-11 min-w-11 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 hover:border-zinc-500'}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-bold text-zinc-100">Blueprint A Disc Atlas (locked)</h4>
+                  <span className="text-[11px] text-zinc-400">
+                    Disc r{ATLAS_DISC.radius} · settlements r{ATLAS_DISC.settlementRingRadius} · towers r{ATLAS_DISC.towerRingRadius}
+                  </span>
+                </div>
+                <label className="flex items-center gap-2 text-[11px] font-semibold text-zinc-300">
+                  <span>Region View</span>
+                  <select
+                    aria-label="Blueprint A navigation map region"
+                    value={navRegion}
+                    onChange={(e) => { setNavRegion(e.target.value as NavMapRegion); setNavFailed(false); }}
+                    className="sleeves-select min-h-11 text-xs uppercase"
                   >
-                    {region.toUpperCase()}
-                  </button>
-                ))}
-                <span className="self-center text-[11px] text-zinc-400">Exact navigation map; drawn atlas fallback on error</span>
+                    {NAV_MAP_REGIONS.map((region) => (
+                      <option key={region} value={region}>
+                        {region.toUpperCase()}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
-              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="relative mx-auto aspect-square w-full max-w-sm">
+              <div className="mt-3 grid grid-cols-1 items-center gap-3 sm:grid-cols-2">
+                <div className="relative mx-auto aspect-square w-full max-w-[min(320px,50dvh)]">
                   {navUri && !navFailed && (
                     <img
                       src={`${import.meta.env.BASE_URL}${navUri}`}
@@ -599,16 +630,41 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
                     </g>
                   </svg>
                 </div>
-                <div>
+                <div className="space-y-2.5">
                   <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-zinc-300">
                     <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-amber-400" /> Training Yard (0, 0)</span>
                     <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-emerald-400" /> Settlement</span>
                     <span className="flex items-center gap-1.5"><span className="h-2 w-2 rotate-45 bg-purple-500" /> Tower</span>
                     <span className="text-zinc-400">Dark ≠ domain</span>
                   </div>
-                  <h5 className="mt-3 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    Fast travel — Rebind line (gated)
-                  </h5>
+                  <p className="text-[11px] leading-relaxed text-zinc-400">
+                    Coordinates are the locked Blueprint A values. Discovery is physical —
+                    enter a settlement safe zone once and its node is recorded. Dark has a
+                    settlement, road and tower as a Darkness-spirit identity — it is not a fifth
+                    domain, and Cipher has no atlas entry.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={() => setTab('routes')} className="sleeves-chip min-h-11 text-xs font-bold text-cyan-200">
+                      Open Travel &amp; Routes →
+                    </button>
+                    <button type="button" onClick={() => setTab('services')} className="sleeves-chip min-h-11 text-xs font-bold text-emerald-200">
+                      50 Settlement Services →
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {tab === 'routes' && (
+            <section
+              aria-label="Fast travel and spoke route planner"
+              className="grid grid-cols-1 gap-3 rounded-xl border sleeves-hud-border sleeves-hud-inset p-3 sm:grid-cols-2"
+            >
+              <div>
+                <h5 className="text-[11px] font-bold uppercase tracking-wider text-zinc-300">
+                  Fast travel — Rebind line (gated)
+                </h5>
                   <p className="mt-1 text-[11px] text-zinc-400">
                     {!fastTravel?.towerStabilized
                       ? 'Locked until Tower 01 is stabilised.'
@@ -657,11 +713,13 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
                   {travelNotice && (
                     <p className="mt-2 text-[11px] text-amber-200" role="status">{travelNotice}</p>
                   )}
-                  <h5 className="mt-4 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+              </div>
+              <div>
+                  <h5 className="text-[11px] font-bold uppercase tracking-wider text-zinc-300">
                     Spoke route planner — walk the road
                   </h5>
                   <label className="mt-1 block text-[11px] text-zinc-400" htmlFor="route-destination">
-                    Destination (Blueprint A settlements r2,300 · towers r3,700)
+                    Destination (settlements r2,300 · towers r3,700)
                   </label>
                   <select
                     id="route-destination"
@@ -690,8 +748,8 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
                             </ol>
                             <p className="mt-1 tabular-nums">
                               Total {routePlan.totalDistance.toLocaleString()}m · walk {formatEta(routePlan.etaSec.walk)}
-                              {' '}· sprint-cycle on road {formatEta(routePlan.etaSec.sprintCycle)}
-                              {' '}· mount gallop {formatEta(routePlan.etaSec.mountGallop)}
+                              {' '}· sprint {formatEta(routePlan.etaSec.sprintCycle)}
+                              {' '}· mount {formatEta(routePlan.etaSec.mountGallop)}
                             </p>
                           </>
                         )}
@@ -710,61 +768,57 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
                       </button>
                     </div>
                   )}
-                  <p className="mt-2 text-[11px] leading-relaxed text-zinc-400">
-                    Coordinates are the locked Blueprint A values. Discovery is physical —
-                    enter a settlement safe zone once and its node is recorded. Dark has a
-                    settlement, road and tower as a Darkness-spirit identity — it is not a fifth
-                    domain, and Cipher has no atlas entry.
+              </div>
+            </section>
+          )}
+
+          {tab === 'services' && (
+            <section
+              aria-label="Settlement services directory"
+              className="rounded-xl border sleeves-hud-border sleeves-hud-inset p-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h5 className="text-[11px] font-bold uppercase tracking-wider text-zinc-200">
+                    Settlement services — nearest first
+                  </h5>
+                  <p className="text-[11px] text-zinc-400">
+                    {SERVICE_DIRECTORY_LEGEND} ·{' '}
+                    {hasWorldHour && worldHour !== null
+                      ? `◷ ${hourLabel(worldHour)}`
+                      : '◷ Clock unavailable'}
                   </p>
                 </div>
               </div>
-
-              {/* Settlement service directory: every enterable spoke
-                  building (50), what its station fronts, nearest-first.
-                  Guidance only — grants/unlocks/buys/heals nothing. */}
-              <div className="mt-4 border-t border-zinc-800 pt-3">
-                <h5 className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                  Settlement services — nearest first
-                </h5>
-                <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">
-                  {SERVICE_DIRECTORY_LEGEND}. All 50 spoke-settlement buildings are
-                  enterable; stations front existing systems and grant nothing.
-                  Shop trade is in Shards, never credits.
-                </p>
-                <p className="mt-1 text-[11px] leading-relaxed text-zinc-300" role="status">
-                  {hasWorldHour && worldHour !== null
-                    ? `◷ World clock ${hourLabel(worldHour)} — shop open/closed `
-                      + 'below is live at this hour.'
-                    : '◷ World clock unavailable — trading hours shown '
-                      + 'without an open-now claim.'}
-                </p>
-                <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Filter services by kind">
-                  {(['all', ...SERVICE_KIND_ORDER] as const).map((kind) => (
-                    <button
-                      key={kind}
-                      type="button"
-                      aria-pressed={serviceKind === kind}
-                      onClick={() => setServiceKind(kind)}
-                      className={serviceKind === kind
-                        ? 'min-h-11 rounded-md border border-cyan-300 bg-cyan-950/60 px-2.5 py-1 text-[11px] font-bold text-cyan-100'
-                        : 'min-h-11 rounded-md border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 hover:border-zinc-500'}
-                    >
-                      {kind === 'all' ? 'All services'
-                        : `${SERVICE_KIND_META[kind].glyph} ${SERVICE_KIND_META[kind].label}`}
-                    </button>
-                  ))}
-                </div>
-                <label className="mt-2 block text-[11px] text-zinc-400" htmlFor="service-search">
-                  Search services (name, settlement, station, keeper)
+              <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <label className="flex flex-col gap-1 text-[11px] text-zinc-400">
+                  <span>Filter by kind</span>
+                  <select
+                    aria-label="Filter services by kind"
+                    value={serviceKind}
+                    onChange={(e) => setServiceKind(e.target.value as 'all' | ServiceKind)}
+                    className="sleeves-select min-h-11 w-full text-xs"
+                  >
+                    <option value="all">All services</option>
+                    {SERVICE_KIND_ORDER.map((kind) => (
+                      <option key={kind} value={kind}>
+                        {`${SERVICE_KIND_META[kind].glyph} ${SERVICE_KIND_META[kind].label}`}
+                      </option>
+                    ))}
+                  </select>
                 </label>
-                <input
-                  id="service-search"
-                  type="search"
-                  value={serviceQuery}
-                  onChange={(e) => setServiceQuery(e.target.value)}
-                  placeholder="e.g. forge, infirmary, Wren…"
-                  className="sleeves-select mt-1 min-h-11 w-full"
-                />
+                <label className="flex flex-col gap-1 text-[11px] text-zinc-400" htmlFor="service-search">
+                  <span>Search (name, settlement, keeper)</span>
+                  <input
+                    id="service-search"
+                    type="search"
+                    value={serviceQuery}
+                    onChange={(e) => setServiceQuery(e.target.value)}
+                    placeholder="e.g. forge, infirmary, Wren…"
+                    className="sleeves-select min-h-11 w-full text-xs"
+                  />
+                </label>
+              </div>
                 {nearest && (
                   <div className="mt-2 rounded-lg border border-cyan-300/30 bg-cyan-950/30 p-2.5 text-[11px] leading-relaxed text-zinc-200" role="status">
                     <p>
@@ -853,7 +907,6 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({ stats, minimap, on
                     })}
                   </div>
                 )}
-              </div>
             </section>
           )}
 

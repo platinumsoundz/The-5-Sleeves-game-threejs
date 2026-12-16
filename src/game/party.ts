@@ -151,13 +151,14 @@ export function summariseParty(state: PartyState): string {
   return [...counts.entries()].map(([c, n]) => `${c} ×${n}`).join(' · ');
 }
 export function serializeParty(state: PartyState): string {
-  return JSON.stringify({ v: 1, selectedId: state.selectedId, commands: Object.fromEntries(state.members.map((m) => [m.id, m.command])) });
+  return JSON.stringify({ v: 2, selectedId: state.selectedId, commands: Object.fromEntries(state.members.map((m) => [m.id, m.command])) });
 }
 export function deserializeParty(raw: string | null, roster: { id: string; name: string; role: string }[]): PartyState {
   const base = createParty(roster);
   if (!raw) return base;
   try {
-    const data = JSON.parse(raw) as { selectedId?: unknown; commands?: Record<string, unknown> };
+    const data = JSON.parse(raw) as { v?: unknown; selectedId?: unknown; commands?: Record<string, unknown> };
+    if (data.v !== 2) return base;
     const members = base.members.map((m) => ({ ...m, command: isPartyCommand(data.commands?.[m.id]) ? (data.commands![m.id] as PartyCommand) : m.command }));
     const selectedId = members.some((m) => m.id === data.selectedId) ? (data.selectedId as string) : base.selectedId;
     return { members, selectedId, lastCommand: null };
