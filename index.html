@@ -23,12 +23,12 @@
       property="og:description"
       content="A 3D action adventure and fighting game set in the 2036 post-collapse 5 Sleeves universe featuring Story Mode, 3D Fighting Mode, and Custom Character Studio."
     />
-  <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"></head>
+  <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><meta name="platinum-ads-enabled" content="%VITE_ADSENSE_ENABLED%"><meta name="platinum-adsense-client" content="%VITE_ADSENSE_CLIENT_ID%"><meta name="platinum-adsense-slot" content="%VITE_ADSENSE_SLOT%"><meta name="platinum-ads-rewarded-enabled" content="%VITE_ADSENSE_REWARDED_ENABLED%"></head>
   <body class="bg-zinc-950 text-zinc-100 antialiased overflow-hidden select-none"><!-- Logo 1 renders on the title screen only (src/components/TitleMedia.tsx); no fixed overlay here. -->
     <div id="launch-cover" aria-hidden="true" style="position:fixed;inset:0;z-index:300;background:#000"></div><noscript><style>#launch-cover{display:none}</style></noscript><div id="root"></div>
     <noscript>The 5 Sleeves Game needs JavaScript enabled to play.</noscript>
     <script type="module" src="/voice-barks.js"></script>
     <script src="/perf-hud.js" defer></script>
     <script type="module" src="/src/main.tsx"></script>
-  </body>
+  <aside data-platinum-ad-slot aria-label="Advertisement" hidden></aside><script src="/platinum-ads.js" defer></script></body>
 </html>
