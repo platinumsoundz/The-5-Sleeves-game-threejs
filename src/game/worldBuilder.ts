@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createGroundDetailTextures, sharedAsphaltTexture } from './proceduralTextures';
 import { ElementDomain, NpcRole, VehicleKind, WildlifeKind } from '../types/game';
 import {
   FriendlyNpcEntity,
@@ -89,6 +90,8 @@ export interface WorldHandles {
     sunDir: { value: THREE.Vector3 };
     moonDir: { value: THREE.Vector3 };
     starIntensity: { value: number };
+    cloudiness: { value: number };
+    time: { value: number };
   };
   /** Shared-atmosphere particle fields (rain/snow/leaves/embers/mist). */
   particleFields: Record<ParticleKind, { points: THREE.Points; positions: Float32Array }>;
@@ -150,48 +153,6 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createGroundTexture(maxAnisotropy: number): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
-
-  ctx.fillStyle = '#2d4739';
-  ctx.fillRect(0, 0, 512, 512);
-
-  for (let i = 0; i < 2800; i++) {
-    const x = Math.random() * 512;
-    const y = Math.random() * 512;
-    const r = 2 + Math.random() * 6;
-    ctx.fillStyle =
-      i % 3 === 0 ? 'rgba(74, 222, 128, 0.08)' : i % 2 === 0 ? 'rgba(20, 40, 30, 0.18)' : 'rgba(101, 118, 92, 0.14)';
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
-  ctx.lineWidth = 1;
-  for (let g = 0; g <= 512; g += 64) {
-    ctx.beginPath();
-    ctx.moveTo(g, 0);
-    ctx.lineTo(g, 512);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(0, g);
-    ctx.lineTo(512, g);
-    ctx.stroke();
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(44, 44);
-  tex.anisotropy = maxAnisotropy;
-  return tex;
-}
-
 function createProceduralSkyDome() {
   const skyUniforms = {
     topColor: { value: new THREE.Color(0x1d4ed8) },
@@ -201,6 +162,8 @@ function createProceduralSkyDome() {
     sunDir: { value: new THREE.Vector3(0.45, 0.52, 0.42).normalize() },
     moonDir: { value: new THREE.Vector3(-0.4, 0.6, -0.4).normalize() },
     starIntensity: { value: 0 },
+    cloudiness: { value: 0.12 },
+    time: { value: 0 },
   };
   const skyGeo = new THREE.SphereGeometry(185, 32, 20);
   const skyMat = new THREE.ShaderMaterial({
@@ -223,6 +186,8 @@ function createProceduralSkyDome() {
       uniform vec3 sunDir;
       uniform vec3 moonDir;
       uniform float starIntensity;
+      uniform float cloudiness;
+      uniform float time;
       varying vec3 vWorldPos;
       void main() {
         vec3 dir = normalize(vWorldPos);
@@ -242,6 +207,34 @@ function createProceduralSkyDome() {
         float starHash = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
         float star = step(0.997, starHash) * smoothstep(0.02, 0.3, h);
         col += vec3(0.9, 0.95, 1.0) * star * starIntensity;
+        // Procedural cloud deck: two-octave value noise projected on
+        // the sky plane, lit warm toward the sun, greyed by weather.
+        if (h > 0.015 && cloudiness > 0.02) {
+          vec2 cuv = dir.xz / (h + 0.22) * 1.35 + vec2(time * 0.004, time * 0.0016);
+          float n = 0.0;
+          float amp = 0.58;
+          vec2 p = cuv;
+          for (int i = 0; i < 4; i++) {
+            vec2 ip = floor(p);
+            vec2 fp = fract(p);
+            vec2 u = fp * fp * (3.0 - 2.0 * fp);
+            float a = fract(sin(dot(ip, vec2(127.1, 311.7))) * 43758.5453);
+            float b = fract(sin(dot(ip + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5453);
+            float c = fract(sin(dot(ip + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
+            float d = fract(sin(dot(ip + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
+            n += amp * mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+            p = p * 2.13 + vec2(19.7, 7.3);
+            amp *= 0.52;
+          }
+          float cover = smoothstep(1.02 - cloudiness * 0.85, 1.28 - cloudiness * 0.55, n);
+          float horizonFade = smoothstep(0.015, 0.16, h);
+          vec3 cloudCol = mix(horizonColor * 0.92, vec3(1.02, 1.0, 0.98), 0.55);
+          cloudCol += vec3(1.0, 0.72, 0.42) * pow(sunAmt, 3.0) * 0.35;
+          cloudCol *= 1.0 - cloudiness * 0.34;
+          col = mix(col, cloudCol, cover * horizonFade * clamp(cloudiness * 1.6, 0.0, 0.92));
+        }
+        // Horizon haze band so distant terrain melts into the sky.
+        col = mix(col, horizonColor, smoothstep(0.16, 0.0, abs(h)) * 0.42);
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -292,7 +285,8 @@ export async function buildWorlds(
   const { skyDome, skyUniforms } = createProceduralSkyDome();
   const particleFields = createParticleFields();
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
-  const groundTex = createGroundTexture(maxAniso);
+  const groundTextures = createGroundDetailTextures(maxAniso);
+  const groundTex = groundTextures.map;
   const shadowTex = createContactShadowTexture();
   onProgress?.(20, 'Carving Sector 01 terrain & basins...');
 
@@ -338,9 +332,11 @@ export async function buildWorlds(
 
   const terrainMat = new THREE.MeshStandardMaterial({
     map: groundTex,
+    bumpMap: groundTextures.bumpMap,
+    bumpScale: 0.55,
     vertexColors: true,
-    roughness: 0.92,
-    metalness: 0.04,
+    roughness: 0.94,
+    metalness: 0.0,
   });
   const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
   terrainMesh.receiveShadow = true;
@@ -383,7 +379,10 @@ export async function buildWorlds(
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
 
   // Sector 01 Extended Transit Highways (North Citadel Spine, South Vehicle Highway, East-West Basin Link)
-  const roadMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85, metalness: 0.1 });
+  const asphalt = sharedAsphaltTexture();
+  const roadMat = new THREE.MeshStandardMaterial({
+    color: 0xb8bcc4, map: asphalt ?? undefined, roughness: 0.93, metalness: 0.0,
+  });
   const nsRoad = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.06, 112), roadMat);
   nsRoad.position.set(0, 0.02, 2);
   nsRoad.receiveShadow = true;

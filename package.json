@@ -74,7 +74,8 @@
     "check:wildlife": "node scripts/check-wildlife.mjs",
     "check:world-atmosphere": "node scripts/check-world-atmosphere.mjs",
     "check:world-polish": "node scripts/check-world-polish.mjs",
-    "check:install-prompt": "node scripts/check-install-prompt.mjs"
+    "check:install-prompt": "node scripts/check-install-prompt.mjs",
+    "check:graphics-upgrade": "node scripts/check-graphics-upgrade.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.475.0",

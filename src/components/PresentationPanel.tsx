@@ -461,7 +461,7 @@ export const PresentationPanel: React.FC<Props> = ({
                       <select id="sleeves-quality" value={settings.quality}
                         onChange={(e) => set({ quality: e.target.value as PresentationSettings['quality'] })}
                         className="sleeves-select text-xs font-semibold" aria-label="Graphics quality">
-                        <option value="performance">Performance</option><option value="balanced">Balanced</option><option value="sharp">Sharp</option>
+                        <option value="performance">Performance</option><option value="balanced">Balanced</option><option value="sharp">Sharp</option><option value="cinematic">Cinematic (PC)</option>
                       </select>
                     </div>
                     <div className="sleeves-setting-row">

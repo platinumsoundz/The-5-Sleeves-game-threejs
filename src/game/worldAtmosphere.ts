@@ -283,7 +283,8 @@ export function isSheltered(position: { x: number; z: number } | null, { indoors
 const QUALITY: Record<string, { particleScale: number; shadowMapSize: number; shadowExtent: number; shadows: boolean }> = Object.freeze({
   performance: Object.freeze({ particleScale: .35, shadowMapSize: 512, shadowExtent: 26, shadows: false }),
   balanced: Object.freeze({ particleScale: .65, shadowMapSize: 1024, shadowExtent: 38, shadows: true }),
-  sharp: Object.freeze({ particleScale: 1, shadowMapSize: 2048, shadowExtent: 52, shadows: true })
+  sharp: Object.freeze({ particleScale: 1, shadowMapSize: 2048, shadowExtent: 52, shadows: true }),
+  cinematic: Object.freeze({ particleScale: 1.15, shadowMapSize: 2048, shadowExtent: 64, shadows: true })
 });
 const PARTICLE_BASE: Record<ParticleKind, { count: number; size: number; fallSpeed: number; sway: number; box: number; top: number; color: Rgb }> = Object.freeze({
   rain: Object.freeze({ count: 900, size: .14, fallSpeed: 17, sway: .2, box: 26, top: 24, color: [.62, .76, .9] }),

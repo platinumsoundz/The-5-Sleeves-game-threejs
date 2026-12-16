@@ -13,7 +13,7 @@
 //     step the render scale down (and back up with headroom), with
 //     hysteresis and a cooldown so it never oscillates visibly.
 
-export type QualityProfileName = 'performance' | 'balanced' | 'sharp';
+export type QualityProfileName = 'performance' | 'balanced' | 'sharp' | 'cinematic';
 
 export interface QualityProfile {
   maxRatio: number;
@@ -26,6 +26,7 @@ export const QUALITY_PROFILES: Readonly<Record<QualityProfileName, Readonly<Qual
     performance: Object.freeze({ maxRatio: 1, maxPixels: 1_150_000, minScale: 0.6 }),
     balanced: Object.freeze({ maxRatio: 1.5, maxPixels: 2_600_000, minScale: 0.65 }),
     sharp: Object.freeze({ maxRatio: 2, maxPixels: 4_200_000, minScale: 0.7 }),
+    cinematic: Object.freeze({ maxRatio: 2, maxPixels: 5_200_000, minScale: 0.55 }),
   });
 
 export const QUALITY_PROFILE_NAMES = Object.freeze(
@@ -33,7 +34,7 @@ export const QUALITY_PROFILE_NAMES = Object.freeze(
 );
 
 export function isQualityProfileName(value: unknown): value is QualityProfileName {
-  return value === 'performance' || value === 'balanced' || value === 'sharp';
+  return value === 'performance' || value === 'balanced' || value === 'sharp' || value === 'cinematic';
 }
 
 export function qualityProfile(name: unknown): Readonly<QualityProfile> {

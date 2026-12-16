@@ -25,6 +25,15 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // --- Tokens -----------------------------------------------------------------
 check(m.UI_COLORS.cyan === '#67e8f9' && m.UI_COLORS.gold === '#e8c66f', 'cyan/gold tokens are the Unity-reference palette');
 check(m.UI_FONTS.display.includes('Noto Serif'), 'display font is Noto Serif with Georgia fallback');
+// Font loading (round 11): the faces index.css names must actually load.
+check(m.UI_FONTS.body.startsWith('"Plus Jakarta Sans"'), 'body font token matches index.css Plus Jakarta Sans');
+const indexHtml = src('index.html');
+check((indexHtml.match(/fonts\.googleapis\.com\/css2/g) || []).length === 1, 'one combined Google Fonts stylesheet request');
+check((indexHtml.match(/rel="preconnect" href="https:\/\/fonts\.googleapis\.com"/g) || []).length === 1, 'no duplicate fonts preconnect');
+check(indexHtml.includes('Barlow+Condensed:wght@600;700;800') && indexHtml.includes('Plus+Jakarta+Sans:wght@400;500;600;700;800'), 'Barlow Condensed + Plus Jakarta Sans weights requested');
+check(indexHtml.includes('Noto+Serif:ital,wght@0,600;0,800;0,900;1,600;1,700'), 'Noto Serif italics + 900 requested (index.css/shareCard use them; no synthetic oblique)');
+const sw = src('public/sw.js');
+check(sw.includes("url.hostname === 'fonts.googleapis.com'") && sw.includes("url.hostname === 'fonts.gstatic.com'"), 'service worker runtime-caches fonts for offline PWA typography');
 check(m.MIN_TOUCH_TARGET_PX === 44 && m.UI_BUTTON_SIZES.minTargetPx === 44, 'minimum target is 44px (shared with touchLayout)');
 check(m.UI_BUTTON_VARIANTS.every((v) => v.minHeightPx >= 44), 'every button variant meets the 44px floor');
 check(m.UI_BUTTON_VARIANTS[0].id === 'primary' && m.UI_BUTTON_VARIANTS[0].minHeightPx === 52, 'primary buttons are 52px');

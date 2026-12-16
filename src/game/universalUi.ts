@@ -46,7 +46,7 @@ export const UI_COLORS = Object.freeze({
 
 export const UI_FONTS = Object.freeze({
   display: '"Noto Serif", Georgia, serif', // titles, headings, primary buttons
-  body: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+  body: '"Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', // matches index.css body
   mono: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', // Cipher/matrix only
 } as const);
 

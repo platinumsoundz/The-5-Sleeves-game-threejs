@@ -210,6 +210,7 @@ import {
   type FrameStats, type FpsSettings,
 } from './fpsSettings';
 import { createFrameGovernor, qualityProfile } from './performanceProfiles';
+import { GraphicsPostPipeline, graphicsProfile } from './graphicsPost';
 import { evaluateScan, sanitizeScanState, type ScanResult } from './scanReadout';
 import {
   applyMoralityAction, applyMoralityChoice, consentSurfaceForShopItem,
@@ -305,6 +306,7 @@ export class FiveSleevesEngine {
   private camera: THREE.PerspectiveCamera;
   private hemiLight: THREE.HemisphereLight;
   private keyLight: THREE.DirectionalLight;
+  private postPipeline: GraphicsPostPipeline | null = null;
   private clock = new THREE.Clock();
   private isSoftwareGl = false;
   private frameId = 0;
@@ -715,6 +717,7 @@ export class FiveSleevesEngine {
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl,
       powerPreference: 'high-performance',
+      stencil: false,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -745,11 +748,15 @@ export class FiveSleevesEngine {
 
     const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+    // RoomEnvironment is a neutral studio IBL; at full strength it washes
+    // out the sun/sky. Half strength keeps PBR sheen without flattening.
+    this.scene.environmentIntensity = 0.5;
     pmremGenerator.dispose();
 
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || window.innerHeight;
-    this.camera = new THREE.PerspectiveCamera(60, w / h, 0.1, 260);
+    this.camera = new THREE.PerspectiveCamera(60, w / h, 0.1,
+      graphicsProfile(this.isSoftwareGl ? 'performance' : this.fpsSettings.quality).cameraFar);
     this.camera.position.set(0, 5.5, 24);
 
     this.hemiLight = new THREE.HemisphereLight(0xbae6fd, 0x334155, 0.9);
@@ -773,6 +780,11 @@ export class FiveSleevesEngine {
     const rimLight = new THREE.DirectionalLight(0xa855f7, 0.5);
     rimLight.position.set(-18, 12, -26);
     this.scene.add(rimLight);
+    if (!this.isSoftwareGl) {
+      this.postPipeline = new GraphicsPostPipeline(
+        this.renderer, this.scene, this.camera,
+        this.fpsSettings.quality, w, h);
+    }
 
     this.playerShadow = new THREE.Mesh(
       new THREE.PlaneGeometry(1.15, 1.15),
@@ -967,7 +979,10 @@ export class FiveSleevesEngine {
     this.atmosphereRegionLocked = true;
   }
   public setAtmospherePrefs(prefs: { reducedMotion?: boolean; quality?: string }): void {
-    if (typeof prefs.reducedMotion === 'boolean') this.atmosphereReducedMotion = prefs.reducedMotion;
+    if (typeof prefs.reducedMotion === 'boolean') {
+      this.atmosphereReducedMotion = prefs.reducedMotion;
+      this.postPipeline?.setReducedMotion(prefs.reducedMotion);
+    }
     if (typeof prefs.quality === 'string') this.atmosphereQuality = prefs.quality;
   }
   private onBindingsChanged = (): void => {
@@ -986,6 +1001,8 @@ export class FiveSleevesEngine {
     const ratio = effectivePixelRatio(this.fpsSettings, window.devicePixelRatio || 1,
       w, h, this.frameGovernor.scale);
     this.renderer.setPixelRatio(this.isSoftwareGl ? Math.min(1, ratio) : ratio);
+    this.postPipeline?.setGovernorScale(this.frameGovernor.scale);
+    this.postPipeline?.setSize(w, h, this.renderer.getPixelRatio());
   }
 
   /** Governor target follows the cap (governorTargetMs): a deliberate 30
@@ -1016,7 +1033,15 @@ export class FiveSleevesEngine {
     if (capChanged || qualityChanged || this.governorCap !== this.fpsSettings.fpsCap) {
       this.rebuildGovernor();
     }
-    if (qualityChanged) this.atmosphereQuality = this.fpsSettings.quality;
+    if (qualityChanged) {
+      this.atmosphereQuality = this.fpsSettings.quality;
+      this.postPipeline?.setQuality(this.fpsSettings.quality);
+      const far = graphicsProfile(this.fpsSettings.quality).cameraFar;
+      if (this.camera.far !== far) {
+        this.camera.far = far;
+        this.camera.updateProjectionMatrix();
+      }
+    }
     if (capChanged) {
       this.lastRenderMs = 0;
       this.fpsCounter.reset();
@@ -1100,6 +1125,14 @@ export class FiveSleevesEngine {
     }
   }
 
+  private renderFrame(elapsedSeconds: number): void {
+    if (this.postPipeline) {
+      this.postPipeline.render(this.scene, this.camera, elapsedSeconds);
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
+  }
+
   /**
    * Photo-mode capture: render one fresh frame and copy it out in the
    * same synchronous tick, so the WebGL drawing buffer is still valid
@@ -1110,7 +1143,7 @@ export class FiveSleevesEngine {
   public captureFrame(): HTMLCanvasElement | null {
     if (this.disposed) return null;
     try {
-      this.renderer.render(this.scene, this.camera);
+      this.renderFrame(0);
       const source = this.renderer.domElement;
       if (!source.width || !source.height) return null;
       const copy = document.createElement('canvas');
@@ -1212,6 +1245,8 @@ export class FiveSleevesEngine {
     u.sunDir.value.set(plan.sun.direction[0], plan.sun.direction[1], plan.sun.direction[2]).normalize();
     u.moonDir.value.set(plan.moon.direction[0], plan.moon.direction[1], plan.moon.direction[2]).normalize();
     u.starIntensity.value = plan.stars;
+    u.cloudiness.value = plan.intensities.cloud;
+    u.time.value = this.atmosphereReducedMotion ? 0 : elapsed;
     if (!(this.scene.fog instanceof THREE.FogExp2)) {
       this.scene.fog = new THREE.FogExp2(0x9cb3c9, plan.fog.density);
     }
@@ -4182,6 +4217,7 @@ export class FiveSleevesEngine {
     this.camera.updateProjectionMatrix();
     this.applyPixelRatio(w, h);
     this.renderer.setSize(w, h);
+    this.postPipeline?.setSize(w, h, this.renderer.getPixelRatio());
   };
 
   private emitDamageNumber(worldPos: THREE.Vector3, text: string, color: string): void {
@@ -8136,7 +8172,7 @@ export class FiveSleevesEngine {
         this.world.skyDome.position.copy(this.camera.position);
       }
 
-      this.renderer.render(this.scene, this.camera);
+      this.renderFrame(elapsed);
 
       // Measured FPS counter + adaptive governor (dynamic resolution).
       const measured = this.fpsCounter.sample(nowMs);
@@ -8207,6 +8243,8 @@ export class FiveSleevesEngine {
       }
     });
 
+    this.postPipeline?.dispose();
+    this.postPipeline = null;
     this.renderer.dispose();
     if (dom.parentElement === this.container) {
       this.container.removeChild(dom);

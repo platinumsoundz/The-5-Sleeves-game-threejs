@@ -8,7 +8,7 @@
 // every tab closes, or until the page posts { type: 'SKIP_WAITING' } (wire
 // that to an explicit "update ready — reload" prompt, never silently, so a
 // session is never swapped mid-game).
-const VERSION = 'v2';
+const VERSION = 'v3';
 const SHELL_CACHE = `sleeves-threejs-shell-${VERSION}`;
 const RUNTIME_CACHE = `sleeves-threejs-runtime-${VERSION}`;
 const KNOWN_CACHES = [SHELL_CACHE, RUNTIME_CACHE];
@@ -83,7 +83,19 @@ self.addEventListener('fetch', (event) => {
   // Range requests (video/audio seeking) go straight to the network.
   if (request.headers.has('range')) return;
   const url = new URL(request.url);
-  // Same-origin only: fonts/CDN/guild hosts keep their own caching.
+  // Google Fonts (the three OFL UI faces) cache-first so the installed
+  // PWA keeps its typography offline after first load; the stylesheet
+  // URL is versioned by the family/weight query in index.html and the
+  // woff2 files are immutable. Other cross-origin hosts (Guild etc.)
+  // keep their own caching.
+  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
+    event.respondWith(
+      caches.match(request).then(
+        (cached) => cached || fetch(request).then((response) => put(RUNTIME_CACHE, request, response)),
+      ),
+    );
+    return;
+  }
   if (url.origin !== self.location.origin) return;
 
   // Navigations go to the network first so a deploy is picked up; offline

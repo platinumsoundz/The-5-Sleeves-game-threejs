@@ -2373,6 +2373,7 @@ export function App() {
           milestones={wardrobeMilestones}
           shards={stats.coins}
           onAdjustShards={(delta) => engineRef.current?.adjustShards(delta) ?? false}
+          priceFor={(base, side, region) => engineRef.current?.shopTill(base, side, 'settlement', region).price ?? base}
           onChange={(next) => {
             setHomeBase(next);
             return saveHomeBase(next);

@@ -42,6 +42,8 @@ interface HomeBasePanelProps {
   shards?: number;
   /** Apply a judged Shard charge/refund; false refuses the whole change. */
   onAdjustShards?: (delta: number) => boolean;
+  /** Morality/region till quoter: display = debit. */
+  priceFor?: (base: number, side: 'buy' | 'sell', region: string) => number;
 }
 
 /**
@@ -56,7 +58,7 @@ interface HomeBasePanelProps {
  * reduced-motion needs no separate path.
  */
 export const HomeBasePanel: React.FC<HomeBasePanelProps> = ({
-  state, milestones, onChange, onClose, shards = 0, onAdjustShards,
+  state, milestones, onChange, onClose, shards = 0, onAdjustShards, priceFor,
 }) => {
   const [category, setCategory] = useState<HomeBaseCategory | 'all'>('all');
   const [affinity, setAffinity] = useState<HomeBaseAffinity | 'all'>('all');
@@ -410,7 +412,7 @@ export const HomeBasePanel: React.FC<HomeBasePanelProps> = ({
           state={state}
           onChange={onChange}
           shards={shards}
-          onAdjustShards={onAdjustShards}
+          onAdjustShards={onAdjustShards} priceFor={priceFor}
         />
         <p className="sleeves-note mt-4">
           The display plot above is a shell on this device: pieces never grant rest,
@@ -437,7 +439,8 @@ const BaseBuildingSection: React.FC<{
   onChange: (next: HomeBaseState) => boolean;
   shards: number;
   onAdjustShards?: (delta: number) => boolean;
-}> = ({ state, onChange, shards, onAdjustShards }) => {
+  priceFor?: (base: number, side: 'buy' | 'sell', region: string) => number;
+}> = ({ state, onChange, shards, onAdjustShards, priceFor }) => {
   const [selectedPieceId, setSelectedPieceId] = useState<string | null>(null);
   const [confirmAbandon, setConfirmAbandon] = useState(false);
   const [memberId, setMemberId] = useState('');
@@ -447,7 +450,7 @@ const BaseBuildingSection: React.FC<{
 
   const applyIntent = (intent: BaseIntent, success: string) => {
     const result = applyBaseIntent(base, { kind: 'shards', balance: shards },
-      BASE_ACTOR, intent, { mode: 'offline', now: Date.now() });
+      BASE_ACTOR, intent, { mode: 'offline', now: Date.now(), priceFor });
     if (!result.ok) { setNotice(result.message); return; }
     const delta = result.refunded - result.charged;
     if (delta !== 0 && !(onAdjustShards?.(delta) ?? false)) {

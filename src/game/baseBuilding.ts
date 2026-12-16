@@ -201,6 +201,16 @@ export interface BaseContext {
   now?: number;
   inCombat?: boolean;
   unlockedSettlementIds?: string[] | Set<string>;
+  /** Morality/region till quoter (ported from 3D donor base-building
+   *  till): quote = charge, display = debit. Absent = flat catalogue. */
+  priceFor?: (base: number, side: 'buy' | 'sell', region: string) => number;
+}
+
+/** Settlement region a plot prices at (Dark plot = dark-region). */
+export function basePlotRegion(plotId: string | null | undefined): string {
+  const plot = BASE_PLOTS.find((row) => row.id === plotId);
+  if (!plot) return 'centre';
+  return plot.domain ?? (plot.id.includes('dark') ? 'dark-region' : 'centre');
 }
 
 export function emptyBase(): BaseState {
@@ -473,6 +483,12 @@ export function applyBaseIntent(
   if (!actorId) return result(false, safe, purse, 'invalid-actor');
   const charge = (amount: number): BaseWallet | null => (purse.balance >= amount
     ? { kind: purse.kind, balance: purse.balance - amount } : null);
+  const till = (base: number, side: 'buy' | 'sell'): number => {
+    if (!context?.priceFor) return base;
+    const quoted = Math.floor(Number(context.priceFor(
+      base, side, basePlotRegion(safe.claim?.plotId))));
+    return Number.isFinite(quoted) && quoted >= 0 ? quoted : base;
+  };
   const denied = (action: BaseAction): BaseResult | null => (canBaseAction(safe, actor, action)
     ? null
     : result(false, safe, purse, safe.claim ? 'not-permitted' : 'unclaimed'));
@@ -482,7 +498,7 @@ export function applyBaseIntent(
       const plot = basePlotById(intent.plotId);
       if (!plot) return result(false, safe, purse, 'unknown-plot');
       if (safe.claim) return result(false, safe, purse, 'already-claimed');
-      const cost = priceOf(plot.claimCost, purse.kind);
+      const cost = context?.priceFor ? Math.floor(Number(context.priceFor(priceOf(plot.claimCost, purse.kind), 'buy', basePlotRegion(plot.id)))) || priceOf(plot.claimCost, purse.kind) : priceOf(plot.claimCost, purse.kind);
       const paid = charge(cost);
       if (!paid) return result(false, safe, purse, 'insufficient-funds');
       const next: BaseState = {
@@ -508,7 +524,7 @@ export function applyBaseIntent(
       const error = basePlacementError(safe, intent.pieceId, intent.x, intent.y, intent.rotation);
       if (error) return result(false, safe, purse, error);
       const def = basePieceById(intent.pieceId) as BasePieceDef;
-      const cost = priceOf(def.cost, purse.kind);
+      const cost = till(priceOf(def.cost, purse.kind), 'buy');
       const paid = charge(cost);
       if (!paid) return result(false, safe, purse, 'insufficient-funds');
       const placed: BasePlacedPiece = {
@@ -533,7 +549,7 @@ export function applyBaseIntent(
           && (basePieceCells(other) ?? []).some((c) => cells.has(`${c.x},${c.y}`)));
         if (inUse) return result(false, safe, purse, 'floor-in-use');
       }
-      const refund = Math.floor(priceOf(def.cost, purse.kind) * investedFactor(placed.tier) / 2);
+      const refund = Math.floor(till(priceOf(def.cost, purse.kind), 'sell') * investedFactor(placed.tier) / 2);
       return result(true, sanitizeBase({
         ...safe, pieces: safe.pieces.filter((p) => p.uid !== placed.uid),
       }), { kind: purse.kind, balance: purse.balance + refund }, null, 0, refund);
@@ -546,7 +562,7 @@ export function applyBaseIntent(
       if (placed.tier >= 3) return result(false, safe, purse, 'max-tier');
       if (placed.tier + 1 > safe.tier) return result(false, safe, purse, 'tier-locked');
       const def = basePieceById(placed.pieceId) as BasePieceDef;
-      const cost = priceOf(def.cost, purse.kind) * placed.tier;
+      const cost = till(priceOf(def.cost, purse.kind) * placed.tier, 'buy');
       const paid = charge(cost);
       if (!paid) return result(false, safe, purse, 'insufficient-funds');
       return result(true, sanitizeBase({
@@ -558,7 +574,7 @@ export function applyBaseIntent(
       const refusal = denied('upgrade');
       if (refusal) return refusal;
       if (safe.tier >= 3) return result(false, safe, purse, 'max-tier');
-      const cost = priceOf(baseGridForTier(safe.tier + 1).upgradeCost, purse.kind);
+      const cost = till(priceOf(baseGridForTier(safe.tier + 1).upgradeCost, purse.kind), 'buy');
       const paid = charge(cost);
       if (!paid) return result(false, safe, purse, 'insufficient-funds');
       return result(true, sanitizeBase({ ...safe, tier: safe.tier + 1 }), paid, null, cost, 0);

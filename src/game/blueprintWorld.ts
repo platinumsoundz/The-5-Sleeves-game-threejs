@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sharedAsphaltTexture, sharedRoofTexture, sharedWallTexture } from './proceduralTextures';
 import {
   ATLAS_DISC, ATLAS_REGIONS, ATLAS_ROADS, ATLAS_SETTLEMENTS, ATLAS_TOWERS,
   DIORAMA_DISC_RADIUS, atlasToDiorama, dioramaBearingOf, dioramaCampCentre,
@@ -846,6 +847,7 @@ const mat = (color: number, opts: Partial<THREE.MeshStandardMaterialParameters> 
     color, opts.roughness ?? 0.85, opts.metalness ?? 0.05,
     opts.emissive ?? 0, opts.emissiveIntensity ?? 1,
     opts.transparent ? 1 : 0, opts.opacity ?? 1, opts.side ?? 0,
+    opts.map ? (opts.map as THREE.Texture).uuid : '', opts.bumpScale ?? 0,
   ].join('|');
   let material = materialCache.get(key);
   if (!material) {
@@ -1342,7 +1344,13 @@ function buildLandscape(ctx: Ctx): void {
   const canopyGeo = new THREE.ConeGeometry(1.55, 4.4, 8);
   const trunks = new THREE.InstancedMesh(trunkGeo, mat(0x4a3225), treeSpots.length);
   const canopies = new THREE.InstancedMesh(
-    canopyGeo, new THREE.MeshStandardMaterial({ roughness: 0.9 }), treeSpots.length,
+    canopyGeo, new THREE.MeshStandardMaterial({ roughness: 0.92, flatShading: true }), treeSpots.length,
+  );
+  // Second, narrower canopy tier offset up the trunk: layered pines
+  // read as trees at distance instead of single green cones, for one
+  // extra instanced draw call total.
+  const canopiesTop = new THREE.InstancedMesh(
+    canopyGeo, canopies.material, treeSpots.length,
   );
   const dummy = new THREE.Object3D();
   const colour = new THREE.Color();
@@ -1356,19 +1364,35 @@ function buildLandscape(ctx: Ctx): void {
     dummy.position.y = y + 3.4 * spot.scale;
     dummy.updateMatrix();
     canopies.setMatrixAt(i, dummy.matrix);
-    canopies.setColorAt(i, colour.setHex(spot.colour));
+    // Deterministic per-tree tint variation so belts are not uniform.
+    const tint = 0.82 + ((i * 37) % 13) / 13 * 0.36;
+    canopies.setColorAt(i, colour.setHex(spot.colour).multiplyScalar(tint));
+    dummy.position.y = y + 5.1 * spot.scale;
+    dummy.scale.setScalar(spot.scale * 0.62);
+    dummy.rotation.y += 0.7;
+    dummy.updateMatrix();
+    canopiesTop.setMatrixAt(i, dummy.matrix);
+    canopiesTop.setColorAt(i, colour.setHex(spot.colour).multiplyScalar(tint * 1.08));
   });
   trunks.name = 'forest-trunks';
   canopies.name = 'forest-canopies';
+  canopiesTop.name = 'forest-canopies-top';
+  trunks.castShadow = true;
   canopies.castShadow = true;
-  ctx.group.add(trunks, canopies);
+  canopiesTop.castShadow = true;
+  if (canopies.instanceColor) canopies.instanceColor.needsUpdate = true;
+  if (canopiesTop.instanceColor) canopiesTop.instanceColor.needsUpdate = true;
+  ctx.group.add(trunks, canopies, canopiesTop);
   ctx.counts.forestTrees = treeSpots.length;
   ctx.counts.environmentFeatures += 1;
 }
 
 function buildRoads(ctx: Ctx): RoadHandle[] {
   const roads: RoadHandle[] = [];
-  const roadMat = mat(0x3b3f4a, { roughness: 0.95 });
+  const asphalt = sharedAsphaltTexture();
+  const roadMat = mat(0xc9ccd2, {
+    roughness: 0.94, metalness: 0, map: asphalt ?? undefined,
+  });
   for (const road of ATLAS_ROADS) {
     const spoke = road.affiliation as SpokeId;
     const rad = (bearingOf(spoke) * Math.PI) / 180;
@@ -1454,7 +1478,8 @@ function buildBuilding(
   const furnitureIds: string[] = [];
   if (!enterable) {
     // Solid scenery shell: painted door, whole-footprint collider.
-    addBox(ctx, ctx.group, x, y + h / 2, z, w, h, d, mat(style.wall), name, true, rotY);
+    addBox(ctx, ctx.group, x, y + h / 2, z, w, h, d,
+      mat(style.wall, { map: sharedWallTexture() ?? undefined, bumpMap: sharedWallTexture() ?? undefined, bumpScale: 0.18 }), name, true, rotY);
   } else {
     // Hollow shell at the same footprint/scale as the solid shell:
     // 0.3m walls, a 1.4 x 2.2m doorway (player diameter 0.84m), a
@@ -1468,7 +1493,10 @@ function buildBuilding(
     // goods access), which the swept check verifies clear. The lodge
     // (180deg) is axis-aligned, so its 1.4m doorway clears as the
     // inns' do.
-    const wall = mat(style.wall);
+    const wall = mat(style.wall, {
+      map: sharedWallTexture() ?? undefined,
+      bumpMap: sharedWallTexture() ?? undefined, bumpScale: 0.18,
+    });
     const doorW = item === 'infirmary' || item === 'archive'
       || item === 'atelier' || item === 'stable' || item === 'house'
       || item === 'shop'
@@ -1625,7 +1653,8 @@ function buildBuilding(
         false, rotY);
     }
   }
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.hypot(w, d) / 2 + 0.35, 1.7, 4), mat(style.roof));
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.hypot(w, d) / 2 + 0.35, 1.7, 4),
+    mat(style.roof, { map: sharedRoofTexture() ?? undefined, bumpMap: sharedRoofTexture() ?? undefined, bumpScale: 0.22 }));
   roof.position.set(x, y + h + 0.85, z);
   roof.rotation.y = rotY + Math.PI / 4;
   roof.scale.set(w / Math.hypot(w, d) * 1.42, 1, d / Math.hypot(w, d) * 1.42);

@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" role="img" aria-labelledby="title desc">
+  <title id="title">The 5 Sleeves — Huge Hybrid World Master Map</title>
+  <desc id="desc">A provisional five-region atlas in source order, showing six settlements, five wilderness roads and the five towers at their source-defined settlements. The layout is schematic, not final terrain geography.</desc>
+  <defs>
+    <pattern id="contours" width="90" height="70" patternUnits="userSpaceOnUse">
+      <path d="M-15 35 C10 4 42 4 62 35 S112 66 132 35" fill="none" stroke="#ffffff" stroke-opacity=".23" stroke-width="2"/>
+      <path d="M-15 48 C10 17 42 17 62 48 S112 79 132 48" fill="none" stroke="#ffffff" stroke-opacity=".16" stroke-width="1.5"/>
+    </pattern>
+    <linearGradient id="water" x2="0" y2="1">
+      <stop offset="0" stop-color="#3e8195"/><stop offset="1" stop-color="#24556d"/>
+    </linearGradient>
+    <linearGradient id="stone" x2="1" y2="1">
+      <stop offset="0" stop-color="#8b8177"/><stop offset="1" stop-color="#56575e"/>
+    </linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#101820" flood-opacity=".35"/>
+    </filter>
+    <g id="city">
+      <circle r="13" fill="#f7e7bb" stroke="#3b342d" stroke-width="4"/>
+      <path d="M-7 5 V-3 L0-10 L7-3 V5 Z" fill="#7b4d37" stroke="#3b342d" stroke-width="1.5"/>
+      <path d="M-2 5 V-1 H2 V5" fill="#f7e7bb"/>
+    </g>
+    <g id="tower">
+      <path d="M0-17 L13 12 H-13 Z" fill="#f5c85d" stroke="#392f25" stroke-width="3"/>
+      <path d="M-4 7 V-2 H4 V7" fill="#392f25"/>
+    </g>
+  </defs>
+
+  <rect width="1200" height="720" fill="#172630"/>
+  <text x="48" y="52" fill="#f3ead8" font-family="system-ui,sans-serif" font-size="28" font-weight="800" letter-spacing="2">THE 5 SLEEVES</text>
+  <text x="48" y="82" fill="#b9c8cc" font-family="system-ui,sans-serif" font-size="15" letter-spacing="3">HUGE HYBRID WORLD · MASTER ATLAS v1.0</text>
+  <rect x="925" y="36" width="225" height="42" rx="21" fill="#f2c66d"/>
+  <text x="1037" y="62" fill="#30291f" text-anchor="middle" font-family="system-ui,sans-serif" font-size="13" font-weight="800" letter-spacing="1.5">SCHEMATIC ONLY</text>
+
+  <g transform="translate(48 118)" filter="url(#shadow)">
+    <rect width="1104" height="500" rx="18" fill="#243944" stroke="#8ea0a4" stroke-opacity=".45" stroke-width="2"/>
+    <g>
+      <rect x="0" y="0" width="220" height="500" rx="18" fill="#54745e"/>
+      <rect x="202" y="0" width="238" height="500" fill="url(#water)"/>
+      <rect x="440" y="0" width="220" height="500" fill="#9a704c"/>
+      <rect x="660" y="0" width="220" height="500" fill="#87969b"/>
+      <rect x="880" y="0" width="224" height="500" rx="18" fill="url(#stone)"/>
+      <rect width="1104" height="500" rx="18" fill="url(#contours)"/>
+      <path d="M220 0V500 M440 0V500 M660 0V500 M880 0V500" stroke="#e8e0cf" stroke-opacity=".55" stroke-width="2" stroke-dasharray="7 8"/>
+    </g>
+
+    <!-- Schematic wilderness road corridors -->
+    <g fill="none" stroke="#f2d8a0" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" opacity=".95">
+      <path d="M108 418 L108 348 L108 286 L108 226 L108 138"/>
+      <path d="M328 418 L295 348 L350 286 L328 226 L328 138"/>
+      <path d="M548 418 L515 348 L570 286 L548 226 L548 138"/>
+      <path d="M768 418 L735 348 L790 286 L768 226 L768 138"/>
+      <path d="M985 418 L950 348 L1010 286 L1040 226 L1065 138"/>
+    </g>
+    <g fill="none" stroke="#74583d" stroke-width="2" stroke-dasharray="8 8" stroke-linecap="round">
+      <path d="M108 418 L108 348 L108 286 L108 226 L108 138"/>
+      <path d="M328 418 L295 348 L350 286 L328 226 L328 138"/>
+      <path d="M548 418 L515 348 L570 286 L548 226 L548 138"/>
+      <path d="M768 418 L735 348 L790 286 L768 226 L768 138"/>
+      <path d="M985 418 L950 348 L1010 286 L1040 226 L1065 138"/>
+    </g>
+
+    <!-- Region titles -->
+    <g font-family="system-ui,sans-serif" fill="#fff8e8" text-anchor="middle">
+      <text x="110" y="42" font-size="13" font-weight="800">BOOK 1</text>
+      <text x="110" y="64" font-size="16" font-weight="800">THE PERIMETER</text>
+      <text x="110" y="84" font-size="12">AND THE FIRST TOWER</text>
+      <text x="330" y="42" font-size="13" font-weight="800">BOOK 2</text>
+      <text x="330" y="64" font-size="16" font-weight="800">THE SUNKEN COAST</text>
+      <text x="550" y="42" font-size="13" font-weight="800">BOOK 3</text>
+      <text x="550" y="64" font-size="16" font-weight="800">SHADOWS OF EXILE</text>
+      <text x="770" y="42" font-size="13" font-weight="800">BOOK 4</text>
+      <text x="770" y="64" font-size="16" font-weight="800">THE FROZEN WASTES</text>
+      <text x="990" y="42" font-size="13" font-weight="800">BOOK 5</text>
+      <text x="990" y="64" font-size="16" font-weight="800">THE APEX CITADEL</text>
+    </g>
+
+    <!-- Six source settlements -->
+    <g filter="url(#shadow)">
+      <use href="#city" x="108" y="226"/>
+      <use href="#city" x="328" y="226"/>
+      <use href="#city" x="548" y="226"/>
+      <use href="#city" x="768" y="226"/>
+      <use href="#city" x="950" y="286"/>
+      <use href="#city" x="1065" y="348"/>
+    </g>
+    <g font-family="system-ui,sans-serif" font-size="12" font-weight="700" fill="#fff8e8" text-anchor="middle">
+      <text x="108" y="255">PERIMETER HAVEN</text>
+      <text x="328" y="255">COAST HAVEN</text>
+      <text x="548" y="255">SCORCHED HAVEN</text>
+      <text x="768" y="255">FROZEN HAVEN</text>
+      <text x="950" y="315">APEX HAVEN</text>
+      <text x="1065" y="377">CITADEL HAVEN</text>
+    </g>
+
+    <!-- Five towers at their exact source settlements -->
+    <g filter="url(#shadow)">
+      <use href="#tower" x="350" y="286"/>
+      <use href="#tower" x="570" y="286"/>
+      <use href="#tower" x="790" y="286"/>
+      <use href="#tower" x="985" y="348"/>
+      <use href="#tower" x="1080" y="418"/>
+    </g>
+    <g font-family="system-ui,sans-serif" font-size="11" font-weight="800" fill="#fff4cf" text-anchor="middle">
+      <text x="350" y="315">TOWER 1</text>
+      <text x="570" y="315">TOWER 2</text>
+      <text x="790" y="315">TOWER 3</text>
+      <text x="985" y="377">TOWER 4</text>
+      <text x="1080" y="447">TOWER 5</text>
+    </g>
+
+    <!-- Direction marker -->
+    <g transform="translate(1060 455)">
+      <path d="M0 28 L0-8 M0-8 L-9 7 M0-8 L9 7" fill="none" stroke="#f7e7bb" stroke-width="3" stroke-linecap="round"/>
+      <text x="0" y="48" fill="#f7e7bb" font-family="system-ui,sans-serif" font-size="12" font-weight="800" text-anchor="middle">N</text>
+    </g>
+  </g>
+
+  <g transform="translate(48 648)" font-family="system-ui,sans-serif">
+    <use href="#city" x="12" y="0" transform="translate(0 0) scale(.7)"/>
+    <text x="32" y="5" fill="#e9e0cf" font-size="13">Safe settlement</text>
+    <use href="#tower" x="190" y="0" transform="translate(0 0) scale(.7)"/>
+    <text x="210" y="5" fill="#e9e0cf" font-size="13">Tower destination</text>
+    <path d="M365 0 H415" stroke="#f2d8a0" stroke-width="6" stroke-linecap="round"/>
+    <text x="428" y="5" fill="#e9e0cf" font-size="13">Wilderness road corridor</text>
+    <text x="1104" y="5" fill="#aebdc0" font-size="12" text-anchor="end">Atlas units · not to scale · not final terrain</text>
+  </g>
+</svg>
