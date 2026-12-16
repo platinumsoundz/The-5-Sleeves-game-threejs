@@ -112,7 +112,26 @@ const stick = m.hudZoneRect('touch-stick', phone, {}, { touchVisible: true });
 const pad = m.hudZoneRect('touch-pad', phone, {}, { touchVisible: true });
 const prompt = m.hudZoneRect('prompt', phone, {}, { touchVisible: true });
 check(health.x < phone.width / 2 && health.y < 40, 'health is top-left');
-check(minimap.x + minimap.width > phone.width / 2 && minimap.y < 40, 'minimap is top-right');
+check(minimap.x < phone.width / 2 && minimap.y > phone.height / 2 && minimap.width > 112,
+  'expanded minimap is enlarged bottom-left (keyboard/controller)');
+const touchMap = m.hudZoneRect('minimap', phone, {}, { touchVisible: true });
+check(touchMap.x + touchMap.width > phone.width / 2 && touchMap.y < 40 && touchMap.width === 112,
+  'touch minimap is compact top-right, bottom corners reserved');
+const weapon = m.hudZoneRect('weapon-cluster', phone);
+check(weapon.x + weapon.width >= phone.width - 12 && weapon.y > phone.height / 2,
+  'expanded weapon/ability/money cluster is bottom-right');
+for (const [w, h] of [[360, 640], [390, 844], [844, 390], [1280, 720], [1920, 1080]]) {
+  const expanded = ['health', 'pause', 'minimap', 'objective', 'weapon-cluster', 'prompt']
+    .map((id) => m.hudZoneRect(id, { width: w, height: h }));
+  const ei = m.validateHudZones(expanded, { width: w, height: h });
+  check(ei.length === 0, `expanded HUD zones fit ${w}x${h}${ei.length ? `: ${ei.map((i) => i.message).join('; ')}` : ''}`);
+  const touchZones = ['health', 'pause', 'minimap', 'objective', 'weapon-cluster', 'touch-stick', 'touch-pad', 'prompt']
+    .map((id) => m.hudZoneRect(id, { width: w, height: h }, {}, { touchVisible: true }));
+  const ti = m.validateHudZones(touchZones, { width: w, height: h });
+  check(ti.length === 0, `touch HUD zones fit ${w}x${h}${ti.length ? `: ${ti.map((i) => i.message).join('; ')}` : ''}`);
+}
+check(m.ADAPTIVE_HUD.transitionMs === 350 && m.hudModalityFor(true) === 'touch'
+  && m.hudModalityFor(false) === 'expanded', 'adaptive HUD spec constants');
 check(stick.x < phone.width / 2 && stick.y > phone.height / 2, 'touch stick is bottom-left');
 check(pad.x + pad.width >= phone.width - 12 && pad.y > phone.height / 2, 'touch pad is bottom-right');
 check(Math.abs(prompt.x + prompt.width / 2 - phone.width / 2) <= 1 && prompt.y + prompt.height <= pad.y,
@@ -217,8 +236,9 @@ for (const f of ['src/components/MainMenu.tsx', 'src/components/FightingHUD.tsx'
 check(src('src/components/MainMenu.tsx').includes("activeInput === 'mouse' ? 'Mouse' : 'Keyboard'"),
   'MainMenu input label names Mouse for mouse modality');
 check(src('src/components/FightingHUD.tsx').includes("activeInput === 'mouse' ? 'Mouse' : '6-Btn'")
-  && (src('src/components/FightingHUD.tsx').match(/activeInput === 'mouse' \? ''/g) || []).length === 17,
-  'FightingHUD badge names Mouse and hides keyboard key hints for mouse (buttons clickable)');
+  && src('src/components/FightingHUD.tsx').includes('fighterInputPrompts(modality, padFamily)')
+  && src('src/game/fighterMode.ts').includes("if (modality === 'mouse' || modality === 'touch') return '';"),
+  'FightingHUD badge names Mouse; deck glyphs follow modality, hidden for mouse (buttons clickable)');
 // Round 10: mouse fight bar had no block control and fell through to the
 // keyboard 'Hold S Block' hint; SUPER/Dash/Jump lacked hint parity.
 check(src('src/components/FightingHUD.tsx').includes("activeInput === 'mouse' ? 'Hold Block' : 'Hold S Block'")
@@ -227,10 +247,10 @@ check(src('src/components/FightingHUD.tsx').includes("activeInput === 'mouse' ? 
   'FightingHUD mouse bar has a real hold-to-block button, not a Hold S hint');
 check(src('src/App.tsx').includes("onHeldBlock={(down) => handleTouchHeld('block', down)}"),
   'App wires FightingHUD hold-block into the engine held-block path');
-check(src('src/components/FightingHUD.tsx').includes("SUPER{activeInput === 'gamepad' ? ' [R3]'")
-  && src('src/components/FightingHUD.tsx').includes("Dash{activeInput === 'gamepad' ? ' [LT]'")
-  && src('src/components/FightingHUD.tsx').includes("Jump{activeInput === 'gamepad' ? ' [D-Up]'"),
-  'FightingHUD SUPER/Dash/Jump carry modality hint parity with the 6-button row');
+check(src('src/components/FightingHUD.tsx').includes("SUPER{glyph('super')}")
+  && src('src/components/FightingHUD.tsx').includes("Dash{glyph('dash')}")
+  && src('src/components/FightingHUD.tsx').includes("Jump{glyph('jump')}"),
+  'FightingHUD SUPER/Dash/Jump carry modality glyph parity with the 6-button row');
 check(src('src/components/PauseMenu.tsx').includes("'Mouse Active'") && src('src/components/PauseMenu.tsx').includes("'Keyboard Active'"),
   'PauseMenu badge distinguishes Mouse Active from Keyboard Active');
 if (/\.sleeves-pause-btn\{[^}]*top:56%/.test(css)) drift.push('index.css: pause chip right-middle, spec is top-right');

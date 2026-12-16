@@ -147,6 +147,18 @@ for (let i = 200; i < 4000; i += 1) gov.sample(40, i * 2000);
 check(gov.scale === 0.65, 'governor floors at the profile minScale');
 for (let i = 0; i < 4000; i += 1) gov.sample(8, 10_000_000 + i * 2000);
 check(gov.scale === 1, 'sustained headroom raises scale back to 1');
+// Vsync-bound: 120 cap on a 60Hz panel presents at 16.7ms — display
+// limit, not overload; must not shed. And a shed scale at exactly the
+// 60Hz budget must probe back up (frames can never read "fast").
+const vsyncGov = m.createFrameGovernor({ targetMs: 1000 / 120, minScale: 0.55 });
+for (let i = 0; i < 600; i += 1) vsyncGov.sample(16.7, i * 17);
+check(vsyncGov.scale === 1, `120 cap on 60Hz panel sheds nothing (scale ${vsyncGov.scale})`);
+const probeGov = m.createFrameGovernor({ minScale: 0.65 });
+for (let i = 0; i < 400; i += 1) probeGov.sample(40, i * 40);
+const shedScale = probeGov.scale;
+for (let i = 0; i < 4000; i += 1) probeGov.sample(16.7, 100000 + i * 17);
+check(shedScale < 1 && probeGov.scale === 1,
+  `on-budget vsync frames probe scale back up (${shedScale} -> ${probeGov.scale})`);
 gov.sample(40, 99_000_000);
 check(gov.reset(0.6) === 1 && gov.scale === 1, 'reset restores full scale + new floor');
 

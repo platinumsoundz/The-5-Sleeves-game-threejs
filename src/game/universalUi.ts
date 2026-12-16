@@ -244,7 +244,8 @@ export type HudZoneId =
   | 'prompt' // bottom-centre interaction prompt, raised clear of touch pads
   | 'touch-stick' // bottom-left thumb zone (mirrors when left-handed)
   | 'touch-pad' // bottom-right thumb zone (mirrors when left-handed)
-  | 'party'; // bottom-left above stick; hidden on small phones with touch UI
+  | 'party' // bottom-left above stick; hidden on small phones with touch UI
+  | 'weapon-cluster'; // weapon/ability/money: top-right compact (touch) / bottom-right expanded
 
 export interface HudZone {
   id: HudZoneId;
@@ -264,7 +265,38 @@ export const HUD_ZONES: readonly HudZone[] = Object.freeze([
   { id: 'touch-pad', anchor: 'bottom-right', interactive: true, description: 'Action pad thumb zone' },
   { id: 'prompt', anchor: 'bottom-centre', interactive: false, description: 'Interact prompt: glyph + label, above touch pads' },
   { id: 'party', anchor: 'bottom-left', interactive: true, description: 'Party strip above stick; collapses on phone' },
+  { id: 'weapon-cluster', anchor: 'bottom-right', interactive: true, description: 'Weapon + Sleeve ability + money (Shards/credits); expanded bottom-right, compact top-right on touch' },
 ]);
+
+/**
+ * GTA-style adaptive HUD (shared spec: docs/ADAPTIVE-HUD.md, mirrored
+ * in 2D). Modality is last-used input, never device capability alone:
+ * - touch: bottom corners are RESERVED for joystick (left) and action
+ *   buttons (right); minimap stays compact top-right, weapon cluster
+ *   compact with vitals, prompt lifted above the reserves.
+ * - keyboard/mouse/controller: touch layer hidden, HUD expands into
+ *   the freed corners — minimap enlarged bottom-left, weapon/ability/
+ *   money cluster bottom-right, prompt drops to the bottom edge.
+ * Transitions animate transform/opacity/size over 350ms (none under
+ * reduced motion); every zone stays inside safe-area insets and zones
+ * never overlap at 360x640+ in either modality (validateHudZones).
+ */
+export const ADAPTIVE_HUD = Object.freeze({
+  transitionMs: 350,
+  touch: Object.freeze({
+    minimap: 'top-right-compact', weaponCluster: 'top-compact',
+    bottomLeft: 'joystick-reserve', bottomRight: 'buttons-reserve',
+    promptLiftPx: 186,
+  }),
+  expanded: Object.freeze({
+    minimap: 'bottom-left-expanded', weaponCluster: 'bottom-right',
+    bottomLeft: 'minimap', bottomRight: 'weapon-cluster',
+    promptLiftPx: 0,
+  }),
+} as const);
+export type HudModality = 'touch' | 'expanded';
+export const hudModalityFor = (touchVisible: boolean): HudModality =>
+  (touchVisible ? 'touch' : 'expanded');
 
 export interface HudRect { id: HudZoneId; x: number; y: number; width: number; height: number }
 
@@ -314,14 +346,32 @@ export function hudZoneRect(
     }
     case 'pause':
       return { id, x: right - 48, y: top, width: 48, height: 48 };
-    case 'minimap':
-      return { id, x: right - 48 - 8 - 112, y: top, width: 112, height: 112 };
+    case 'minimap': {
+      // Expanded (keyboard/controller): enlarged bottom-left, GTA-style.
+      // Touch: compact top-right, bottom corners reserved for thumbs.
+      if (touch) return { id, x: right - 48 - 8 - 112, y: top, width: 112, height: 112 };
+      const mapSize = Math.min(160, Math.floor(viewport.width * 0.38));
+      return { id, x: left, y: bottom - mapSize, width: mapSize, height: mapSize };
+    }
+    case 'weapon-cluster': {
+      if (touch) {
+        // Short landscape: no room under objective above the thumb
+        // pad — cluster compacts under the vitals card instead.
+        return viewport.height < 560
+          ? { id, x: left, y: top + 104 + 8, width: 180, height: 44 }
+          : { id, x: right - 220, y: top + 112 + 8 + 72 + 8, width: 220, height: 56 };
+      }
+      const clusterW = Math.min(240, Math.floor(viewport.width * 0.52));
+      return { id, x: right - clusterW, y: bottom - 72, width: clusterW, height: 72 };
+    }
     case 'opponent': {
       const width = Math.min(272, Math.floor(viewport.width * 0.42));
       return { id, x: right - width, y: top, width, height: 104 };
     }
-    case 'objective':
-      return { id, x: right - 220, y: top + 112 + 8, width: 220, height: 72 };
+    case 'objective': {
+      const objW = Math.min(220, Math.floor(viewport.width * 0.45));
+      return { id, x: right - objW, y: touch ? top + 112 + 8 : top + 48 + 8, width: objW, height: 72 };
+    }
     case 'touch-stick':
     case 'touch-pad': {
       const isStick = id === 'touch-stick';
@@ -331,12 +381,17 @@ export function hudZoneRect(
       return { id, x: onLeft ? left : right - width, y: bottom - height, width, height };
     }
     case 'prompt': {
-      const width = Math.min(420, Math.floor(viewport.width * 0.6));
-      const lift = touch ? 174 + 12 : 0;
+      // Touch: lifted clear of both thumb reserves. Expanded: sits on
+      // the bottom edge between minimap and weapon cluster when wide
+      // enough, otherwise lifted above both corners — never overlapping.
+      const width = touch
+        ? Math.min(420, Math.floor(viewport.width * 0.44))
+        : Math.min(420, viewport.width - 24);
+      const lift = touch ? 174 + 12 : viewport.width >= 900 ? 0 : viewport.width >= 700 ? 84 : Math.min(160, Math.floor(viewport.width * 0.38)) + 12;
       return { id, x: Math.round((viewport.width - width) / 2), y: bottom - 56 - lift, width, height: 56 };
     }
     case 'party':
-      return { id, x: left, y: bottom - 148 - 8 - 96, width: 220, height: 96 };
+      return { id, x: left, y: bottom - (touch ? 148 : 160) - 8 - 96, width: 220, height: 96 };
   }
 }
 

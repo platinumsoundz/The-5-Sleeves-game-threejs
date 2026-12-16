@@ -280,7 +280,8 @@ export function sleeveApps(developer: boolean): SleeveApp[] {
 /** Theme by the four domains only; Cipher/Dark never select a domain theme. */
 export const sleeveTheme = (domain: ElementDomain): string =>
   // Platinum 2026-12-16 colours; Cipher white/purple (Ajaye only).
-  ({ wind: '#22c55e', water: '#2563eb', earth: '#b45309', fire: '#dc2626', cipher: '#f8f7ff' })[domain];
+  // Dark black/red is Kael's identity theme only, never a selectable domain.
+  ({ wind: '#22c55e', water: '#2563eb', earth: '#b45309', fire: '#dc2626', cipher: '#f8f7ff', dark: '#7f1d1d' })[domain];
 
 // --------------------------------------------------------- Developer Settings
 export type DevRole = 'owner' | 'developer' | 'admin' | 'dev';

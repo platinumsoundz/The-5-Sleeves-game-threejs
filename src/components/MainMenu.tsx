@@ -59,6 +59,7 @@ interface MainMenuProps {
   locale: LocaleCode;
   onLocaleChange: (locale: LocaleCode) => void;
   onBackToTitle?: () => void;
+  onReturnToGuild?: () => void;
   activeInput?: ActiveInputKind;
 }
 
@@ -104,6 +105,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   locale,
   onLocaleChange,
   onBackToTitle,
+  onReturnToGuild,
   activeInput = 'keyboard',
 }) => {
   const importInputRef = React.useRef<HTMLInputElement | null>(null);
@@ -188,6 +190,25 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
           <button
             type="button"
+            onClick={() => onOpenPanel('settings')}
+            aria-label="Quick Settings: FPS, audio and controls"
+            className="sleeves-gta-glass flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold sleeves-hud-text transition hover:border-cyan-300"
+          >
+            <Settings aria-hidden="true" className="h-4 w-4 text-cyan-300" />
+            <span className="hidden md:inline">Quick Settings</span>
+          </button>
+          {onReturnToGuild && (
+            <button
+              type="button"
+              onClick={onReturnToGuild}
+              className="sleeves-gta-glass flex min-h-11 items-center gap-1.5 rounded-xl px-2.5 text-xs font-bold sleeves-hud-text transition hover:border-amber-300"
+            >
+              <Home aria-hidden="true" className="h-4 w-4 text-amber-300" />
+              <span className="hidden sm:inline">Return to Guild</span>
+            </button>
+          )}
+          <button
+            type="button"
             aria-pressed={muted}
             aria-label={muted ? t('common.audioMuted') : t('common.audioOn')}
             onClick={onToggleMute}
@@ -222,7 +243,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           </div>
 
           {/* Crisp Underline Navigation Tabs */}
-          <div role="tablist" aria-label="Menu sections" className="sleeves-tabbar shrink-0 overflow-x-auto">
+          <div role="tablist" aria-label="Menu sections" className="sleeves-tabbar shrink-0">
             {([
               { id: 'play', label: 'Play Modes' },
               { id: 'gear', label: 'Gear & Progress' },
@@ -233,9 +254,20 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 key={tabItem.id}
                 type="button"
                 role="tab"
+                id={`menu-tab-${tabItem.id}`}
+                aria-controls="menu-tabpanel"
                 aria-selected={section === tabItem.id}
+                tabIndex={section === tabItem.id ? 0 : -1}
+                onKeyDown={(e) => {
+                  if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+                  e.preventDefault();
+                  const tabs = ['play', 'gear', 'world', 'system'] as const;
+                  const next = tabs[(tabs.indexOf(section) + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+                  setSection(next);
+                  requestAnimationFrame(() => document.getElementById(`menu-tab-${next}`)?.focus());
+                }}
                 onClick={() => setSection(tabItem.id)}
-                className={`sleeves-tab flex-1 whitespace-nowrap sm:flex-none ${section === tabItem.id ? 'sleeves-tab-active' : ''}`}
+                className={`sleeves-tab min-w-0 flex-1 ${section === tabItem.id ? 'sleeves-tab-active' : ''}`}
               >
                 {tabItem.label}
               </button>
@@ -243,7 +275,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           </div>
 
           {/* Active Section Viewport */}
-          <div className="mt-3 min-h-0 flex-1 overflow-y-auto pr-0.5">
+          <div id="menu-tabpanel" role="tabpanel" aria-labelledby={`menu-tab-${section}`} className="mt-3 min-h-0 flex-1 overflow-y-auto pr-0.5">
             {section === 'play' && (
               <div
                 className="grid h-full grid-cols-1 gap-2.5 lg:grid-cols-[1.08fr_1.42fr]"
@@ -285,7 +317,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 {/* Side Minigames (3D Fighting Arena) & Studio Grid */}
                 <div className="flex flex-col gap-2">
                   <div className="flex items-center justify-between rounded-lg border border-purple-400/25 bg-purple-950/25 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.14em] text-purple-200">
-                    <span>Side Minigames · 3D Fighting Arena</span>
+                    <span>Arena Duel · 3D Fighter &amp; Side Minigames</span>
                     <span className="hidden font-semibold text-cyan-200/75 sm:inline">Separate from Open World</span>
                   </div>
                   <div className="grid flex-1 grid-cols-2 gap-2 sm:gap-2.5">

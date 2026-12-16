@@ -635,6 +635,10 @@ export class SoundFXManager {
         this.playTone(760, 1080, 0.2, 'sine', 0.12);
         setTimeout(() => this.playTone(1080, 520, 0.15, 'triangle', 0.09), 65);
         break;
+      case 'dark':
+        // Kael-only identity tone for the CPU boss; never a player cast.
+        this.playTone(110, 55, 0.34, 'sawtooth', 0.16);
+        break;
     }
   }
 

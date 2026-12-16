@@ -226,6 +226,11 @@ import {
 } from './moralityWorldEvents';
 import { resolveFinalEnding, type FinalChoice } from './endingScenes';
 import {
+  duelMatchOutcome, duelMoralityOutcome, duelResultNote, duelRoundWinner,
+  duelRulesFor, resolveDuelOpponentId, resolvePlayerFighterId,
+  sanitizePlayerSleeveDomain,
+} from './fighterMode';
+import {
   clearStorySave, loadStorySave, storySaveVersion,
   MAX_READABLE_STORY_SAVE_VERSION, writeStorySave,
 } from './unifiedStore';
@@ -3713,15 +3718,24 @@ export class FiveSleevesEngine {
       aiAggroBonus: clampOpt(options?.aiAggroBonus, 0, 0, 0.2),
     };
     const token = ++this.matchToken;
-    this.arcadeP1Config = p1Config;
+    // Shared fighter rules (fighterMode.ts): Dark is Kael-only and Cipher
+    // is Ajaye-only, so a Kael/Dark/Cipher player pick migrates to Ajaye
+    // and a forged dark/cipher sleeve deploys attuned to Wind.
+    const safeP1Config: CharacterConfig =
+      resolvePlayerFighterId(p1Config.id) === 'ajaye'
+        && (p1Config.id === 'kael' || p1Config.id === 'dark' || p1Config.id === 'cipher')
+        ? AJAYE_CANON_CONFIG
+        : { ...p1Config, sleeveDomain: sanitizePlayerSleeveDomain(p1Config.sleeveDomain) };
+    this.arcadeP1Config = safeP1Config;
     const resolvedOpponentId =
       vsMode === 'arcade'
         ? ARCADE_LADDER_IDS[Math.min(arcadeStage - 1, ARCADE_LADDER_IDS.length - 1)]
         // Canon: Cipher is a distinct, non-playable ally. She may appear as
         // an AI sparring hologram, but never as the human Player 2 fighter.
+        // Kael/Dark is likewise CPU-only (resolveDuelOpponentId).
         : vsMode === 'local-2p' && opponentId === 'cipher'
           ? 'sensei'
-          : opponentId;
+          : resolveDuelOpponentId(opponentId, vsMode);
     const opp = FIGHTER_ROSTER.find((f) => f.id === resolvedOpponentId) || FIGHTER_ROSTER[2];
 
     if (stageId) {
@@ -3731,7 +3745,7 @@ export class FiveSleevesEngine {
     if (this.fighter1Rig) this.scene.remove(this.fighter1Rig.root);
     if (this.fighter2Rig) this.scene.remove(this.fighter2Rig.root);
 
-    this.fighter1Rig = await buildCharacterFromConfig(p1Config);
+    this.fighter1Rig = await buildCharacterFromConfig(safeP1Config);
     this.fighter2Rig = await buildCharacterFromConfig({
       id: opp.id,
       name: opp.name,
@@ -3752,15 +3766,18 @@ export class FiveSleevesEngine {
 
     const isTraining = vsMode === 'training';
     const isSenseiBout = opp.id === 'sensei';
+    const duelRules = duelRulesFor(opp.id, vsMode);
     const readyBanner =
       options?.bannerLabel ??
       (isSenseiBout && !isTraining
         ? 'SENSEI — FIRST TO 3 CLEAN TOUCHES · NONLETHAL · STOP AT THE YIELD'
-        : vsMode === 'arcade'
-          ? `STAGE ${arcadeStage}/${ARCADE_LADDER_IDS.length} — VS ${opp.name.toUpperCase()}`
-          : isTraining
-            ? 'TRAINING DOJO — FREE PRACTICE'
-            : 'ROUND 1 — READY');
+        : opp.id === 'kael' && !isTraining
+          ? 'KAEL — DARK IS HIS ALONE · FIRST TO 2 · STOP AT THE YIELD'
+          : vsMode === 'arcade'
+            ? `STAGE ${arcadeStage}/${ARCADE_LADDER_IDS.length} — VS ${opp.name.toUpperCase()}`
+            : isTraining
+              ? 'TRAINING DOJO — FREE PRACTICE'
+              : `ARENA DUEL — ${safeP1Config.name.toUpperCase()} VS ${opp.name.toUpperCase()} · FIRST TO ${duelRules.winsNeeded} · NONLETHAL`);
 
     this.fightState = {
       phase: 'intro',
@@ -3769,18 +3786,19 @@ export class FiveSleevesEngine {
       arcadeStage,
       arcadeTotalStages: options?.totalStages ?? ARCADE_LADDER_IDS.length,
       round: 1,
-      // Sensei: first to 3 clean touches (up to 5 rounds), nonlethal.
-      maxRounds: isSenseiBout ? 5 : 3,
+      // Sensei: first to 3 clean touches (up to 5 rounds); every bout is
+      // nonlethal and stops at the yield (fighterMode duelRulesFor).
+      maxRounds: duelRules.maxRounds,
       timer: isTraining ? 99 : this.fightOptions.timerSeconds,
       bannerText: readyBanner,
       calloutText: '',
-      p1Name: p1Config.name,
+      p1Name: safeP1Config.name,
       p1Hp: 100,
       p1MaxHp: 100,
       p1Energy: isTraining ? 100 : this.fightOptions.p1StartEnergy,
       p1Wins: 0,
       p1Combo: 0,
-      p1Domain: p1Config.sleeveDomain,
+      p1Domain: safeP1Config.sleeveDomain,
       p2Id: opp.id,
       p2Name: opp.name,
       p2Hp: this.fightOptions.p2MaxHp,
@@ -3790,6 +3808,7 @@ export class FiveSleevesEngine {
       p2Combo: 0,
       p2Domain: opp.domain,
       winner: null,
+      resultNote: '',
     };
 
     this.resetFightRoundPositions();
@@ -3814,7 +3833,7 @@ export class FiveSleevesEngine {
           p1StartEnergy: this.fightOptions.p1StartEnergy,
           aiAggroBonus: this.fightOptions.aiAggroBonus,
         },
-      }, p1Config)
+      }, safeP1Config)
       : null;
     void this.spawnGhostRacer(token);
     soundFX.playRoundChime();
@@ -3910,7 +3929,7 @@ export class FiveSleevesEngine {
     this.ghostClockMs = 0;
   }
 
-  private sealRecorder(winner: 'p1' | 'p2'): void {
+  private sealRecorder(winner: 'p1' | 'p2' | 'draw'): void {
     if (!this.recorder) return;
     const replay = this.recorder.finish({
       winner,
@@ -6155,7 +6174,8 @@ export class FiveSleevesEngine {
     this.addScreenShake(heavy ? 0.32 : 0.16);
     this.trainingRegenDelay = 1.65;
 
-    const hpFloor = this.fightState.p2Id === 'sensei' ? 1 : 0; // Sensei bouts are nonlethal: stop at the yield
+    // Ajaye never kills: every arena bout floors at the yield (hpFloor 1).
+    const hpFloor = duelRulesFor(this.fightState.p2Id, this.fightState.vsMode).hpFloor;
     if (target === 'p2') {
       this.fightState.p2Hp = Math.max(hpFloor, this.fightState.p2Hp - dmg);
       this.fightState.p1Energy = Math.min(100, this.fightState.p1Energy + 14);
@@ -6178,8 +6198,8 @@ export class FiveSleevesEngine {
     }
 
     if (this.fightState.vsMode === 'training') {
-      if (this.fightState.p1Hp <= 0) this.fightState.p1Hp = 100;
-      if (this.fightState.p2Hp <= 0) this.fightState.p2Hp = this.fightState.p2MaxHp;
+      if (this.fightState.p1Hp <= hpFloor) this.fightState.p1Hp = 100;
+      if (this.fightState.p2Hp <= hpFloor) this.fightState.p2Hp = this.fightState.p2MaxHp;
       this.callbacks.onFightingChange({ ...this.fightState });
       return;
     }
@@ -6194,28 +6214,39 @@ export class FiveSleevesEngine {
   private finishFightRound(): void {
     const token = this.matchToken;
     const isSenseiBout = this.fightState.p2Id === 'sensei';
-    const winsNeeded = isSenseiBout ? 3 : 2; // Sensei: first to 3 clean touches, nonlethal
-    if (isSenseiBout) soundFX.playRoundChime(); else soundFX.playKO();
+    // Shared duel rules: Sensei first-to-3 clean touches, others first-to-2;
+    // every round ends at the yield or on the timer — never a kill.
+    const duelRules = duelRulesFor(this.fightState.p2Id, this.fightState.vsMode);
+    soundFX.playRoundChime();
     this.fightState.phase = 'round-over';
-    if (this.fightState.p1Hp > this.fightState.p2Hp) {
+    const roundWinner = duelRoundWinner(this.fightState.p1Hp, this.fightState.p2Hp);
+    if (roundWinner === 'p1') {
       this.fightState.p1Wins += 1;
       this.fightState.bannerText = isSenseiBout
         ? `CLEAN TOUCH — ${this.fightState.p1Name.toUpperCase()} ${this.fightState.p1Wins}–${this.fightState.p2Wins} · NONLETHAL, STOP AT THE YIELD`
-        : `${this.fightState.p1Name.toUpperCase()} WINS ROUND ${this.fightState.round}!`;
-    } else if (this.fightState.p2Hp > this.fightState.p1Hp) {
+        : `${this.fightState.p1Name.toUpperCase()} WINS ROUND ${this.fightState.round} — YIELD HONOURED`;
+    } else if (roundWinner === 'p2') {
       this.fightState.p2Wins += 1;
       this.fightState.bannerText = isSenseiBout
         ? `CLEAN TOUCH — ${this.fightState.p2Name.toUpperCase()} ${this.fightState.p2Wins}–${this.fightState.p1Wins} · NONLETHAL, STOP AT THE YIELD`
-        : `${this.fightState.p2Name.toUpperCase()} WINS ROUND ${this.fightState.round}!`;
+        : `${this.fightState.p2Name.toUpperCase()} WINS ROUND ${this.fightState.round} — YIELD HONOURED`;
     } else {
-      this.fightState.bannerText = isSenseiBout ? 'DOUBLE YIELD — NO TOUCH SCORED' : 'DOUBLE K.O.!';
+      this.fightState.bannerText = isSenseiBout
+        ? 'DOUBLE YIELD — NO TOUCH SCORED'
+        : 'DOUBLE YIELD — NO ROUND SCORED';
     }
     this.callbacks.onFightingChange({ ...this.fightState });
 
     setTimeout(() => {
       if (this.disposed || this.matchToken !== token || this.mode !== 'fighting') return;
-      if (this.fightState.p1Wins >= winsNeeded || this.fightState.p2Wins >= winsNeeded) {
-        const winner: 'p1' | 'p2' = this.fightState.p1Wins > this.fightState.p2Wins ? 'p1' : 'p2';
+      const outcome = duelMatchOutcome({
+        p1Wins: this.fightState.p1Wins,
+        p2Wins: this.fightState.p2Wins,
+        round: this.fightState.round,
+        rules: duelRules,
+      });
+      if (outcome.over && outcome.winner) {
+        const winner: 'p1' | 'p2' | 'draw' = outcome.winner;
         if (
           this.fightState.vsMode === 'arcade' &&
           winner === 'p1' &&
@@ -6241,7 +6272,35 @@ export class FiveSleevesEngine {
         this.fightState.phase = 'match-over';
         this.fightState.winner = winner;
         this.sealRecorder(winner);
-        if (isSenseiBout) {
+        // Morality: a CPU-duel win honouring the yield records the existing
+        // 'spare-defeated' deed once per opponent (fighterMode.ts). Reload
+        // first so pause-panel deeds are never clobbered.
+        const moralityOutcome = duelMoralityOutcome({
+          winner, vsMode: this.fightState.vsMode, opponentId: this.fightState.p2Id,
+        });
+        let moralityRecorded = false;
+        if (moralityOutcome) {
+          const storage = typeof localStorage !== 'undefined' ? localStorage : null;
+          this.morality = loadMoralityState(storage);
+          const deed = applyMoralityAction(this.morality, moralityOutcome.actionId, {
+            instanceId: moralityOutcome.instanceId, at: Date.now(),
+          });
+          this.morality = deed.state;
+          moralityRecorded = deed.ok;
+          if (deed.ok) {
+            this.persistMorality();
+            this.restoreQuestBonusesAfterDeed();
+          }
+        }
+        this.fightState.resultNote = duelResultNote({
+          winner,
+          opponentName: this.fightState.p2Name,
+          moralityRecorded,
+          moralityEligible: moralityOutcome !== null,
+        });
+        if (winner === 'draw') {
+          this.fightState.bannerText = `DRAWN BOUT ${this.fightState.p1Wins}–${this.fightState.p2Wins} · NONLETHAL`;
+        } else if (isSenseiBout) {
           if (winner === 'p1') this.autoRecordDeed('sensei-yield-honoured', 'sensei-first');
           const winnerName = winner === 'p1' ? this.fightState.p1Name : this.fightState.p2Name;
           this.fightState.bannerText = `${winnerName.toUpperCase()} WINS THE BOUT ${Math.max(this.fightState.p1Wins, this.fightState.p2Wins)}–${Math.min(this.fightState.p1Wins, this.fightState.p2Wins)} · FIRST TO 3, NONLETHAL`;
@@ -6250,8 +6309,8 @@ export class FiveSleevesEngine {
         } else {
           this.fightState.bannerText =
             winner === 'p1'
-              ? `${this.fightState.p1Name.toUpperCase()} VICTORY!`
-              : `${this.fightState.p2Name.toUpperCase()} VICTORY!`;
+              ? `${this.fightState.p1Name.toUpperCase()} WINS THE DUEL ${this.fightState.p1Wins}–${this.fightState.p2Wins}!`
+              : `${this.fightState.p2Name.toUpperCase()} WINS THE DUEL ${this.fightState.p2Wins}–${this.fightState.p1Wins}!`;
         }
         this.callbacks.onFightingChange({ ...this.fightState });
       } else {

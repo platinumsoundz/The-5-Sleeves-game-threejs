@@ -778,3 +778,19 @@ html, body, #root { height:100%; height:100dvh; }
 /* One-screen QS exit pin (platinum 2026-12-16): exit actions stay
    visible at panel bottom, never below the edge / behind a bar. */
 .sleeves-qs-exit{position:sticky;bottom:0;z-index:3;padding-bottom:calc(10px + env(safe-area-inset-bottom));background:linear-gradient(160deg,rgba(38,24,92,.98),rgba(10,14,52,.99));box-shadow:0 -14px 24px rgba(6,10,36,.55)}
+
+/* GTA-style adaptive HUD (docs/ADAPTIVE-HUD.md): touch reserves the
+   bottom corners for joystick/buttons; keyboard/mouse/controller
+   hides touch and the HUD expands into the freed corners. */
+.sleeves-hud-minimap{transition:transform .35s ease,opacity .35s ease;will-change:transform}
+.sleeves-adaptive-hud[data-hud-modality="touch"] .sleeves-hud-minimap{transform:scale(.96);transform-origin:top right}
+.sleeves-adaptive-hud[data-hud-modality="expanded"] .sleeves-hud-minimap{position:fixed;left:max(12px,env(safe-area-inset-left));bottom:max(12px,env(safe-area-inset-bottom));z-index:20;transform:scale(1.28);transform-origin:bottom left}
+.sleeves-hud-weapon-cluster{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));z-index:20;display:flex;align-items:center;gap:2px;width:min(240px,52vw);border-radius:14px;padding:4px;transition:transform .35s ease,opacity .35s ease;transform-origin:bottom right}
+.sleeves-adaptive-hud[data-hud-modality="expanded"] .sleeves-hud-weapon-cluster{opacity:1;transform:scale(1);pointer-events:auto}
+.sleeves-adaptive-hud[data-hud-modality="touch"] .sleeves-hud-weapon-cluster{opacity:0;transform:scale(.88);pointer-events:none;visibility:hidden}
+.sleeves-adaptive-hud[data-hud-modality="touch"] .sleeves-hud-bottom{padding-bottom:186px}
+@media(min-width:900px){.sleeves-adaptive-hud[data-hud-modality="expanded"] .sleeves-hud-bottom{padding-inline:188px 264px}}
+@media(max-width:899px){.sleeves-adaptive-hud[data-hud-modality="expanded"] .sleeves-hud-bottom{padding-bottom:calc(min(38vw,160px) + 20px)}}
+@media(max-height:560px){.sleeves-adaptive-hud[data-hud-modality="touch"] .sleeves-hud-bottom{padding-bottom:150px}}
+.sleeves-reduced-motion .sleeves-hud-minimap,.sleeves-reduced-motion .sleeves-hud-weapon-cluster{transition:none}
+@media(prefers-reduced-motion:reduce){.sleeves-hud-minimap,.sleeves-hud-weapon-cluster{transition:none}}

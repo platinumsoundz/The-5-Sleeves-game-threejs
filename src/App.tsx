@@ -2196,6 +2196,7 @@ export function App() {
           locale={settings.locale}
           onLocaleChange={(locale: LocaleCode) => setSettings((prev) => ({ ...prev, locale }))}
           onBackToTitle={() => setTitleOpen(true)}
+          onReturnToGuild={returnToGuild}
           activeInput={activeInput}
         />
       )}

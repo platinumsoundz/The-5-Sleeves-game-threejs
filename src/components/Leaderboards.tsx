@@ -418,7 +418,7 @@ export const Leaderboards: React.FC<LeaderboardsProps> = ({
                         {replayLabel(replay)}
                       </span>
                       <span className="block text-xs sleeves-hud-soft">
-                        {replay.result.winner === 'p1' ? 'Victory' : 'Defeat'}
+                        {replay.result.winner === 'p1' ? 'Victory' : replay.result.winner === 'draw' ? 'Draw' : 'Defeat'}
                         {' '}· {replay.result.p1Wins}–{replay.result.p2Wins} rounds
                         {' '}· {formatRunTime(replay.durationMs)}
                         {' '}· {formatRecordDate(replay.createdAt, formatDate)}

@@ -113,6 +113,7 @@ export function createFrameGovernor({
   let scale = 1;
   let slowStreak = 0;
   let fastStreak = 0;
+  let probeStreak = 0;
   let lastChangeAt = -Infinity;
   let emaMs = targetMs;
 
@@ -126,6 +127,7 @@ export function createFrameGovernor({
       scale = 1;
       slowStreak = 0;
       fastStreak = 0;
+      probeStreak = 0;
       lastChangeAt = -Infinity;
       emaMs = targetMs;
       return scale;
@@ -133,18 +135,36 @@ export function createFrameGovernor({
     sample(frameMs: number, nowMs = 0) {
       if (!Number.isFinite(frameMs) || frameMs <= 0 || frameMs > 250) return scale;
       emaMs = emaMs * 0.92 + frameMs * 0.08;
-      if (emaMs > targetMs * 1.18) { slowStreak += 1; fastStreak = 0; }
-      else if (emaMs < targetMs * 0.82) { fastStreak += 1; slowStreak = 0; }
-      else { slowStreak = 0; fastStreak = 0; }
+      // Display-bound guard: a 90/120 cap on a 60Hz panel (or any cap
+      // above refresh) presents at the vsync interval, not the cap
+      // interval. Judging that as "slow" crushed resolution + bloom
+      // for a display limit quality shedding cannot beat. A stable
+      // vsync interval above the target becomes the budget.
+      let budgetMs = targetMs;
+      for (const interval of [1000 / 120, 1000 / 90, 1000 / 60]) {
+        if (interval > budgetMs && emaMs <= interval * 1.08) budgetMs = interval;
+      }
+      if (emaMs > budgetMs * 1.18) { slowStreak += 1; fastStreak = 0; probeStreak = 0; }
+      else if (emaMs < budgetMs * 0.82) { fastStreak += 1; slowStreak = 0; probeStreak = 0; }
+      // Vsync-bound recovery probe: at exactly the budget (60 cap on a
+      // 60Hz panel) frames can never read "fast" (<0.82x budget), so a
+      // shed scale was previously stuck until reload. Sustained
+      // on-budget frames probe one step back up, much slower than the
+      // fast path so quality cannot oscillate visibly.
+      else if (emaMs <= budgetMs * 1.02) { probeStreak += 1; slowStreak = 0; fastStreak = 0; }
+      else { slowStreak = 0; fastStreak = 0; probeStreak = 0; }
 
       const cooled = nowMs - lastChangeAt >= cooldownMs;
       if (cooled && slowStreak >= slowFramesToDrop && scale > minScale) {
         scale = Math.max(minScale, Math.round((scale - step) * 100) / 100);
         slowStreak = 0;
+        probeStreak = 0;
         lastChangeAt = nowMs;
-      } else if (cooled && fastStreak >= fastFramesToRaise && scale < 1) {
+      } else if (cooled && scale < 1
+        && (fastStreak >= fastFramesToRaise || probeStreak >= fastFramesToRaise * 3)) {
         scale = Math.min(1, Math.round((scale + step) * 100) / 100);
         fastStreak = 0;
+        probeStreak = 0;
         lastChangeAt = nowMs;
       }
       return scale;

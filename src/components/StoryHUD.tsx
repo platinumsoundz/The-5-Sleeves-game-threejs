@@ -357,7 +357,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
       </div>
 
       {/* GTA Perimeter HUD Container */}
-      <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-1.5 sm:p-3">
+      <div data-hud-modality={touchUi ? 'touch' : 'expanded'} className="sleeves-adaptive-hud pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-1.5 sm:p-3">
         {/* TOP PERIMETER ROW */}
         <div className="flex items-start justify-between gap-1.5 sm:gap-3">
           {/* TOP-LEFT: Compact GTA Vitals Card + Left-Edge Wheel Triggers */}
@@ -690,7 +690,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
               )}
             </div>
 
-            <Minimap snapshot={minimap} homeMarker={homeMarker} missions={missions} />
+            <div className="sleeves-hud-minimap"><Minimap snapshot={minimap} homeMarker={homeMarker} missions={missions} /></div>
 
             {/* Compact 1-line Mission Pill (expands dropdown on tap) */}
             <div
@@ -1037,7 +1037,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
         )}
 
         {/* BOTTOM PERIMETER: Prompt, Cipher Drawer & Edge Wheel Popouts */}
-        <div className="flex flex-col items-center gap-1.5">
+        <div className="sleeves-hud-bottom flex flex-col items-center gap-1.5">
           {nearbyPrompt.type && (
             <button
               type="button"
@@ -1173,6 +1173,30 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
               </div>
             </div>
           )}
+
+          {/* GTA weapon/ability/money cluster: expanded bottom-right
+              when keyboard/controller frees the corner; on touch it
+              compacts into the vitals card (weapon + shards there). */}
+          <div className="sleeves-hud-weapon-cluster sleeves-gta-glass" aria-label="Weapon, Sleeve ability and Shards">
+            <button
+              type="button"
+              onClick={() => onSelectWeapon()}
+              className="flex min-h-11 min-w-0 items-center gap-1.5 rounded-lg px-2 text-left"
+              title="Cycle Weapon [Tab]"
+            >
+              <Crosshair className="h-4 w-4 shrink-0 text-sky-300" aria-hidden="true" />
+              <span className="min-w-0">
+                <span className="block truncate text-xs font-extrabold sleeves-hud-text">{activeWeapon.name}</span>
+                <span className="block truncate text-[10px] sleeves-hud-muted">
+                  {activeDomain.name} · {activeDomain.abilityName}
+                  {stats.signatureCooldown > 0 ? ` · ${stats.signatureCooldown.toFixed(1)}s` : ' · Ready'}
+                </span>
+              </span>
+            </button>
+            <span className="shrink-0 px-2 text-sm font-black tabular-nums text-emerald-300" aria-label={t('hud.shards', { count: stats.coins })}>
+              {formatNumber(stats.coins)}◈
+            </span>
+          </div>
 
           {/* Bottom-Edge Slim GTA Shortcut Strip (only when touch pads aren't occupying bottom edge) */}
           {!touchUi && (

@@ -58,8 +58,12 @@ check(!/fix(es)? the (world|planet)|restore the (world|planet)|planetary reset/i
   'no fix/restore-the-world copy in story/quest/tutorial');
 
 // Sensei first-to-3 nonlethal
-check(engine.includes("const winsNeeded = isSenseiBout ? 3 : 2"), 'Sensei bout is first to 3');
-check(engine.includes("const hpFloor = this.fightState.p2Id === 'sensei' ? 1 : 0"), 'Sensei bout HP floor is the yield (nonlethal)');
+check(src('src/game/fighterMode.ts').includes('winsNeeded: sensei ? 3 : 2')
+  && engine.includes('duelRulesFor(this.fightState.p2Id, this.fightState.vsMode)'),
+  'Sensei bout is first to 3 (shared duel rules)');
+check(engine.includes('duelRulesFor(this.fightState.p2Id, this.fightState.vsMode).hpFloor')
+  && src('src/game/fighterMode.ts').includes('hpFloor: 1'),
+  'every bout HP floor is the yield (Ajaye never kills)');
 check(m.ARENA_RUNGS.filter((r) => r.opponentId === 'sensei')
   .every((r) => /first to 3 clean touches, nonlethal/.test(r.modifierLabel)), 'arena Sensei rungs labelled first-to-3 nonlethal');
 const ghost = m.sampleGhostAt([[0, 0, 0, 0, 0, 100, 100, 0, 0, 4 << 9]], 0);

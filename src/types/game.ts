@@ -6,7 +6,9 @@ export type { RarityId };
 
 export type GameMode = 'menu' | 'story' | 'fighting' | 'customizer' | 'arena' | 'boss-rush' | 'raid';
 
-export type ElementDomain = 'wind' | 'water' | 'earth' | 'fire' | 'cipher';
+// 'cipher'/'dark' are spirit-AI identity records (Cipher Ajaye-only, Dark
+// Kael-only), never selectable domains: selectable lists stay the four.
+export type ElementDomain = 'wind' | 'water' | 'earth' | 'fire' | 'cipher' | 'dark';
 
 export type CameraPerspective = 'third-person' | 'first-person' | 'top-down-25d';
 
@@ -309,6 +311,11 @@ export interface FighterOption {
   weaponModel: string;
   isAjaye?: boolean;
   isCipher?: boolean;
+  isKael?: boolean;
+  /** CPU/boss only — never player-selectable or human Player 2. */
+  cpuOnly?: boolean;
+  /** Spirit-AI bonded to this fighter (Dark=Kael, Cipher=Ajaye). */
+  spiritAi?: 'dark' | 'cipher';
   accentColor: string;
 }
 
@@ -339,6 +346,8 @@ export interface FightingState {
   p2Combo: number;
   p2Domain: ElementDomain;
   winner: 'p1' | 'p2' | 'draw' | null;
+  /** Match-over line: yield honoured / morality outcome (fighterMode.ts). */
+  resultNote?: string;
 }
 
 export interface NearbyPrompt {

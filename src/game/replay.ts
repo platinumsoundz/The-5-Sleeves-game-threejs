@@ -96,7 +96,7 @@ export interface ReplayContext {
 }
 
 export interface ReplayResult {
-  winner: 'p1' | 'p2';
+  winner: 'p1' | 'p2' | 'draw';
   p1Wins: number;
   p2Wins: number;
   p1Hp: number;
@@ -300,7 +300,7 @@ export function sanitizeReplay(raw: unknown): MatchReplay | null {
   const ghostFrames = sanitizeGhostFrames(r.ghostFrames);
   if (!inputs || !ghostFrames) return null;
   const res = (r.result && typeof r.result === 'object' ? r.result : {}) as Partial<ReplayResult>;
-  if (res.winner !== 'p1' && res.winner !== 'p2') return null;
+  if (res.winner !== 'p1' && res.winner !== 'p2' && res.winner !== 'draw') return null;
   const createdAt = typeof r.createdAt === 'string' && !Number.isNaN(Date.parse(r.createdAt))
     ? new Date(r.createdAt).toISOString()
     : new Date(0).toISOString();

@@ -38,6 +38,8 @@ import { useI18n } from '../i18n/i18n';
 import { useAnnounce, useFocusTrap } from './accessibility';
 import { UnityBackground } from './UnityBackground';
 import type { ActiveInputKind } from '../game/inputManager';
+import { fighterGlyph, fighterInputPrompts, sanitizePlayerSleeveDomain } from '../game/fighterMode';
+import { CONTROLLER_FAMILY_LABELS, detectControllerFamily } from '../game/controllerGlyphs';
 
 type FightActionTrigger =
   | 'melee' | 'cast' | 'blaster' | 'throw' | 'super' | 'launcher' | 'jump'
@@ -107,8 +109,9 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
   onOpenPhoto,
 }) => {
   const [useCustomP1, setUseCustomP1] = useState(false);
-  const [selectedOpponent, setSelectedOpponent] = useState('sensei');
-  const [vsMode, setVsMode] = useState<FightVsMode>('arcade');
+  // First playable slice front door: Arena Duel vs CPU, Ajaye vs Kael.
+  const [selectedOpponent, setSelectedOpponent] = useState('kael');
+  const [vsMode, setVsMode] = useState<FightVsMode>('ai');
   const [stageId, setStageId] = useState<FightingStageId>(fightState.stageId);
   const [selectTab, setSelectTab] = useState<SelectTab>('match');
   const [movesOpen, setMovesOpen] = useState(false);
@@ -131,6 +134,17 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
   }, [fightState.phase, fightState.bannerText, announce]);
 
   const activeP1 = useCustomP1 ? customConfig : ajayeConfig;
+  // Input glyph modality: prompts follow the active device, and gamepad
+  // glyphs follow the detected pad family (Xbox/PlayStation/Nintendo).
+  const padFamily = detectControllerFamily(
+    activeInput === 'gamepad' && typeof navigator !== 'undefined'
+      ? navigator.getGamepads?.().find((pad) => pad?.connected)?.id : '');
+  const modality = touchUi ? 'touch' : activeInput;
+  const prompts = fighterInputPrompts(modality, padFamily);
+  const glyph = (action: Parameters<typeof fighterGlyph>[0]) => {
+    const g = fighterGlyph(action, modality, padFamily);
+    return g ? ` ${g}` : '';
+  };
 
   const handleStagePick = (id: FightingStageId) => {
     setStageId(id);
@@ -146,10 +160,10 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
               <Swords className="h-5 w-5 shrink-0 text-purple-300" aria-hidden="true" />
               <div className="min-w-0">
                 <h2 className="sleeves-title truncate text-base font-black sleeves-hud-text sm:text-xl">
-                  3D Fighting Minigame · Side Arena
+                  Arena Duel · 3D Fighter
                 </h2>
                 <p className="hidden truncate text-xs sleeves-hud-muted sm:block">
-                  Optional arcade duel minigame · LP/MP/HP · LK/MK/HK · Throws &amp; 5-Sleeves Supers
+                  1P vs CPU · first to 2 rounds (Sensei 3) · nonlethal — stop at the yield · Ajaye never kills
                 </p>
               </div>
             </div>
@@ -173,7 +187,18 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                 key={tabItem.id}
                 type="button"
                 role="tab"
+                id={`arena-tab-${tabItem.id}`}
+                aria-controls="arena-tabpanel"
                 aria-selected={selectTab === tabItem.id}
+                tabIndex={selectTab === tabItem.id ? 0 : -1}
+                onKeyDown={(e) => {
+                  if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+                  e.preventDefault();
+                  const tabs = ['match', 'stage', 'controls'] as const;
+                  const next = tabs[(tabs.indexOf(selectTab) + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+                  setSelectTab(next);
+                  requestAnimationFrame(() => document.getElementById(`arena-tab-${next}`)?.focus());
+                }}
                 onClick={() => setSelectTab(tabItem.id)}
                 className={`sleeves-tab flex-1 ${selectTab === tabItem.id ? 'sleeves-tab-active' : ''}`}
               >
@@ -182,10 +207,22 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
             ))}
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto py-3 pr-0.5">
+          <div id="arena-tabpanel" role="tabpanel" aria-labelledby={`arena-tab-${selectTab}`} className="min-h-0 flex-1 overflow-y-auto py-3 pr-0.5">
             {selectTab === 'match' && (
               <>
                 <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                  <button
+                    type="button"
+                    onClick={() => setVsMode('ai')}
+                    className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
+                      vsMode === 'ai'
+                        ? 'border-emerald-300 bg-emerald-950/45 text-emerald-200'
+                        : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted sleeves-hud-hover-text'
+                    }`}
+                  >
+                    <Cpu className="h-3.5 w-3.5 shrink-0" />
+                    Arena Duel vs CPU
+                  </button>
                   <button
                     type="button"
                     onClick={() => setVsMode('arcade')}
@@ -197,30 +234,6 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                   >
                     <Trophy className="h-3.5 w-3.5 shrink-0" />
                     Arcade
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setVsMode('ai')}
-                    className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
-                      vsMode === 'ai'
-                        ? 'border-emerald-300 bg-emerald-950/45 text-emerald-200'
-                        : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted sleeves-hud-hover-text'
-                    }`}
-                  >
-                    <Cpu className="h-3.5 w-3.5 shrink-0" />
-                    1P vs AI
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setVsMode('local-2p'); if (selectedOpponent === 'cipher') setSelectedOpponent('sensei'); }}
-                    className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
-                      vsMode === 'local-2p'
-                        ? 'border-purple-300 bg-purple-950/45 text-purple-200'
-                        : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted sleeves-hud-hover-text'
-                    }`}
-                  >
-                    <Users className="h-3.5 w-3.5 shrink-0" />
-                    Local 2P
                   </button>
                   <button
                     type="button"
@@ -236,7 +249,19 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                   </button>
                 </div>
 
-                <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+                
+                  <button
+                    type="button"
+                    onClick={() => { setVsMode('local-2p'); if (selectedOpponent === 'cipher' || selectedOpponent === 'kael') setSelectedOpponent('sensei'); }}
+                    className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
+                      vsMode === 'local-2p'
+                        ? 'border-purple-300 bg-purple-950/45 text-purple-200'
+                        : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted sleeves-hud-hover-text'
+                    }`}
+                  >
+                    <Users className="h-3.5 w-3.5 shrink-0" />
+                    Local 2P
+                  </button><div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
                   <div>
                     <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
                       Player 1 Fighter
@@ -253,7 +278,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                       >
                         <div className="truncate text-xs font-extrabold sleeves-hud-text sm:text-sm">Ajaye (Canon)</div>
                         <div className="truncate text-[11px] sleeves-hud-muted">
-                          Blue Sleeve · Wind
+                          Blue Sleeve (left forearm) · Cipher companion only
                         </div>
                       </button>
                       <button
@@ -267,7 +292,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                       >
                         <div className="truncate text-xs font-extrabold sleeves-hud-text sm:text-sm">{customConfig.name}</div>
                         <div className="truncate text-[11px] sleeves-hud-muted">
-                          Custom · {DOMAINS[customConfig.sleeveDomain].name}
+                          Custom · {DOMAINS[sanitizePlayerSleeveDomain(customConfig.sleeveDomain)].name}
                         </div>
                       </button>
                     </div>
@@ -287,7 +312,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                       <div className="mt-1.5 rounded-xl border border-amber-400/40 bg-amber-950/25 p-3">
                         <div className="text-xs font-extrabold text-amber-300">4-STAGE TOURNAMENT LADDER</div>
                         <ol className="mt-1.5 space-y-1 text-[11px] sleeves-hud-muted">
-                          <li>1. Tower Sentinel (Fire Carbine)</li>
+                          <li>1. Tower Sentinel (Fire Sleeve — guns are cheat-only, never arena kit)</li>
                           <li>2. MK-V Rebind Unit (Hydro Surge)</li>
                           <li>3. Cipher (sparring hologram only — non-playable, not a domain)</li>
                           <li className="font-bold text-amber-300">4. FINAL BOUT: Sensei — first to 3 clean touches</li>
@@ -295,8 +320,8 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                       </div>
                     ) : (
                       <div className="mt-1.5 max-h-[28dvh] space-y-1.5 overflow-y-auto pr-1 sm:max-h-52">
-                        {/* Canon: Cipher is non-playable — AI hologram opponent only, never Player 2. */}
-                        {FIGHTER_ROSTER.filter((opp) => vsMode !== 'local-2p' || opp.id !== 'cipher').map((opp) => (
+                        {/* Canon: Cipher (Ajaye-only) and Kael/Dark (Kael-only) are CPU-only, never Player 2. */}
+                        {FIGHTER_ROSTER.filter((opp) => (vsMode !== 'local-2p' || opp.id !== 'cipher') && (vsMode !== 'local-2p' || opp.id !== 'kael')).map((opp) => (
                           <button
                             key={opp.id}
                             type="button"
@@ -398,19 +423,28 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
             )}
 
             {selectTab === 'controls' && (
-              <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
-                <div className="sleeves-setting-row block space-y-1">
-                  <div className="font-bold text-cyan-300">Keyboard 6-Button</div>
-                  <p className="sleeves-hud-muted">Punches: [J] Light · [I] Medium · [K] Heavy</p>
-                  <p className="sleeves-hud-muted">Kicks: [N] Light · [M] Medium · [,] Heavy</p>
-                  <p className="sleeves-hud-muted">Throw{activeInput === 'mouse' ? '' : ' [U]'} · Slam{activeInput === 'mouse' ? '' : ' [X]'} · EX{activeInput === 'mouse' ? '' : ' [L]'} · Super{activeInput === 'mouse' ? '' : ' [H/O]'} · Dash{activeInput === 'mouse' ? '' : ' [Shift]'}</p>
+              <div>
+                <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-cyan-300">
+                  {modality === 'gamepad'
+                    ? `${CONTROLLER_FAMILY_LABELS[padFamily]} prompts`
+                    : modality === 'touch'
+                      ? 'Touch prompts'
+                      : modality === 'mouse'
+                        ? 'Mouse prompts'
+                        : 'Keyboard prompts'}
+                  {' '}· glyphs follow your active input
+                </p>
+                <div className="grid grid-cols-1 gap-1.5 text-xs sm:grid-cols-2">
+                  {prompts.map((prompt) => (
+                    <div key={prompt.action} className="sleeves-setting-row !min-h-0 !py-2" aria-label={prompt.ariaLabel}>
+                      <span className="font-semibold sleeves-hud-text">{prompt.label}</span>
+                      <span className="font-mono text-cyan-300">{prompt.glyph}</span>
+                    </div>
+                  ))}
                 </div>
-                <div className="sleeves-setting-row block space-y-1">
-                  <div className="font-bold text-amber-300">Controller &amp; Touch</div>
-                  <p className="sleeves-hud-muted">Punches: [X] LP · [Y] MP · [RB] HP</p>
-                  <p className="sleeves-hud-muted">Kicks: [A] LK · [B] MK · [RT] HK</p>
-                  <p className="sleeves-hud-muted">Guard [LB] · Dash [LT] · Throw [D-Left] · EX [D-Right] · Super [R3]</p>
-                </div>
+                <p className="mt-2 text-[11px] sleeves-hud-muted">
+                  Target-chain combos: LP → MP → HP or LK → MK → HK → EX / Super. Rounds end at the yield or on the timer; winning a CPU duel and sparing your opponent records Morality +8 once per opponent.
+                </p>
               </div>
             )}
           </div>
@@ -419,14 +453,14 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
             <div className="hidden text-xs sleeves-hud-muted sm:block">
               {vsMode === 'local-2p'
                 ? 'P1: WASD + J/I/K / N/M/, + U/X/L/H · P2: Arrows + O/P/[/]'
-                : 'Target-Chain Combos: LP -> MP -> HP or LK -> MK -> HK -> Special / Super'}
+                : prompts.slice(4, 10).map((prompt) => prompt.display).join(' · ')}
             </div>
             <button
               type="button"
               onClick={() => onStartMatch(activeP1, selectedOpponent, vsMode, stageId)}
               className="min-h-11 w-full rounded-xl bg-amber-300 px-6 py-2 text-sm font-black uppercase tracking-wider sleeves-hud-on-accent transition hover:bg-amber-200 sm:w-auto"
             >
-              {vsMode === 'arcade' ? 'Start Arcade Ladder' : vsMode === 'training' ? 'Enter Dojo' : 'Start 3D Match'}
+              {vsMode === 'arcade' ? 'Start Arcade Ladder' : vsMode === 'training' ? 'Enter Dojo' : vsMode === 'ai' ? 'Start Arena Duel vs CPU' : 'Start 3D Match'}
             </button>
           </div>
         </div>
@@ -544,7 +578,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
               <button
                 type="button"
                 onClick={onOpenPause}
-                aria-label="Pause (Escape)"
+                aria-label={modality === 'gamepad' ? 'Pause (Start/Menu button)' : modality === 'touch' ? 'Pause' : modality === 'mouse' ? 'Pause (click, or Escape)' : 'Pause (Escape)'}
                 className="flex min-h-11 items-center gap-1 rounded-xl sleeves-gta-glass px-3 py-1 text-[11px] font-bold sleeves-hud-text hover:border-cyan-400"
               >
                 ☰ Pause
@@ -610,34 +644,12 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
               </button>
             </div>
             <div className="mt-3 space-y-2 text-xs">
-              <div className="sleeves-setting-row !min-h-0 !py-2">
-                <span className="font-semibold sleeves-hud-text">Light / Med / Heavy Punch</span>
-                <span className="font-mono text-emerald-300">[J/I/K] · Pad X/Y/RB</span>
-              </div>
-              <div className="sleeves-setting-row !min-h-0 !py-2">
-                <span className="font-semibold sleeves-hud-text">Light / Med / Heavy Kick</span>
-                <span className="font-mono text-amber-300">[N/M/,] · Pad A/B/RT</span>
-              </div>
-              <div className="sleeves-setting-row !min-h-0 !py-2">
-                <span className="font-semibold sleeves-hud-text">Close Throw (Breaks Block)</span>
-                <span className="font-mono text-rose-300">[U] · Pad D-Left</span>
-              </div>
-              <div className="sleeves-setting-row !min-h-0 !py-2">
-                <span className="font-semibold sleeves-hud-text">Breaker Slam (Launcher)</span>
-                <span className="font-mono text-orange-300">[X] · Pad D-Down</span>
-              </div>
-              <div className="sleeves-setting-row !min-h-0 !py-2">
-                <span className="font-semibold sleeves-hud-text">EX Sleeve Special</span>
-                <span className="font-mono text-sky-300">[L] · 35% Meter</span>
-              </div>
-              <div className="sleeves-setting-row !min-h-0 border-amber-400/50 !py-2">
-                <span className="font-bold text-amber-300">5-Sleeves Super Art</span>
-                <span className="font-mono text-amber-300">[H/O] · Pad R3 · 100%</span>
-              </div>
-              <div className="sleeves-setting-row !min-h-0 !py-2">
-                <span className="font-semibold sleeves-hud-text">Move / Dash / Jump / Block</span>
-                <span className="font-mono sleeves-hud-muted">A-D / Shift / W / Hold S</span>
-              </div>
+              {prompts.map((prompt) => (
+                <div key={prompt.action} className="sleeves-setting-row !min-h-0 !py-2" aria-label={prompt.ariaLabel}>
+                  <span className="font-semibold sleeves-hud-text">{prompt.label}</span>
+                  <span className="font-mono text-emerald-300">{prompt.glyph}</span>
+                </div>
+              ))}
             </div>
           </div>
         </div>
@@ -649,6 +661,11 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
             <div className="sleeves-title text-2xl font-black tracking-wider sleeves-hud-text sm:text-4xl md:text-5xl">
               {fightState.bannerText}
             </div>
+            {fightState.phase === 'match-over' && fightState.resultNote && (
+              <p className="mt-2 text-sm font-bold text-emerald-300" role="status">
+                {fightState.resultNote}
+              </p>
+            )}
             {fightState.phase === 'match-over' && arenaResult && (
               <p className="mt-2 text-sm font-bold text-amber-300" role="status">
                 {arenaResult.champion
@@ -726,28 +743,28 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
           {deckOpen && (
             <div className="sleeves-hud-panel pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 rounded-xl sleeves-gta-glass p-2 shadow-xl">
               <button type="button" onClick={() => onTriggerAction('lp')} className="min-h-11 rounded-lg border border-sky-500/40 sleeves-hud-inset px-2.5 py-1.5 text-xs font-bold text-sky-200 hover:border-sky-400">
-                LP {activeInput === 'gamepad' ? '[X]' : activeInput === 'mouse' ? '' : '[J]'}
+                LP{glyph('lp')}
               </button>
               <button type="button" onClick={() => onTriggerAction('mp')} className="min-h-11 rounded-lg border border-amber-500/40 sleeves-hud-inset px-2.5 py-1.5 text-xs font-bold text-amber-200 hover:border-amber-400">
-                MP {activeInput === 'gamepad' ? '[Y]' : activeInput === 'mouse' ? '' : '[I]'}
+                MP{glyph('mp')}
               </button>
               <button type="button" onClick={() => onTriggerAction('hp')} className="min-h-11 rounded-lg border border-rose-500/40 sleeves-hud-inset px-2.5 py-1.5 text-xs font-bold text-rose-200 hover:border-rose-400">
-                HP {activeInput === 'gamepad' ? '[RB]' : activeInput === 'mouse' ? '' : '[K]'}
+                HP{glyph('hp')}
               </button>
               <button type="button" onClick={() => onTriggerAction('lk')} className="min-h-11 rounded-lg border border-sky-500/40 sleeves-hud-inset px-2.5 py-1.5 text-xs font-bold text-sky-200 hover:border-sky-400">
-                LK {activeInput === 'gamepad' ? '[A]' : activeInput === 'mouse' ? '' : '[N]'}
+                LK{glyph('lk')}
               </button>
               <button type="button" onClick={() => onTriggerAction('mk')} className="min-h-11 rounded-lg border border-amber-500/40 sleeves-hud-inset px-2.5 py-1.5 text-xs font-bold text-amber-200 hover:border-amber-400">
-                MK {activeInput === 'gamepad' ? '[B]' : activeInput === 'mouse' ? '' : '[M]'}
+                MK{glyph('mk')}
               </button>
               <button type="button" onClick={() => onTriggerAction('hk')} className="min-h-11 rounded-lg border border-rose-500/40 sleeves-hud-inset px-2.5 py-1.5 text-xs font-bold text-rose-200 hover:border-rose-400">
-                HK {activeInput === 'gamepad' ? '[RT]' : activeInput === 'mouse' ? '' : '[,]'}
+                HK{glyph('hk')}
               </button>
               <button type="button" onClick={() => onTriggerAction('throw')} className="min-h-11 rounded-lg border border-rose-500/40 bg-rose-950/40 px-2.5 py-1.5 text-xs font-semibold text-rose-200 hover:border-rose-400">
-                Throw{activeInput === 'mouse' ? '' : ' [U]'}
+                Throw{glyph('throw')}
               </button>
               <button type="button" onClick={() => onTriggerAction('launcher')} className="min-h-11 rounded-lg border border-orange-500/40 bg-orange-950/40 px-2.5 py-1.5 text-xs font-semibold text-orange-200 hover:border-orange-400">
-                Slam{activeInput === 'mouse' ? '' : ' [X]'}
+                Slam{glyph('launcher')}
               </button>
               <button
                 type="button"
@@ -755,7 +772,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                 disabled={fightState.p1Energy < 35}
                 className="flex min-h-11 items-center gap-1 rounded-lg border border-sky-500/50 bg-sky-950/50 px-2.5 py-1.5 text-xs font-semibold text-sky-200 hover:border-sky-400 disabled:opacity-40"
               >
-                <Zap className="h-3.5 w-3.5" /> EX{activeInput === 'mouse' ? '' : ' [L]'}
+                <Zap className="h-3.5 w-3.5" /> EX{glyph('special')}
               </button>
               <button
                 type="button"
@@ -767,13 +784,13 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                     : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted'
                 }`}
               >
-                <Flame className="h-3.5 w-3.5" /> SUPER{activeInput === 'gamepad' ? ' [R3]' : activeInput === 'mouse' ? '' : ' [H]'}
+                <Flame className="h-3.5 w-3.5" /> SUPER{glyph('super')}
               </button>
               <button type="button" onClick={() => onTriggerAction('dash')} className="min-h-11 rounded-lg border sleeves-hud-border sleeves-hud-inset px-2.5 py-1.5 text-xs font-semibold sleeves-hud-soft hover:border-cyan-400">
-                Dash{activeInput === 'gamepad' ? ' [LT]' : activeInput === 'mouse' ? '' : ' [Shift]'}
+                Dash{glyph('dash')}
               </button>
               <button type="button" onClick={() => onTriggerAction('jump')} className="min-h-11 rounded-lg border sleeves-hud-border sleeves-hud-inset px-2.5 py-1.5 text-xs font-semibold sleeves-hud-soft hover:border-sky-400">
-                Jump{activeInput === 'gamepad' ? ' [D-Up]' : activeInput === 'mouse' ? '' : ' [W]'}
+                Jump{glyph('jump')}
               </button>
               <button
                 type="button"
@@ -786,7 +803,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                 onBlur={() => blockHeld && setBlock(false)}
                 className={`flex min-h-11 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${blockHeld ? 'border-cyan-400 sleeves-hud-inset text-cyan-200' : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-text hover:border-cyan-500/50'}`}
               >
-                <Shield className="h-3.5 w-3.5" /> {activeInput === 'gamepad' ? 'LB Block' : activeInput === 'mouse' ? 'Hold Block' : 'Hold S Block'}
+                <Shield className="h-3.5 w-3.5" /> {activeInput === 'gamepad' ? `${prompts.find((prompt) => prompt.action === 'block')?.glyph ?? ''} Block` : activeInput === 'mouse' ? 'Hold Block' : 'Hold S Block'}
               </button>
             </div>
           )}
@@ -810,7 +827,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
               disabled={fightState.p1Energy < 35}
               className="min-h-11 rounded-xl border border-sky-400/50 bg-sky-950/50 px-2.5 py-1 text-[11px] font-bold text-sky-200 disabled:opacity-40"
             >
-              EX
+              EX{glyph('special')}
             </button>
             <button
               type="button"
@@ -822,7 +839,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                   : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted'
               }`}
             >
-              SUPER
+              SUPER{glyph('super')}
             </button>
             <button
               type="button"

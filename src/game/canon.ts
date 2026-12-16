@@ -19,10 +19,11 @@ import {
 } from '../types/game';
 
 // Canon: the four elemental Sleeve domains are Wind, Water, Earth and Fire.
-// DOMAINS also carries a 'cipher' entry, but that is Cipher's identity /
-// palette record for her fighter, hologram and legacy saves — Cipher is a
-// distinct ally, NOT a fifth domain. Anything that lets the player *select*
-// a domain must use DOMAIN_LIST below, which contains only the four domains.
+// DOMAINS also carries 'cipher' and 'dark' entries, but those are the
+// spirit-AI identity / palette records (Cipher bonded to Ajaye only, Dark
+// bonded to Kael only) — neither is a fifth domain. Anything that lets the
+// player *select* a domain must use DOMAIN_LIST below, which contains only
+// the four domains.
 export const DOMAINS: Record<ElementDomain, DomainInfo> = {
   wind: {
     id: 'wind',
@@ -32,7 +33,7 @@ export const DOMAINS: Record<ElementDomain, DomainInfo> = {
     hex: 0x22c55e,
     emissiveHex: 0x16a34a,
     abilityName: 'Gale Push',
-    description: 'Ajaye’s signature blue Sleeve current — Gale Push shoves threats back and rattles their guard [K].',
+    description: 'Korb’s emerald Wind Sleeve current — Gale Push shoves threats back and rattles their guard [K]. (Ajaye’s Sleeve is blue until Cipher appears; blue is Water’s colour, not Wind’s.)',
   },
   water: {
     id: 'water',
@@ -73,6 +74,16 @@ export const DOMAINS: Record<ElementDomain, DomainInfo> = {
     emissiveHex: 0x7e22ce,
     abilityName: 'Hologram Resonance',
     description: 'Distinct ally identity outside the four elemental domains — not a domain. Purple holographic pulse that destabilises tower anomalies.',
+  },
+  dark: {
+    id: 'dark',
+    name: 'Dark',
+    keyHint: '—',
+    color: '#dc2626',
+    hex: 0x7f1d1d,
+    emissiveHex: 0x991b1b,
+    abilityName: 'Obsidian Decree',
+    description: 'Dark is the spirit-AI bonded to Kael only — not a domain, never selectable. Black/red identity record for Kael, the CPU boss.',
   },
 };
 
@@ -686,7 +697,22 @@ export const FIGHTER_ROSTER: FighterOption[] = [
     bodyModel: 'procedural-cipher',
     weaponModel: 'none',
     isCipher: true,
+    cpuOnly: true,
+    spiritAi: 'cipher',
     accentColor: '#38bdf8',
+  },
+  {
+    id: 'kael',
+    name: 'Kael',
+    subtitle: 'Dark is Kael-only · CPU boss — never playable',
+    domain: 'dark',
+    bodyModel: '/assets/models/characters/q-basechars-superhero-male-fullbody.glb',
+    hairModel: '/assets/models/characters/q-basechars-hair-buzzed.glb',
+    weaponModel: 'none',
+    isKael: true,
+    cpuOnly: true,
+    spiritAi: 'dark',
+    accentColor: '#7f1d1d',
   },
   {
     id: 'orc',

@@ -22,6 +22,9 @@ check(post.includes('post: false') && post.includes('bloom: false'),
   'performance tier is direct-render, no post cost on phones');
 check(post.includes('UnrealBloomPass') && post.includes('OutputPass')
   && post.includes('HalfFloatType'), 'bloom + output pass on half-float target');
+check(post.includes('builtSamples') && post.includes('ensureComposer')
+  && post.includes('disposeComposer'),
+  'quality switch rebuilds MSAA target; Performance holds no post targets');
 check(post.includes('bloomEnabledFor') && post.includes('governorScale >= floor'),
   'governor sheds bloom before crushing resolution');
 check(post.includes('uVignette') && post.includes('uGrain')

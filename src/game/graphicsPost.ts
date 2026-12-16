@@ -112,31 +112,50 @@ const GradeShader = {
 };
 
 export class GraphicsPostPipeline {
-  private composer: EffectComposer;
-  private bloomPass: UnrealBloomPass;
-  private gradePass: ShaderPass;
+  private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
+  private gradePass: ShaderPass | null = null;
   private quality: QualityProfileName;
   private governorScale = 1;
   private reducedMotion = false;
+  private width: number;
+  private height: number;
+  private pixelRatio = 1;
+  /** MSAA samples the live composer target was built with (-1 = none). */
+  private builtSamples = -1;
 
   constructor(
     private renderer: THREE.WebGLRenderer,
-    scene: THREE.Scene,
-    camera: THREE.Camera,
+    private scene: THREE.Scene,
+    private camera: THREE.Camera,
     quality: QualityProfileName,
     width: number,
     height: number,
   ) {
     this.quality = quality;
-    const profile = graphicsProfile(quality);
-    const target = new THREE.WebGLRenderTarget(width, height, {
+    this.width = Math.max(1, width);
+    this.height = Math.max(1, height);
+    // Lazy: Performance tier is a direct render, so building the
+    // composer/bloom targets up front wasted GPU memory on exactly
+    // the phones that tier exists for. Built on first enabled use.
+    if (this.enabled) this.ensureComposer();
+  }
+
+  private ensureComposer(): void {
+    const profile = graphicsProfile(this.quality);
+    // MSAA samples are baked into the render target at construction:
+    // switching quality must rebuild it, otherwise Cinematic->Balanced
+    // kept paying 4x MSAA and Performance->Cinematic never gained it.
+    if (this.composer && this.builtSamples === profile.samples) return;
+    this.disposeComposer();
+    const target = new THREE.WebGLRenderTarget(this.width, this.height, {
       type: THREE.HalfFloatType,
       samples: profile.samples,
     });
-    this.composer = new EffectComposer(renderer, target);
-    this.composer.addPass(new RenderPass(scene, camera));
+    this.composer = new EffectComposer(this.renderer, target);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(width, height),
+      new THREE.Vector2(this.width, this.height),
       profile.bloomStrength,
       profile.bloomRadius,
       profile.bloomThreshold,
@@ -145,11 +164,24 @@ export class GraphicsPostPipeline {
     this.gradePass = new ShaderPass(GradeShader);
     this.composer.addPass(this.gradePass);
     this.composer.addPass(new OutputPass());
+    this.builtSamples = profile.samples;
     this.applyProfile();
-    this.setSize(width, height, renderer.getPixelRatio());
+    this.composer.setPixelRatio(this.pixelRatio);
+    this.composer.setSize(this.width, this.height);
+  }
+
+  private disposeComposer(): void {
+    this.bloomPass?.dispose();
+    this.gradePass?.dispose();
+    this.composer?.dispose();
+    this.bloomPass = null;
+    this.gradePass = null;
+    this.composer = null;
+    this.builtSamples = -1;
   }
 
   private applyProfile(): void {
+    if (!this.bloomPass || !this.gradePass) return;
     const profile = graphicsProfile(this.quality);
     this.bloomPass.enabled = bloomEnabledFor(this.quality, this.governorScale);
     this.bloomPass.strength = profile.bloomStrength;
@@ -164,6 +196,12 @@ export class GraphicsPostPipeline {
 
   setQuality(quality: QualityProfileName): void {
     this.quality = quality;
+    if (!this.enabled) {
+      // Release post targets on Performance instead of holding them.
+      this.disposeComposer();
+      return;
+    }
+    this.ensureComposer();
     this.applyProfile();
   }
 
@@ -179,8 +217,12 @@ export class GraphicsPostPipeline {
   }
 
   setSize(width: number, height: number, pixelRatio: number): void {
+    this.width = Math.max(1, width);
+    this.height = Math.max(1, height);
+    this.pixelRatio = pixelRatio;
+    if (!this.composer) return;
     this.composer.setPixelRatio(pixelRatio);
-    this.composer.setSize(Math.max(1, width), Math.max(1, height));
+    this.composer.setSize(this.width, this.height);
   }
 
   get enabled(): boolean {
@@ -192,13 +234,16 @@ export class GraphicsPostPipeline {
       this.renderer.render(scene, camera);
       return;
     }
+    this.ensureComposer();
+    if (!this.composer || !this.gradePass) {
+      this.renderer.render(scene, camera);
+      return;
+    }
     this.gradePass.uniforms.uTime.value = this.reducedMotion ? 0 : elapsedSeconds;
     this.composer.render();
   }
 
   dispose(): void {
-    this.bloomPass.dispose();
-    this.gradePass.dispose();
-    this.composer.dispose();
+    this.disposeComposer();
   }
 }

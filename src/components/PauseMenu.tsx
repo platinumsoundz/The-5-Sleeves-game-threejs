@@ -86,6 +86,14 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
         ? 'Mouse Active'
         : 'Keyboard Active';
 
+  const pauseTabs = ['actions', 'morality', 'controls'] as const;
+  const onPauseTabKey = (e: React.KeyboardEvent) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    e.preventDefault();
+    const next = pauseTabs[(pauseTabs.indexOf(tab) + (e.key === 'ArrowRight' ? 1 : pauseTabs.length - 1)) % pauseTabs.length];
+    setTab(next);
+    requestAnimationFrame(() => document.getElementById(`pause-tab-${next}`)?.focus());
+  };
   const hasStoryTools = Boolean(onSleeveScreen || onArmoury || onFieldSystems || onStoryScene || onPhoto);
 
   return (
@@ -129,6 +137,10 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
             <button
               type="button"
               role="tab"
+              id="pause-tab-actions"
+              aria-controls="pause-tabpanel"
+              tabIndex={tab === 'actions' ? 0 : -1}
+              onKeyDown={onPauseTabKey}
               aria-selected={tab === 'actions'}
               onClick={() => setTab('actions')}
               className={`sleeves-tab flex-1 sm:flex-none ${tab === 'actions' ? 'sleeves-tab-active' : ''}`}
@@ -138,6 +150,10 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
             <button
               type="button"
               role="tab"
+              id="pause-tab-morality"
+              aria-controls="pause-tabpanel"
+              tabIndex={tab === 'morality' ? 0 : -1}
+              onKeyDown={onPauseTabKey}
               aria-selected={tab === 'morality'}
               onClick={() => setTab('morality')}
               className={`sleeves-tab flex-1 sm:flex-none ${tab === 'morality' ? 'sleeves-tab-active' : ''}`}
@@ -147,6 +163,10 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
             <button
               type="button"
               role="tab"
+              id="pause-tab-controls"
+              aria-controls="pause-tabpanel"
+              tabIndex={tab === 'controls' ? 0 : -1}
+              onKeyDown={onPauseTabKey}
               aria-selected={tab === 'controls'}
               onClick={() => setTab('controls')}
               className={`sleeves-tab flex-1 sm:flex-none ${tab === 'controls' ? 'sleeves-tab-active' : ''}`}
@@ -156,7 +176,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
           </div>
         )}
 
-        <div className="mt-3 min-h-0 flex-1 overflow-y-auto pr-0.5">
+        <div id="pause-tabpanel" role="tabpanel" aria-labelledby={`pause-tab-${tab}`} className="mt-3 min-h-0 flex-1 overflow-y-auto pr-0.5">
           {confirmQuit ? (
             <div className="sleeves-setting-row block space-y-4 !p-5" role="alertdialog" aria-labelledby="sleeves-pause-quit-q">
               <p id="sleeves-pause-quit-q" className="text-sm font-medium leading-relaxed sleeves-hud-text">
@@ -166,16 +186,17 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
                     : t('pause.quitMenuConfirm')}
               </p>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {/* Danger is never the default focus (universal UI rule):
+                    Keep Playing first + focused, destructive second. */}
+                <button type="button" autoFocus className="sleeves-title-btn sleeves-title-btn-primary" onClick={() => setConfirmQuit(null)}>
+                  {t('pause.keepPlaying')}
+                </button>
                 <button
                   type="button"
-                  autoFocus
                   className="sleeves-title-btn sleeves-title-btn-danger"
                   onClick={confirmQuit === 'title' ? onQuitToTitle : confirmQuit === 'guild' ? onReturnToGuild : onQuitToMenu}
                 >
                   {confirmQuit === 'title' ? t('pause.quitToTitle') : confirmQuit === 'guild' ? 'Return to Guild' : t('pause.quitToMenu')}
-                </button>
-                <button type="button" className="sleeves-title-btn sleeves-title-btn-ghost" onClick={() => setConfirmQuit(null)}>
-                  {t('pause.keepPlaying')}
                 </button>
               </div>
             </div>
@@ -334,7 +355,11 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
         </div>
 
         <p className="mt-2.5 shrink-0 border-t border-cyan-400/15 pt-2 text-[11px] sleeves-hud-muted">
-          {t('pause.hint')}
+          {activeInput === 'touch'
+            ? 'Tap Resume to keep playing. Quick Settings holds FPS, audio and controls.'
+            : activeInput === 'mouse'
+              ? 'Click Resume to keep playing, or press Escape. Home / Guide opens Quick Settings.'
+              : t('pause.hint')}
         </p>
       </div>
     </div>

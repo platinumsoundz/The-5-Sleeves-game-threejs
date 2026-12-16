@@ -40,6 +40,7 @@
     "check:ported-wiring": "node scripts/check-ported-wiring.mjs",
     "check:bindings-fps-wiring": "node scripts/check-bindings-fps-wiring.mjs",
     "check:combat-depth": "node scripts/check-combat-depth.mjs",
+    "check:fighter-mode": "node scripts/check-fighter-mode.mjs",
     "check:live-stations": "node scripts/check-live-stations.mjs",
     "check:tower-ascent": "node scripts/check-tower-ascent.mjs",
     "check:tower-camera": "node scripts/check-tower-camera.mjs",
