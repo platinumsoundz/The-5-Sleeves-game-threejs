@@ -24,6 +24,7 @@ import {
   type CampaignQuestProgress,
 } from './campaignQuests';
 import { loadStorySave } from './unifiedStore';
+import { autosaveChecksum, planAutosave, UNLOCK_PROFILE_DESCRIPTOR } from './unlockProfileContract';
 
 export const MANUAL_SAVE_SLOT_COUNT = 3;
 export const MANUAL_SAVE_SLOT_IDS = Object.freeze(
@@ -589,6 +590,8 @@ export interface CampaignSaveEnvelope {
   campaignId: CampaignId;
   profileId: string;
   savedAt: number;
+  revision: number;
+  checksum: string;
   state: SaveSlotState;
 }
 
@@ -625,6 +628,7 @@ function parseCampaignEnvelope(
     || envelope.profileId !== profileId
     || !Number.isSafeInteger(envelope.savedAt)
     || (envelope.savedAt as number) < 0) return null;
+  const state = sanitizeCampaignState(campaignId, profileId, envelope.state);
   return {
     schemaVersion: CAMPAIGN_SAVE_VERSION,
     migratedFrom: envelope.schemaVersion === CAMPAIGN_SAVE_VERSION
@@ -632,7 +636,11 @@ function parseCampaignEnvelope(
     campaignId,
     profileId,
     savedAt: envelope.savedAt as number,
-    state: sanitizeCampaignState(campaignId, profileId, envelope.state),
+    revision: Number.isSafeInteger(envelope.revision) && (envelope.revision as number) > 0
+      ? envelope.revision as number : 0,
+    checksum: typeof envelope.checksum === 'string' && envelope.checksum
+      ? envelope.checksum : autosaveChecksum(JSON.stringify(state)),
+    state,
   };
 }
 
@@ -644,37 +652,61 @@ function readCampaignSlot(
   catch { return null; }
 }
 
+const knownCampaignSaves = new Map<string, { revision: number; checksum: string }>();
+
 export function writeCampaignSave(
   storage: SaveSlotStorage | null | undefined,
   campaignId: CampaignId,
   profileId = 'local',
   state: SaveSlotState = {},
-): CampaignSaveEnvelope & { persisted: boolean } {
+): CampaignSaveEnvelope & { persisted: boolean; duplicate?: boolean; conflict?: boolean; action?: string; plan?: unknown } {
   const key = campaignSaveKey(campaignId, profileId);
+  const cleanState = sanitizeCampaignState(campaignId, profileId, state);
+  const checksum = autosaveChecksum(JSON.stringify(cleanState));
+  const primary = storage ? readCampaignSlot(storage, key, campaignId, profileId) : null;
+  const previous = primary
+    || (storage ? readCampaignSlot(storage, campaignSaveBackupKey(campaignId, profileId), campaignId, profileId) : null);
+  if (previous && previous.checksum === checksum) {
+    knownCampaignSaves.set(key, { revision: previous.revision, checksum });
+    return { ...previous, persisted: true, duplicate: true };
+  }
+  const known = knownCampaignSaves.get(key);
+  if (previous && known && previous.revision > known.revision && previous.checksum !== known.checksum) {
+    const plan = planAutosave({ gameId: UNLOCK_PROFILE_DESCRIPTOR.gameId,
+      revision: known.revision + 1, checksum,
+      currentRevision: previous.revision, currentChecksum: previous.checksum });
+    return { ...previous, persisted: false, conflict: true, action: 'conflict-needs-choice', plan };
+  }
+  const revision = (previous?.revision || 0) + 1;
+  const plan = planAutosave({ gameId: UNLOCK_PROFILE_DESCRIPTOR.gameId,
+    revision, checksum, currentRevision: previous?.revision || 0,
+    currentChecksum: previous?.checksum ?? null });
   const envelope: CampaignSaveEnvelope = {
     schemaVersion: CAMPAIGN_SAVE_VERSION,
     migratedFrom: null,
     campaignId,
     profileId,
     savedAt: Date.now(),
-    state: sanitizeCampaignState(campaignId, profileId, state),
+    revision,
+    checksum,
+    state: cleanState,
   };
   let persisted = false;
   try {
-    if (storage && typeof storage.setItem === 'function') {
+    if (storage && typeof storage.setItem === 'function' && plan.action === 'write') {
       try {
-        const previous = readCampaignSlot(storage, key, campaignId, profileId);
-        if (previous) {
-          storage.setItem(campaignSaveBackupKey(campaignId, profileId), JSON.stringify(previous));
+        if (primary) {
+          storage.setItem(campaignSaveBackupKey(campaignId, profileId), JSON.stringify(primary));
         }
       } catch { /* keep existing backup */ }
       storage.setItem(key, JSON.stringify(envelope));
       persisted = true;
+      knownCampaignSaves.set(key, { revision, checksum });
     }
   } catch {
     // Snapshot stays usable in-session; never claim it reached storage.
   }
-  return { ...envelope, persisted };
+  return { ...envelope, persisted, plan };
 }
 
 export function loadCampaignSaveResult(
@@ -686,10 +718,16 @@ export function loadCampaignSaveResult(
   try { key = campaignSaveKey(campaignId, profileId); }
   catch { return { save: null, source: null, recovered: false }; }
   const primary = readCampaignSlot(storage, key, campaignId, profileId);
-  if (primary) return { save: primary, source: 'primary', recovered: false };
+  if (primary) {
+    knownCampaignSaves.set(key, { revision: primary.revision, checksum: primary.checksum });
+    return { save: primary, source: 'primary', recovered: false };
+  }
   const backup = readCampaignSlot(
     storage, campaignSaveBackupKey(campaignId, profileId), campaignId, profileId);
-  if (backup) return { save: backup, source: 'backup', recovered: true };
+  if (backup) {
+    knownCampaignSaves.set(key, { revision: backup.revision, checksum: backup.checksum });
+    return { save: backup, source: 'backup', recovered: true };
+  }
   return { save: null, source: null, recovered: false };
 }
 
@@ -706,6 +744,7 @@ export function deleteCampaignSave(
   campaignId: CampaignId,
   profileId = 'local',
 ): boolean {
+  try { knownCampaignSaves.delete(campaignSaveKey(campaignId, profileId)); } catch { /* unknown id */ }
   let cleared = true;
   for (const key of [campaignSaveKey(campaignId, profileId),
     campaignSaveBackupKey(campaignId, profileId)]) {
