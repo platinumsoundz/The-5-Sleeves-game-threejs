@@ -45,6 +45,8 @@ const SLOT_LABELS: Record<CustomizationSlot, string> = {
 };
 const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
 
+// Outfit swatches are user-selectable content colours (what the character
+// wears), not UI surfaces — exempt from the universal-palette neutral gate.
 const OUTFIT_SWATCHES = ['#27272a', '#1e3a8a', '#14532d', '#7c2d12', '#581c87', '#334155'];
 
 export const CharacterStudio: React.FC<CharacterStudioProps> = ({
@@ -160,14 +162,14 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
           <div className="text-[11px] font-bold uppercase tracking-wider text-sky-400">
             Character Studio
           </div>
-          <div className="hidden text-[11px] text-zinc-400 sm:block">
+          <div className="hidden text-[11px] sleeves-hud-muted sm:block">
             Drag to rotate · Mix 3D bodies, hairstyles, weapons &amp; Sleeves
           </div>
         </div>
         <button
           type="button"
           onClick={onBackToMenu}
-          className="pointer-events-auto sleeves-gta-glass flex min-h-11 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium text-zinc-200 hover:text-white"
+          className="pointer-events-auto sleeves-gta-glass flex min-h-11 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium sleeves-hud-text sleeves-hud-hover-text"
         >
           <Home className="h-4 w-4" />
           Menu
@@ -205,7 +207,7 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
             {tab === 'identity' && (
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <div>
-                  <label htmlFor="studio-name" className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-300">
+                  <label htmlFor="studio-name" className="block text-[11px] font-semibold uppercase tracking-wider sleeves-hud-soft">
                     Operative Name
                   </label>
                   <input
@@ -214,12 +216,12 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
                     maxLength={24}
                     value={config.name}
                     onChange={(e) => update({ name: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-white outline-none focus:border-sky-400"
+                    className="mt-1 w-full rounded-lg border sleeves-hud-border sleeves-hud-inset px-3 py-2 text-sm sleeves-hud-text outline-none focus:border-sky-400"
                   />
                 </div>
-                <div className="flex flex-col justify-center rounded-xl border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs text-zinc-300">
-                  <div className="font-bold text-white">{config.name || 'Operative'}</div>
-                  <div className="text-[11px] text-zinc-400">
+                <div className="flex flex-col justify-center rounded-xl border sleeves-hud-border sleeves-hud-inset px-3 py-2 text-xs sleeves-hud-soft">
+                  <div className="font-bold sleeves-hud-text">{config.name || 'Operative'}</div>
+                  <div className="text-[11px] sleeves-hud-muted">
                     {config.sleeveDomain.toUpperCase()} Sleeve · Left-forearm mount
                   </div>
                 </div>
@@ -228,11 +230,11 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
 
             {tab === 'profiles' && (
               <div className="space-y-2.5">
-                <p className="text-[11px] text-zinc-300">
+                <p className="text-[11px] sleeves-hud-soft">
                   Next Era operatives ({profiles.length} / {MAX_OPERATIVE_PROFILES}). Wind, Water, Earth, Fire only (Dark is Kael&apos;s, Cipher is Ajaye&apos;s).
                 </p>
                 <div className="flex flex-wrap items-end gap-2">
-                  <label className="text-[11px] text-zinc-300">
+                  <label className="text-[11px] sleeves-hud-soft">
                     Element
                     <select
                       value={identityChoice}
@@ -244,7 +246,7 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
                       ))}
                     </select>
                   </label>
-                  <label className="text-[11px] text-zinc-300">
+                  <label className="text-[11px] sleeves-hud-soft">
                     Weapon
                     <select
                       value={weaponChoice}
@@ -266,9 +268,9 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
                 </div>
                 <ul className="space-y-1.5">
                   {profiles.map((profile) => (
-                    <li key={profile.id} className="flex flex-wrap items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/60 px-2.5 py-1.5 text-xs text-zinc-200">
+                    <li key={profile.id} className="flex flex-wrap items-center gap-1.5 rounded-xl border sleeves-hud-border sleeves-hud-inset px-2.5 py-1.5 text-xs sleeves-hud-text">
                       <span className="min-w-0 flex-1 truncate">
-                        <strong className="text-white">{profile.displayName}</strong>
+                        <strong className="sleeves-hud-text">{profile.displayName}</strong>
                         {' '}· {profile.sleeveDomain ?? 'legacy Dark'} · Lv{profile.progression.level}
                         {activeProfile?.id === profile.id ? ' · ✓' : ''}
                       </span>
@@ -327,7 +329,7 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
                     </li>
                   ))}
                   {profiles.length === 0 && (
-                    <li className="text-xs text-zinc-400">No operatives yet — create your first above.</li>
+                    <li className="text-xs sleeves-hud-muted">No operatives yet — create your first above.</li>
                   )}
                 </ul>
                 {profileNotice && <p className="text-xs text-cyan-200" role="status" aria-live="polite">{profileNotice}</p>}
@@ -337,7 +339,7 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
             {tab === 'outfit' && (
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className="text-[11px] text-zinc-300">
+                  <label className="text-[11px] sleeves-hud-soft">
                     Preset
                     <select
                       aria-label="Appearance preset"
@@ -350,7 +352,7 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
                       ))}
                     </select>
                   </label>
-                  <label className="text-[11px] text-zinc-300">
+                  <label className="text-[11px] sleeves-hud-soft">
                     Palette
                     <select
                       aria-label="Outfit palette"
@@ -379,7 +381,7 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
                 </div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                   {currentOutfitGroup.slots.map((slot) => (
-                    <label key={slot} className="text-[11px] text-zinc-300">
+                    <label key={slot} className="text-[11px] sleeves-hud-soft">
                       {SLOT_LABELS[slot]}
                       <select
                         value={loadout[slot] ?? ''}
@@ -406,14 +408,14 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
             {tab === 'body' && (
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label htmlFor="studio-body" className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-300">
+                  <label htmlFor="studio-body" className="block text-[11px] font-semibold uppercase tracking-wider sleeves-hud-soft">
                     3D Body Frame
                   </label>
                   <select
                     id="studio-body"
                     value={config.bodyModel}
                     onChange={(e) => update({ bodyModel: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-2 text-xs sm:text-sm text-white outline-none focus:border-sky-400"
+                    className="mt-1 w-full rounded-lg border sleeves-hud-border sleeves-hud-inset px-2.5 py-2 text-xs sm:text-sm sleeves-hud-text outline-none focus:border-sky-400"
                   >
                     {MODEL_CATALOG.bodies.map((b) => (
                       <option key={b.id} value={b.path}>{b.label}</option>
@@ -421,14 +423,14 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="studio-hair" className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-300">
+                  <label htmlFor="studio-hair" className="block text-[11px] font-semibold uppercase tracking-wider sleeves-hud-soft">
                     Hairstyle
                   </label>
                   <select
                     id="studio-hair"
                     value={config.hairModel}
                     onChange={(e) => update({ hairModel: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-2 text-xs sm:text-sm text-white outline-none focus:border-sky-400"
+                    className="mt-1 w-full rounded-lg border sleeves-hud-border sleeves-hud-inset px-2.5 py-2 text-xs sm:text-sm sleeves-hud-text outline-none focus:border-sky-400"
                   >
                     {MODEL_CATALOG.hairs.map((h) => (
                       <option key={h.id} value={h.path}>{h.label}</option>
@@ -441,14 +443,14 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
             {tab === 'loadout' && (
               <div className="space-y-2.5">
                 <div>
-                  <label htmlFor="studio-weapon" className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-300">
+                  <label htmlFor="studio-weapon" className="block text-[11px] font-semibold uppercase tracking-wider sleeves-hud-soft">
                     Weapon Loadout
                   </label>
                   <select
                     id="studio-weapon"
                     value={config.weaponModel}
                     onChange={(e) => update({ weaponModel: e.target.value })}
-                    className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-2 text-xs sm:text-sm text-white outline-none focus:border-sky-400"
+                    className="mt-1 w-full rounded-lg border sleeves-hud-border sleeves-hud-inset px-2.5 py-2 text-xs sm:text-sm sleeves-hud-text outline-none focus:border-sky-400"
                   >
                     {MODEL_CATALOG.weapons.map((w) => (
                       <option key={w.id} value={w.path}>{w.label}</option>
@@ -457,7 +459,7 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Sleeve domain (Wind, Water, Earth or Fire)">
-                  <span className="mr-1 text-[11px] font-semibold uppercase text-zinc-300" aria-hidden="true">Sleeve:</span>
+                  <span className="mr-1 text-[11px] font-semibold uppercase sleeves-hud-soft" aria-hidden="true">Sleeve:</span>
                   {DOMAIN_LIST.map((d) => (
                     <button
                       key={d.id}
@@ -466,8 +468,8 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
                       onClick={() => update({ sleeveDomain: d.id as ElementDomain })}
                       className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
                         config.sleeveDomain === d.id
-                          ? 'border-white/70 bg-zinc-800 text-white'
-                          : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                          ? 'sleeves-hud-marker sleeves-hud-inset sleeves-hud-text'
+                          : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted sleeves-hud-hover-text'
                       }`}
                     >
                       <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: d.color }} aria-hidden="true" />
@@ -480,7 +482,7 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
 
             {tab === 'colours' && (
               <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Outfit colour">
-                <span className="mr-1 text-[11px] font-semibold uppercase text-zinc-300" aria-hidden="true">Outfit Colour:</span>
+                <span className="mr-1 text-[11px] font-semibold uppercase sleeves-hud-soft" aria-hidden="true">Outfit Colour:</span>
                 {OUTFIT_SWATCHES.map((swatchHex) => (
                   <button
                     key={swatchHex}
@@ -492,8 +494,8 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
                   >
                     <span
                       aria-hidden="true"
-                      className={`flex h-7 w-7 items-center justify-center rounded-full border-2 text-[11px] font-black text-white ${
-                        config.outfitColor === swatchHex ? 'border-white' : 'border-zinc-700'
+                      className={`flex h-7 w-7 items-center justify-center rounded-full border-2 text-[11px] font-black sleeves-hud-text ${
+                        config.outfitColor === swatchHex ? 'sleeves-hud-marker' : 'sleeves-hud-border'
                       }`}
                       style={{ backgroundColor: swatchHex }}
                     >
@@ -505,12 +507,12 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
             )}
           </div>
 
-          <div className="mt-2.5 flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-t border-zinc-800 pt-2.5">
+          <div className="mt-2.5 flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-t sleeves-hud-border pt-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={handleRandomize}
-                className="flex items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-900 px-2.5 py-2 text-[11px] font-semibold text-zinc-200 hover:border-zinc-500"
+                className="flex items-center gap-1 rounded-xl border sleeves-hud-border sleeves-hud-inset px-2.5 py-2 text-[11px] font-semibold sleeves-hud-text sleeves-hud-hover-border"
               >
                 <Shuffle className="h-3.5 w-3.5 text-purple-400" />
                 Random
@@ -518,7 +520,7 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
               <button
                 type="button"
                 onClick={() => onChange({ ...AJAYE_CANON_CONFIG, id: 'custom-player' })}
-                className="flex items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-900 px-2.5 py-2 text-[11px] font-semibold text-zinc-200 hover:border-emerald-400"
+                className="flex items-center gap-1 rounded-xl border sleeves-hud-border sleeves-hud-inset px-2.5 py-2 text-[11px] font-semibold sleeves-hud-text hover:border-emerald-400"
               >
                 <RotateCcw className="h-3.5 w-3.5 text-emerald-400" />
                 Ajaye
@@ -526,7 +528,7 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
               <button
                 type="button"
                 onClick={onSave}
-                className="flex items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-900 px-2.5 py-2 text-[11px] font-semibold text-zinc-200 hover:border-sky-400"
+                className="flex items-center gap-1 rounded-xl border sleeves-hud-border sleeves-hud-inset px-2.5 py-2 text-[11px] font-semibold sleeves-hud-text hover:border-sky-400"
               >
                 <Save className="h-3.5 w-3.5 text-sky-400" />
                 <span role="status">{savedNotice ? '✓ Saved' : 'Save'}</span>
@@ -537,7 +539,7 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
               <button
                 type="button"
                 onClick={onDeployStory}
-                className="flex items-center gap-1 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-bold text-zinc-950 hover:bg-emerald-400"
+                className="flex items-center gap-1 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-bold sleeves-hud-on-accent hover:bg-emerald-400"
               >
                 <Play className="h-3.5 w-3.5" />
                 Story
@@ -545,7 +547,7 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
               <button
                 type="button"
                 onClick={onEnterArena}
-                className="flex items-center gap-1 rounded-xl bg-purple-500 px-3 py-2 text-xs font-bold text-white hover:bg-purple-400"
+                className="flex items-center gap-1 rounded-xl bg-purple-500 px-3 py-2 text-xs font-bold sleeves-hud-text hover:bg-purple-400"
               >
                 <Swords className="h-3.5 w-3.5" />
                 Arena

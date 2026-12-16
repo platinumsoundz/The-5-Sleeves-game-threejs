@@ -44,7 +44,7 @@ export const RegionLoadingArtStrip: React.FC = () => {
           loading="lazy"
           decoding="async"
           data-media-slot={slot}
-          className="h-11 w-[72px] rounded-md border border-white/20 object-cover"
+          className="h-11 w-[72px] rounded-md border sleeves-hud-border object-cover"
           onError={() => setFailed((prev) => new Set(prev).add(slot))}
         />
       ))}
@@ -65,7 +65,7 @@ export const RegionLoadingArt: React.FC<{ region: string; label: string }> = ({ 
       loading="lazy"
       decoding="async"
       data-media-slot={slot}
-      className="mt-2 h-24 w-full rounded-lg border border-zinc-800 object-cover"
+      className="mt-2 h-24 w-full rounded-lg border sleeves-hud-border object-cover"
       onError={() => setFailed(true)}
     />
   );
@@ -85,10 +85,10 @@ export const ItemsConceptSheet: React.FC = () => {
         loading="lazy"
         decoding="async"
         data-media-slot={slot}
-        className="h-auto max-w-full rounded-lg border border-zinc-800"
+        className="h-auto max-w-full rounded-lg border sleeves-hud-border"
         onError={() => setFailed(true)}
       />
-      <figcaption className="mt-1.5 text-[11px] tracking-wide text-zinc-400">
+      <figcaption className="mt-1.5 text-[11px] tracking-wide sleeves-hud-muted">
         CONCEPT — items/icons reference sheet, not final sprites. Existing item icons remain in use.
       </figcaption>
     </figure>

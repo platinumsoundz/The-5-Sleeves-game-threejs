@@ -66,7 +66,7 @@ export const MountsPanel: React.FC<MountsPanelProps> = ({
             <h2 id="mounts-title" className="sleeves-heading mt-1">
               Mounts &amp; Vehicles ({unlocked.size}/{MOUNTS.length} unlocked)
             </h2>
-            <p className="mt-1 max-w-xl text-xs leading-relaxed text-zinc-300">
+            <p className="mt-1 max-w-xl text-xs leading-relaxed sleeves-hud-soft">
               Earned from achievements, the Arena Ladder, Boss Rush and New
               Game+ prestige — nothing to buy, and unlock rewards stay
               display-only records. In Story Mode press <strong>[,]</strong> or
@@ -138,14 +138,14 @@ export const MountsPanel: React.FC<MountsPanelProps> = ({
                   {mount.kind === 'vehicle' ? '▣' : '◆'}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <strong className="block text-sm text-white">
+                  <strong className="block text-sm sleeves-hud-text">
                     {mount.name}
                     <span className="ml-2 text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
                       {mount.kind}
                     </span>
                     {isMounted && <span className="ml-2 text-[11px] text-emerald-300">Summoned</span>}
                   </strong>
-                  <span className="block text-xs leading-relaxed text-zinc-300">{mount.description}</span>
+                  <span className="block text-xs leading-relaxed sleeves-hud-soft">{mount.description}</span>
                   <span className="sleeves-mount-stats">
                     <span>Speed {mount.cruiseSpeed.toFixed(1)} → boost {mount.boostSpeed.toFixed(1)} m/s</span>
                     <span>Handling {mount.handling}/10</span>
@@ -159,7 +159,7 @@ export const MountsPanel: React.FC<MountsPanelProps> = ({
                   <span className="mt-1 block text-[11px] text-amber-200/90">
                     {isUnlocked ? mountUnlockLabel(mount.source) : `Locked — ${mountUnlockLabel(mount.source)}`}
                   </span>
-                  <span className="block text-[11px] text-zinc-400">{mount.rigLabel}. No new model file.</span>
+                  <span className="block text-[11px] sleeves-hud-muted">{mount.rigLabel}. No new model file.</span>
                 </span>
                 <button
                   type="button"

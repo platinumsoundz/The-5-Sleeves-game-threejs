@@ -6,6 +6,7 @@ import { useI18n } from '../i18n/i18n';
 import { ReturnToGuildButton } from './ReturnToGuildButton';
 import { ShowcasePlayer, TitleLogo } from './TitleMedia';
 import { loadMoralityState, moralityUiView } from '../game/morality';
+import { InstallAppButton } from './InstallAppButton';
 
 interface TitleScreenProps {
   assetsReady: boolean;
@@ -118,7 +119,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     <span aria-hidden="true">◐ </span>
                     Morality: {morality.bandLabel} ({morality.score > 0 ? '+' : ''}{morality.score})
                     {' · '}{morality.lightDeeds} light / {morality.darkDeeds} dark
-                    {moralityEnding ? <> · {moralityEnding}</> : null}
+                    {moralityEnding ? <> · {moralityEnding}</> : null} · Pause → Morality
                   </p>
                 )}
               </div>
@@ -129,6 +130,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[11px] sleeves-hud-muted">
           <span role="status">{assetsReady ? t('menu.assetsReady') : t('menu.assetsLoading')}</span>
           <span className="hidden opacity-60 sm:inline">· {t('title.hint')}</span>
+          <InstallAppButton />
         </div>
       </div>
       {showcaseOpen && (

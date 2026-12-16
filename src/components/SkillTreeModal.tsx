@@ -63,7 +63,7 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
       <UnityBackground context="skill-tree" />
       <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby="skills-title" tabIndex={-1} className="sleeves-glass sleeves-circuit relative z-10 flex max-h-[92dvh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl p-3 shadow-2xl sm:p-5">
         {/* Compact Modal Header */}
-        <div className="flex items-center justify-between gap-2 border-b border-zinc-800 pb-2.5">
+        <div className="flex items-center justify-between gap-2 border-b sleeves-hud-border pb-2.5">
           <div className="flex min-w-0 items-center gap-2">
             <span className="shrink-0 rounded-lg bg-purple-500/20 p-1.5 text-purple-400">
               <Sparkles className="h-4 w-4" />
@@ -80,7 +80,7 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="flex min-h-11 min-w-11 items-center justify-center rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-white"
+              className="flex min-h-11 min-w-11 items-center justify-center rounded-lg p-1.5 sleeves-hud-muted sleeves-hud-hover-track sleeves-hud-hover-text"
               aria-label="Close Skill Tree"
             >
               <X className="h-4 w-4" />
@@ -109,7 +109,7 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
               className={`min-h-11 rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
                 tab === entry.id
                   ? 'border-purple-400 bg-purple-950/60 text-purple-100'
-                  : 'border-zinc-800 bg-zinc-900/75 text-zinc-400 hover:text-zinc-200'
+                  : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted sleeves-hud-hover-text'
               }`}
             >
               {entry.label}
@@ -145,11 +145,11 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
                       key={branch.id}
                       className={`sleeves-glass rounded-xl border border-cyan-300/30 p-3 ${branchTab === branch.id ? 'block' : 'hidden lg:block'}`}
                     >
-                      <div className="flex items-center gap-2 border-b border-zinc-800 pb-2">
+                      <div className="flex items-center gap-2 border-b sleeves-hud-border pb-2">
                         {branch.icon}
                         <div>
-                          <div className="text-xs font-bold text-white">{branch.title}</div>
-                          <div className="text-[10px] text-zinc-400">{branch.subtitle}</div>
+                          <div className="text-xs font-bold sleeves-hud-text">{branch.title}</div>
+                          <div className="text-[10px] sleeves-hud-muted">{branch.subtitle}</div>
                         </div>
                       </div>
                       <div className="mt-2.5 space-y-2">
@@ -163,12 +163,12 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
                               className={`rounded-xl border p-2 transition ${
                                 unlocked
                                   ? 'border-emerald-500/40 bg-emerald-950/25'
-                                  : 'border-zinc-800 bg-zinc-950/80'
+                                  : 'sleeves-hud-border sleeves-hud-inset'
                               }`}
                             >
                               <div className="flex items-center justify-between gap-2">
                                 <div className="min-w-0">
-                                  <div className="flex items-center gap-1.5 text-xs font-bold text-white">
+                                  <div className="flex items-center gap-1.5 text-xs font-bold sleeves-hud-text">
                                     <span>{node.name}</span>
                                     {node.keyHint && (
                                       <span className="text-[10px] font-semibold text-amber-300">
@@ -176,7 +176,7 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
                                       </span>
                                     )}
                                   </div>
-                                  <p className="mt-0.5 text-[11px] leading-snug text-zinc-400">
+                                  <p className="mt-0.5 text-[11px] leading-snug sleeves-hud-muted">
                                     {node.description}
                                   </p>
                                 </div>
@@ -188,8 +188,8 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
                                     unlocked
                                       ? 'border border-emerald-500/40 bg-emerald-950/40 text-emerald-300'
                                       : canUnlock
-                                        ? 'bg-purple-500 text-white hover:bg-purple-400'
-                                        : 'border border-zinc-800 bg-zinc-900 text-zinc-500'
+                                        ? 'bg-purple-500 sleeves-hud-text hover:bg-purple-400'
+                                        : 'border sleeves-hud-border sleeves-hud-inset sleeves-hud-muted'
                                   }`}
                                 >
                                   {unlocked ? 'Learned' : `${node.cost} SP`}
@@ -209,11 +209,11 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
           {tab === 'weapons' && (
             <div>
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <h4 className="flex items-center gap-1.5 text-xs font-bold text-zinc-200">
+                <h4 className="flex items-center gap-1.5 text-xs font-bold sleeves-hud-text">
                   <Flame className="h-3.5 w-3.5 text-amber-400" />
                   Active Weapon Loadout (Cycle in-world with Tab or Controller Y)
                 </h4>
-                <span className="text-[11px] tabular-nums text-zinc-400">
+                <span className="text-[11px] tabular-nums sleeves-hud-muted">
                   Unlocked {stats.unlockedWeapons.length} / {WEAPON_LIST.length}
                 </span>
               </div>
@@ -231,21 +231,21 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
                         equipped
                           ? 'border-sky-400 bg-sky-950/45'
                           : unlocked
-                            ? 'border-zinc-800 bg-zinc-900/75 hover:border-zinc-600'
-                            : 'border-zinc-900 bg-zinc-950/60 opacity-50'
+                            ? 'sleeves-hud-border sleeves-hud-inset sleeves-hud-hover-border'
+                            : 'sleeves-hud-border sleeves-hud-inset opacity-50'
                       }`}
                       style={rarityFrameStyle(weapon.rarity)}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-white">
+                        <span className="flex flex-wrap items-center gap-1.5 text-xs font-bold sleeves-hud-text">
                           {weapon.name} <RarityTag rarity={weapon.rarity} />
                         </span>
                         <span className="text-[10px] font-semibold text-sky-300">
                           {equipped ? 'Equipped' : unlocked ? 'Select' : 'Locked'}
                         </span>
                       </div>
-                      <p className="mt-1 text-[11px] leading-snug text-zinc-400">{weapon.description}</p>
-                      <div className="mt-2 text-[10px] tabular-nums text-zinc-300">
+                      <p className="mt-1 text-[11px] leading-snug sleeves-hud-muted">{weapon.description}</p>
+                      <div className="mt-2 text-[10px] tabular-nums sleeves-hud-soft">
                         {weapon.pellets}x Shot · {weapon.energyCost} Eng · {(weapon.damageMult * 100).toFixed(0)}% Atk
                       </div>
                     </button>
@@ -256,9 +256,9 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
           )}
 
           {tab === 'modules' && (
-            <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3.5">
+            <div className="rounded-xl border sleeves-hud-border sleeves-hud-inset p-3.5">
               <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                <h4 className="flex items-center gap-1.5 text-xs font-bold text-white">
+                <h4 className="flex items-center gap-1.5 text-xs font-bold sleeves-hud-text">
                   <Cpu className="h-4 w-4 text-cyan-400" />
                   Equipable Sleeve Modules (Hardware Augments)
                 </h4>
@@ -279,17 +279,17 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
                         equipped
                           ? 'border-cyan-400 bg-cyan-950/35'
                           : unlocked
-                            ? 'border-zinc-700 bg-zinc-900/80'
-                            : 'border-zinc-800 bg-zinc-950/75'
+                            ? 'sleeves-hud-border sleeves-hud-inset'
+                            : 'sleeves-hud-border sleeves-hud-inset'
                       }`}
                       style={rarityFrameStyle(mod.rarity)}
                     >
                       <div>
-                        <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-white">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold sleeves-hud-text">
                           {mod.name} <RarityTag rarity={mod.rarity} />
                         </div>
                         <div className="mt-0.5 text-[10px] font-semibold text-cyan-300">{mod.statLabel}</div>
-                        <p className="mt-1 text-[11px] leading-snug text-zinc-400">{mod.summary}</p>
+                        <p className="mt-1 text-[11px] leading-snug sleeves-hud-muted">{mod.summary}</p>
                       </div>
                       <button
                         type="button"
@@ -300,11 +300,11 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
                             ? 'border border-cyan-400/60 bg-cyan-900/60 text-cyan-200 hover:bg-cyan-900'
                             : unlocked
                               ? slotsFull
-                                ? 'border border-zinc-800 bg-zinc-900 text-zinc-500'
-                                : 'bg-cyan-500 text-zinc-950 hover:bg-cyan-400'
+                                ? 'border sleeves-hud-border sleeves-hud-inset sleeves-hud-muted'
+                                : 'bg-cyan-500 sleeves-hud-on-accent hover:bg-cyan-400'
                               : canAction
-                                ? 'bg-purple-500 text-white hover:bg-purple-400'
-                                : 'border border-zinc-800 bg-zinc-900 text-zinc-500'
+                                ? 'bg-purple-500 sleeves-hud-text hover:bg-purple-400'
+                                : 'border sleeves-hud-border sleeves-hud-inset sleeves-hud-muted'
                         }`}
                       >
                         {equipped
@@ -323,13 +323,13 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
           )}
 
           {tab === 'training' && (
-            <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3.5">
+            <div className="rounded-xl border sleeves-hud-border sleeves-hud-inset p-3.5">
               <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                <h4 className="flex items-center gap-1.5 text-xs font-bold text-white">
+                <h4 className="flex items-center gap-1.5 text-xs font-bold sleeves-hud-text">
                   <Dumbbell className="h-4 w-4 text-amber-400" />
                   Sanctuary Training Drills (Permanent Stat Conditioning)
                 </h4>
-                <span className="flex items-center gap-1 text-[11px] text-zinc-400">
+                <span className="flex items-center gap-1 text-[11px] sleeves-hud-muted">
                   <Award className="h-3.5 w-3.5 text-emerald-400" />
                   Level {stats.level} ({stats.xp}/{stats.nextLevelXp} XP)
                 </span>
@@ -340,13 +340,13 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
                   return (
                     <div
                       key={drill.id}
-                      className="flex flex-col justify-between rounded-xl border border-zinc-800 bg-zinc-950 p-3"
+                      className="flex flex-col justify-between rounded-xl border sleeves-hud-border sleeves-hud-inset p-3"
                     >
                       <div>
-                        <div className="text-xs font-bold text-white">{drill.name}</div>
-                        <p className="mt-1 text-[11px] text-zinc-400">{drill.subtitle}</p>
+                        <div className="text-xs font-bold sleeves-hud-text">{drill.name}</div>
+                        <p className="mt-1 text-[11px] sleeves-hud-muted">{drill.subtitle}</p>
                       </div>
-                      <div className="mt-3 flex items-center justify-between gap-2 border-t border-zinc-800 pt-2">
+                      <div className="mt-3 flex items-center justify-between gap-2 border-t sleeves-hud-border pt-2">
                         <span className="text-[11px] font-semibold text-emerald-400">
                           {drill.rewardLabel}
                         </span>
@@ -354,7 +354,7 @@ export const SkillTreeModal: React.FC<SkillTreeModalProps> = ({
                           type="button"
                           disabled={!canTrain}
                           onClick={() => onRunTraining(drill.id)}
-                          className="min-h-10 rounded-lg bg-amber-500 px-3 py-1 text-xs font-bold text-zinc-950 hover:bg-amber-400 disabled:opacity-40"
+                          className="min-h-10 rounded-lg bg-amber-500 px-3 py-1 text-xs font-bold sleeves-hud-on-accent hover:bg-amber-400 disabled:opacity-40"
                         >
                           Train ({drill.energyCost} Eng)
                         </button>

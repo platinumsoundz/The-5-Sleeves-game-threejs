@@ -159,7 +159,7 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null, m
             <div className="pointer-events-none absolute left-0 top-1/2 h-px w-full -translate-y-1/2 bg-cyan-300/15" />
 
             <div
-              className="absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-white/70 bg-purple-500"
+              className="absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rotate-45 border sleeves-hud-marker bg-purple-500"
               style={{ left: towerPt.x, top: towerPt.y }}
               title="Rebind Tower 01"
             />
@@ -169,7 +169,7 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null, m
               return (
                 <div
                   key={`pylon-${idx}`}
-                  className="absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-sm border border-white/60"
+                  className="absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-sm border sleeves-hud-marker"
                   style={{
                     left: pt.x,
                     top: pt.y,
@@ -250,7 +250,7 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null, m
               return (
                 <div
                   key={settlement.id}
-                  className="absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/70 bg-emerald-500"
+                  className="absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full border sleeves-hud-marker bg-emerald-500"
                   style={{ left: pt.x, top: pt.y, opacity: pt.clamped ? 0.55 : 1 }}
                   title={settlement.label}
                 />
@@ -301,7 +301,7 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null, m
                   className={`absolute flex h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border text-[8px] font-extrabold leading-none ${
                     companion.downed
                       ? 'border-dashed border-rose-200 bg-rose-950 text-rose-100'
-                      : 'border-white bg-teal-500 text-white'
+                      : 'sleeves-hud-marker bg-teal-500 sleeves-hud-text'
                   }`}
                   style={{ left: pt.x, top: pt.y, opacity: pt.clamped ? 0.6 : 1 }}
                   title={companion.label}
@@ -313,7 +313,7 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null, m
 
             {objective && objectivePt && (
               <div
-                className="absolute -translate-x-1/2 -translate-y-1/2 text-[13px] font-extrabold leading-none text-amber-300 [text-shadow:0_0_3px_#000]"
+                className="absolute -translate-x-1/2 -translate-y-1/2 text-[13px] font-extrabold leading-none text-amber-300 [text-shadow:0_0_3px_#060a24]"
                 style={{ left: objectivePt.x, top: objectivePt.y, opacity: objectivePt.clamped ? 0.75 : 1 }}
                 title={objective.label}
               >
@@ -374,7 +374,7 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null, m
                 width={3.6}
                 height={3.6}
                 transform={`rotate(45 ${marker.xPercent} ${marker.yPercent})`}
-                className="fill-purple-500 stroke-white/80"
+                className="fill-purple-500 sleeves-hud-stroke-marker"
                 strokeWidth={0.5}
               >
                 <title>{`${marker.label} (${marker.position.x}, ${marker.position.z})`}</title>
@@ -386,7 +386,7 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null, m
                 cx={marker.xPercent}
                 cy={marker.yPercent}
                 r={marker.id === 'training-yard' ? 2.6 : 2.1}
-                className={marker.id === 'training-yard' ? 'fill-amber-400 stroke-white/80' : 'fill-emerald-400 stroke-white/80'}
+                className={marker.id === 'training-yard' ? 'fill-amber-400 sleeves-hud-stroke-marker' : 'fill-emerald-400 sleeves-hud-stroke-marker'}
                 strokeWidth={0.5}
               >
                 <title>{`${marker.label} (${marker.position.x}, ${marker.position.z})`}</title>
@@ -439,7 +439,7 @@ export const Minimap: React.FC<MinimapProps> = ({ snapshot, homeMarker = null, m
               </text>
             )}
             <g transform={`translate(${playerDisc.xPercent} ${playerDisc.yPercent}) rotate(${headingDeg})`}>
-              <polygon points="0,-3.4 2.2,2.6 0,1.4 -2.2,2.6" className="fill-white sleeves-hud-stroke" strokeWidth={0.5}>
+              <polygon points="0,-3.4 2.2,2.6 0,1.4 -2.2,2.6" className="sleeves-hud-fill-marker sleeves-hud-stroke" strokeWidth={0.5}>
                 <title>Your position on the disc</title>
               </polygon>
             </g>

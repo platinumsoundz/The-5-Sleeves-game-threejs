@@ -56,7 +56,7 @@ export const ArenaLadder: React.FC<ArenaLadderProps> = ({
             <h2 id="arena-ladder-title" className="sleeves-heading mt-1">
               {champion ? 'Sleevebound Champion' : 'Climb the Ladder'}
             </h2>
-            <p className="mt-1 max-w-xl text-xs leading-relaxed text-zinc-300">
+            <p className="mt-1 max-w-xl text-xs leading-relaxed sleeves-hud-soft">
               Eight rungs, each with a real modifier — heavier opponents, sharper AI, shorter
               clocks. Clear a rung to unlock the next; replays pay half base points. Rank and
               points are a record on this device only.
@@ -76,7 +76,7 @@ export const ArenaLadder: React.FC<ArenaLadderProps> = ({
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Choose your fighter">
-          <span className="text-xs text-zinc-400">Fighter:</span>
+          <span className="text-xs sleeves-hud-muted">Fighter:</span>
           <button
             type="button"
             aria-pressed={!useCustom}
@@ -118,12 +118,12 @@ export const ArenaLadder: React.FC<ArenaLadderProps> = ({
               >
                 <span className="sleeves-arena-rung-no" aria-hidden="true">{rung.rung}</span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-bold text-white">
+                  <span className="block truncate text-sm font-bold sleeves-hud-text">
                     {rung.title}
                     {cleared && <><Check className="ml-2 inline h-4 w-4 text-emerald-400" aria-hidden="true" /><span className="sr-only">{t('common.cleared')}</span></>}
-                    {!open && <><Lock className="ml-2 inline h-4 w-4 text-zinc-500" aria-hidden="true" /><span className="sr-only">{t('common.locked')}</span></>}
+                    {!open && <><Lock className="ml-2 inline h-4 w-4 sleeves-hud-muted" aria-hidden="true" /><span className="sr-only">{t('common.locked')}</span></>}
                   </span>
-                  <span className="block text-xs text-zinc-300">
+                  <span className="block text-xs sleeves-hud-soft">
                     vs {opponent?.name ?? rung.opponentId} • {stage?.name ?? rung.stageId} • {rung.timerSeconds}s rounds
                   </span>
                   <span className="block text-xs text-cyan-200">{rung.modifierLabel}</span>
@@ -148,7 +148,7 @@ export const ArenaLadder: React.FC<ArenaLadderProps> = ({
           })}
         </ol>
 
-        <p className="mt-3 text-[11px] leading-relaxed text-zinc-400">
+        <p className="mt-3 text-[11px] leading-relaxed sleeves-hud-muted">
           Cipher rungs are sparring-hologram trials — Cipher is a distinct ally, not a domain,
           and the scanner stays locked until the story bond. Ladder points grant nothing and
           never convert to credits or any paid balance.

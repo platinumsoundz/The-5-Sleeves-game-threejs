@@ -2052,7 +2052,7 @@ export function App() {
   }, []);
 
   const shellClasses = [
-    'relative h-screen w-screen overflow-hidden sleeves-hud-deep',
+    'relative h-dvh w-full overflow-hidden sleeves-hud-deep',
     touchUi ? 'sleeves-touch-ui' : '',
     settings.textSize === 'large' ? 'sleeves-text-large' : '',
     settings.textSize === 'extra-large' ? 'sleeves-text-extra-large' : '',
@@ -2781,6 +2781,7 @@ export function App() {
           onStageChange={(id) => engineRef.current?.setFightingStage(id)}
           onStartMatch={handleStartFightMatch}
           onTriggerAction={handleTriggerAction}
+          onHeldBlock={(down) => handleTouchHeld('block', down)}
           onBackToMenu={() => handleSelectMode('menu')}
           arenaResult={arenaRun?.result ? {
             pointsEarned: arenaRun.result.pointsEarned,

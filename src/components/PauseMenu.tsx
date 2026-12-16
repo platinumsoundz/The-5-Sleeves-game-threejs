@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Camera, Compass, GraduationCap, Home, Play, Settings, Shield, Tablet, Clapperboard, Gamepad2, Keyboard, Smartphone, Maximize2, Minimize2,
+  Camera, Compass, GraduationCap, Home, Play, Settings, Shield, Tablet, Clapperboard, Gamepad2, Keyboard,
+  Mouse, Smartphone, Maximize2, Minimize2,
 } from 'lucide-react';
 import { UnityBackground } from './UnityBackground';
 import { useFocusTrap } from './accessibility';
@@ -78,10 +79,12 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
   const isMinigame = mode === 'fighting' || mode === 'arena' || mode === 'boss-rush' || mode === 'raid';
 
   const inputBadge = activeInput === 'gamepad'
-    ? 'Controller'
+    ? 'Controller Active'
     : activeInput === 'touch'
-      ? 'Touch'
-      : 'Keyboard & Mouse';
+      ? 'Touch Active'
+      : activeInput === 'mouse'
+        ? 'Mouse Active'
+        : 'Keyboard Active';
 
   const hasStoryTools = Boolean(onSleeveScreen || onArmoury || onFieldSystems || onStoryScene || onPhoto);
 
@@ -113,6 +116,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
             <span className="inline-flex items-center gap-1 text-cyan-200">
               {activeInput === 'gamepad' ? <Gamepad2 className="h-3.5 w-3.5" aria-hidden="true" />
                 : activeInput === 'touch' ? <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+                : activeInput === 'mouse' ? <Mouse className="h-3.5 w-3.5" aria-hidden="true" />
                 : <Keyboard className="h-3.5 w-3.5" aria-hidden="true" />}
               {inputBadge}
             </span>

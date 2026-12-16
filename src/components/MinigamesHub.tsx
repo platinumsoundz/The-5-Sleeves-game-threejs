@@ -729,7 +729,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
             <h2 id="minigames-title" className="sleeves-heading mt-1">
               {phase === 'hub' ? 'Minigames Hub' : phase.startsWith('lantern') ? 'Lantern Drift Pairs' : phase.startsWith('pulse') ? 'Pylon Pulse Rhythm' : phase.startsWith('stonepath') ? 'Basalt Breaker Trials' : phase.startsWith('wayline') ? 'Wayline Weave' : phase.startsWith('trial') && activeTrial ? (COURSE_TRIALS.find((trial) => trial.id === activeTrial)?.title ?? 'Course Trials') : 'Sleeve Fishing'}
             </h2>
-            <p className="mt-1 max-w-xl text-xs leading-relaxed text-zinc-300">
+            <p className="mt-1 max-w-xl text-xs leading-relaxed sleeves-hud-soft">
               {phase === 'hub'
                 ? 'Four playable trials, the Wayline Weave survey pastime, and the Course Trials: a parkour course, an obby obstacle course, a card game and Pylon Stack. Records stay on this device.'
                 : phase.startsWith('lantern')
@@ -764,7 +764,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
         {phase === 'hub' && (
           <>
             <div className="mt-4 flex flex-wrap items-center gap-2" role="group" aria-label="Choose your Sleeve attunement">
-              <span className="text-xs text-zinc-400">Attunement:</span>
+              <span className="text-xs sleeves-hud-muted">Attunement:</span>
               {DOMAIN_LIST.map((domain) => (
                 <button
                   key={domain.id}
@@ -786,7 +786,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Reset records
               </button>
             </div>
-            <p className="mt-2 text-[11px] leading-relaxed text-zinc-400">
+            <p className="mt-2 text-[11px] leading-relaxed sleeves-hud-muted">
               Matching a fish&apos;s affinity earns a small display-point bonus. The four Sleeve
               domains are Wind, Water, Earth and Fire — Cipher is a distinct ally, not a domain,
               so she is never selectable here.
@@ -806,8 +806,8 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
                       : <Lock className="mx-auto h-6 w-6" />}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-bold text-white">{slot.title}</span>
-                    <span className="block text-xs text-zinc-300">{slot.blurb}</span>
+                    <span className="block truncate text-sm font-bold sleeves-hud-text">{slot.title}</span>
+                    <span className="block text-xs sleeves-hud-soft">{slot.blurb}</span>
                     {slot.status === 'locked' && (
                       <span className="block text-xs text-cyan-200">{slot.lockHint}</span>
                     )}
@@ -837,10 +837,10 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
                   <Sparkles className="mx-auto h-6 w-6" />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-bold text-white">
+                  <span className="block truncate text-sm font-bold sleeves-hud-text">
                     Wayline Weave · Guild Survey
                   </span>
-                  <span className="block text-xs text-zinc-300">
+                  <span className="block text-xs sleeves-hud-soft">
                     Walk the survey stones from start to gate, gather all three waymarks,
                     never cross an ash seam, and keep the route short. No domain tag —
                     a Guild pastime. Display-only titles.
@@ -867,10 +867,10 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
                     <Sparkles className="mx-auto h-6 w-6" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-bold text-white">
+                    <span className="block truncate text-sm font-bold sleeves-hud-text">
                       {trial.title} · {trial.subtitle}
                     </span>
-                    <span className="block text-xs text-zinc-300">
+                    <span className="block text-xs sleeves-hud-soft">
                       {trial.desc}
                       {trialRecord[trial.id].bestScore !== null
                         ? ` Personal best ${trialRecord[trial.id].bestScore} of ${trial.maxScore}.`
@@ -950,7 +950,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
             >
               {actionLabel}
             </button>
-            <p className="text-[11px] text-zinc-400">
+            <p className="text-[11px] sleeves-hud-muted">
               Press Space, Enter, or tap the button. Timing is everything.
             </p>
           </div>
@@ -961,7 +961,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
             <p className="sleeves-minigames-feedback" role="status" aria-live="polite">
               {lanternFeedback}
             </p>
-            <p className="text-[11px] text-zinc-400" role="status">
+            <p className="text-[11px] sleeves-hud-muted" role="status">
               {lanternSnap.matchedPairs} of {LANTERN_PAIR_COUNT} pairs lit ·{' '}
               {lanternSnap.mismatches} mismatches · score {lanternSnap.score} of {LANTERN_MAX_SCORE}
               {lanternRecord.bestScore !== null
@@ -1042,7 +1042,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
                 Abandon session
               </button>
               {pulseRecord.bestScore !== null && (
-                <span className="text-[11px] text-zinc-400">
+                <span className="text-[11px] sleeves-hud-muted">
                   Personal best {pulseRecord.bestScore} of {PULSE_MAX_SCORE}
                 </span>
               )}
@@ -1097,7 +1097,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
                 Abandon crossing
               </button>
               {stonepathRecord.bestScore !== null && (
-                <span className="text-[11px] text-zinc-400">
+                <span className="text-[11px] sleeves-hud-muted">
                   Personal best {stonepathRecord.bestScore} of {STONEPATH_MAX_SCORE}
                 </span>
               )}
@@ -1124,7 +1124,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
             <p className="sleeves-minigames-feedback" role="status" aria-live="polite">
               {waylineFeedback}
             </p>
-            <p className="text-[11px] text-zinc-400" role="status">
+            <p className="text-[11px] sleeves-hud-muted" role="status">
               {waylineSnap.waymarksFound} of {WAYLINE_WAYMARK_COUNT} waymarks gathered ·{' '}
               {waylineSnap.steps} steps · shortest true route {waylineSnap.optimalSteps} ·{' '}
               score {waylineSnap.score} of {WAYLINE_MAX_SCORE}
@@ -1199,7 +1199,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
             </p>
             {activeTrial === 'parkour' && parkourSnap && (
               <>
-                <p className="text-[11px] text-zinc-400" role="status">
+                <p className="text-[11px] sleeves-hud-muted" role="status">
                   Checkpoint {parkourSnap.checkpointIndex + 1} of {parkourSnap.checkpoints} ·{' '}
                   {parkourSnap.current?.site} · score {parkourSnap.score} · flow streak {parkourSnap.streak}
                   {trialRecord.parkour.bestScore !== null
@@ -1222,7 +1222,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
             )}
             {activeTrial === 'obby' && obbySnap && (
               <>
-                <p className="text-[11px] text-zinc-400" role="status">
+                <p className="text-[11px] sleeves-hud-muted" role="status">
                   Stage {obbySnap.stageIndex + 1} of {obbySnap.stages} · falls {obbySnap.falls} ·{' '}
                   score {obbySnap.score}
                   {trialRecord.obby.bestScore !== null
@@ -1245,7 +1245,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
             )}
             {activeTrial === 'cards' && cardsSnap && (
               <>
-                <p className="text-[11px] text-zinc-400" role="status">
+                <p className="text-[11px] sleeves-hud-muted" role="status">
                   Trick {cardsSnap.trickIndex + 1} of {cardsSnap.tricks} · {cardsSnap.trumpLabel} ·{' '}
                   tricks won {cardsSnap.tricksWon} · score {cardsSnap.score}
                   {trialRecord.cards.bestScore !== null
@@ -1347,7 +1347,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
                 <span>{result.fish ? `The ${result.fish.name} got away.` : 'No catch this cast.'}</span>
               )}
             </div>
-            <p className="mt-3 flex items-start gap-2 text-xs leading-relaxed text-zinc-300">
+            <p className="mt-3 flex items-start gap-2 text-xs leading-relaxed sleeves-hud-soft">
               <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
               {result.message}
             </p>
@@ -1370,7 +1370,7 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
           </div>
         )}
 
-        <p className="mt-3 text-[11px] leading-relaxed text-zinc-400">
+        <p className="mt-3 text-[11px] leading-relaxed sleeves-hud-muted">
           Display points and catch records are kept on this device only — they grant nothing and
           never convert to credits or any paid balance.
         </p>

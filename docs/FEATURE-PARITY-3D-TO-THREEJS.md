@@ -385,3 +385,40 @@ gates raw-hex neutrals across all UI components + CSS exceptions
 (300 → 352 checks, drift 0). Roblox HudPalette mirrors
 RawHexNeutralAllowed=false + ContentColourException, Applied=false.
 Test-checked, not playtested.
+
+## Round 8 (2026-12-16, local) — one-screen menus
+
+Platinum playtest direction: menus fit one screen, tabs/dropdowns/wrap
+instead of long scrolling, no buttons hidden behind a black bottom
+bar / Quick Settings / safe-area. Audit found the app root still
+`h-screen w-screen` (100vh — bottom row clipped behind mobile browser
+chrome) and bare `vh` in Armoury/PresentationPanel/scene/photo CSS;
+all are `dvh` now and `check-universal-ui` gates bare vh/h-screen
+across the whole src tree. Pause (up to 12 actions) and title (7)
+wrap into two columns on phone/short screens; main-menu tab grids are
+two columns on phone; Quick Settings exit actions pin to the panel
+bottom (`bottom:0`, safe-area padded, opaque) while settings scroll
+behind. `check-universal-ui` 352 → 542 checks, drift 0. Roblox
+OneScreenMenu descriptor mirrors the rule, Applied=false.
+Test-checked, not playtested.
+
+## Round 9 (2026-12-16) — mouse modality badge
+Viewport-fit checkpoint caveat closed: mouse no longer falls through
+to the keyboard badge. MainMenu label/icon, FightingHUD badge (Mouse,
+keyboard key hints hidden — buttons clickable), PauseMenu (Mouse
+Active vs Keyboard Active) and StoryHUD dock icon all name mouse.
+`check-universal-ui` 542 → 549 checks, drift 0. Roblox
+InputModalityBadge descriptor mirrors the rule, Applied=false.
+Test-checked, not playtested.
+
+## Round 10 (2026-12-16) — mouse fight-bar block + hint parity
+Round-9 leftovers: the mouse fight bar had no block control and fell
+through to the keyboard "Hold S Block" hint; controls card still showed
+Super [H/O] / Dash [Shift] for mouse; SUPER/Dash/Jump buttons lacked the
+modality hints the 6-button row carries. Now: real hold-to-block button
+(pointer/keyboard hold, releases on leave/cancel/blur/unmount, wired to
+the engine held-block path), mouse label "Hold Block", SUPER [H]/[R3],
+Dash [Shift]/[LT], Jump [W]/[D-Up], mouse hints hidden throughout.
+`check-universal-ui` 549 → 552 checks, drift 0. Roblox
+InputModalityBadge mirrors FightBarHoldBlockButton + block labels +
+SuperDashJumpHintParity, Applied=false. Test-checked, not playtested.

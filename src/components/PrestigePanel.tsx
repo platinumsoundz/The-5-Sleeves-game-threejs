@@ -89,7 +89,7 @@ export const PrestigePanel: React.FC<PrestigePanelProps> = ({
                 ? 'Replay Book One, Harder'
                 : `NG+${prestige.tier} — ${prestigeTitle(prestige.tier)}`}
             </h2>
-            <p className="mt-1 max-w-xl text-xs leading-relaxed text-zinc-300">
+            <p className="mt-1 max-w-xl text-xs leading-relaxed sleeves-hud-soft">
               Finish Book One, then start it again against harder story enemies.
               Your level, skills, modules, weapons, upgrades, cosmetics,
               achievements and personal bests carry over — pylons, the Warden,
@@ -113,8 +113,8 @@ export const PrestigePanel: React.FC<PrestigePanelProps> = ({
         <ul className="mt-2 space-y-2">
           {checklist.map((item) => (
             <li key={item.label} className={`sleeves-row ${item.done ? 'sleeves-row-done' : ''}`}>
-              <span aria-hidden="true">{item.done ? <Check className="h-4 w-4 text-emerald-400" /> : <Lock className="h-4 w-4 text-zinc-500" />}</span>
-              <span className="text-sm text-zinc-100">{item.label}</span>
+              <span aria-hidden="true">{item.done ? <Check className="h-4 w-4 text-emerald-400" /> : <Lock className="h-4 w-4 sleeves-hud-muted" />}</span>
+              <span className="text-sm sleeves-hud-text">{item.label}</span>
               <span className="sr-only">{item.done ? 'Done' : 'Not done yet'}</span>
             </li>
           ))}
@@ -124,7 +124,7 @@ export const PrestigePanel: React.FC<PrestigePanelProps> = ({
         )}
 
         <h3 className="sleeves-heading mt-4">What carries into NG+{nextTier}</h3>
-        <ul className="mt-2 space-y-2 text-sm text-zinc-100">
+        <ul className="mt-2 space-y-2 text-sm sleeves-hud-text">
           <li className="sleeves-row"><span><strong>Cosmetics</strong><span className="block text-xs opacity-80">{cosmeticsName}&rsquo;s saved look (body, hair, outfit, Sleeve) is kept — the Character Studio save is never wiped.</span></span></li>
           <li className="sleeves-row"><span><strong>Achievements</strong><span className="block text-xs opacity-80">{unlockedAchievementCount} unlocked so far stay unlocked, even though story stats reset.</span></span></li>
           <li className="sleeves-row"><span><strong>Personal bests</strong><span className="block text-xs opacity-80">Best combo ×{carriedBests.bestCombo}, highest level {carriedBests.highestLevel || '—'}, {carriedBests.mostDefeated} hostiles defeated — kept on this device.</span></span></li>
@@ -132,7 +132,7 @@ export const PrestigePanel: React.FC<PrestigePanelProps> = ({
         </ul>
 
         <div className="mt-4 flex flex-wrap items-center gap-2" role="group" aria-label="Choose who enters New Game+">
-          <span className="text-xs text-zinc-400">Enter as:</span>
+          <span className="text-xs sleeves-hud-muted">Enter as:</span>
           <button type="button" aria-pressed={!useCustom} onClick={() => setUseCustom(false)} className={`sleeves-chip ${!useCustom ? 'sleeves-chip-active' : ''}`}>
             Ajaye
           </button>
@@ -161,7 +161,7 @@ export const PrestigePanel: React.FC<PrestigePanelProps> = ({
               <Crown className="h-3.5 w-3.5" />
               {atCap ? `NG+${MAX_PRESTIGE_TIER} — maximum tier` : `Start New Game+${nextTier}`}
             </button>
-            <span id="prestige-start-note" className="text-[11px] text-zinc-400">
+            <span id="prestige-start-note" className="text-[11px] sleeves-hud-muted">
               {eligibility.eligible
                 ? `${nextScaling.label}${nextReward ? ` Display title: ${nextReward.title}.` : ''}`
                 : `Locked — ${eligibility.missing.join('; ')}.`}
@@ -199,11 +199,11 @@ export const PrestigePanel: React.FC<PrestigePanelProps> = ({
               >
                 <span className="sleeves-arena-rung-no" aria-hidden="true">{reward.tier}</span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-bold text-white">
+                  <span className="block truncate text-sm font-bold sleeves-hud-text">
                     NG+{reward.tier} — {reward.title}
                     {earned && <Check className="ml-2 inline h-4 w-4 text-emerald-400" aria-label="Earned" />}
                   </span>
-                  <span className="block text-xs text-zinc-300">{reward.blurb}</span>
+                  <span className="block text-xs sleeves-hud-soft">{reward.blurb}</span>
                   <span className="block text-xs text-cyan-200">{prestigeScaling(reward.tier).label}</span>
                 </span>
                 <span className="sleeves-arena-points">{earned ? 'Earned' : isNext ? 'Next' : 'Locked'}</span>
@@ -212,7 +212,7 @@ export const PrestigePanel: React.FC<PrestigePanelProps> = ({
           })}
         </ol>
 
-        <p className="mt-3 text-[11px] leading-relaxed text-zinc-400">
+        <p className="mt-3 text-[11px] leading-relaxed sleeves-hud-muted">
           Prestige is stored on this device and included in save exports. Old
           saves load at tier 0; a story reset, Arena Ladder reset or Boss Rush
           reset never clears prestige, cosmetics, achievements or bests.

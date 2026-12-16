@@ -9,7 +9,7 @@ import {
   canShareShareCard, downloadShareCard, shareCardFilename, shareShareCard,
 } from '../game/shareCard';
 
-const RANK_COLOR: Record<string, string> = { D: '#a1a1aa', C: '#4ade80', B: '#67e8f9', A: '#c084fc', S: '#e8c66f' };
+const RANK_COLOR: Record<string, string> = { D: 'var(--sleeves-text-muted)', C: '#4ade80', B: '#67e8f9', A: '#c084fc', S: '#e8c66f' };
 
 export function StyleRankPlaque({ fight }: { fight: FightingState }) {
   const rank = fight.p1Combo >= 2 ? styleRank(styleScore(fight.p1Combo)) : null;

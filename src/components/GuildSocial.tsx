@@ -153,7 +153,7 @@ const PeerPartyPanel: React.FC<{ playerName: string }> = ({ playerName }) => {
   return (
     <div className="mt-4">
       <h4 className="sleeves-kicker">Peer party — direct connection, no server</h4>
-      <p className="mt-2 text-[11px] text-zinc-400">
+      <p className="mt-2 text-[11px] sleeves-hud-muted">
         Host on this device and share an invite code, or join with one. The host
         is authoritative for the roster, chat and gifts. Ranked and account
         social stay closed until Sanctuary/SmartHub verification exists.
@@ -171,18 +171,18 @@ const PeerPartyPanel: React.FC<{ playerName: string }> = ({ playerName }) => {
         )}
       </div>
       {inviteCode && (
-        <label className="mt-3 block text-xs text-zinc-300">
+        <label className="mt-3 block text-xs sleeves-hud-soft">
           Invite code — send to your friend
           <textarea className="sleeves-text-input mt-1 w-full" readOnly rows={3} value={inviteCode} />
         </label>
       )}
       {answerCode && (
-        <label className="mt-3 block text-xs text-zinc-300">
+        <label className="mt-3 block text-xs sleeves-hud-soft">
           Answer code — send back to the host
           <textarea className="sleeves-text-input mt-1 w-full" readOnly rows={3} value={answerCode} />
         </label>
       )}
-      <label className="mt-3 block text-xs text-zinc-300">
+      <label className="mt-3 block text-xs sleeves-hud-soft">
         {host ? 'Paste their answer code' : 'Paste an invite code'}
         <textarea className="sleeves-text-input mt-1 w-full" rows={3} value={paste}
           onChange={(e) => setPaste(e.target.value)} autoComplete="off" />
@@ -194,7 +194,7 @@ const PeerPartyPanel: React.FC<{ playerName: string }> = ({ playerName }) => {
       </div>
       {view && (
         <>
-          <p className="mt-3 text-xs text-zinc-300">
+          <p className="mt-3 text-xs sleeves-hud-soft">
             Party {view.code} · epoch {view.epoch} · {view.members.length}/{view.maxMembers} connected
           </p>
           <ul className="sleeves-records-list">
@@ -202,10 +202,10 @@ const PeerPartyPanel: React.FC<{ playerName: string }> = ({ playerName }) => {
               <li key={member.id} className="sleeves-row">
                 <Users className="h-4 w-4 shrink-0 text-cyan-300" aria-hidden="true" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-bold text-white">
+                  <span className="block truncate text-sm font-bold sleeves-hud-text">
                     {member.name}{member.host ? ' · HOST' : ''}{member.id === myId ? ' · YOU' : ''}
                   </span>
-                  <span className="block text-xs text-zinc-300">
+                  <span className="block text-xs sleeves-hud-soft">
                     {member.connected ? 'Connected' : 'Disconnected'} · {member.ready ? 'Ready ✓' : 'Not ready'}
                   </span>
                 </span>
@@ -232,7 +232,7 @@ const PeerPartyPanel: React.FC<{ playerName: string }> = ({ playerName }) => {
           <ul className="sleeves-records-list mt-3" aria-label="Party chat">
             {view.chat.slice(-8).map((line) => (
               <li key={line.id} className="sleeves-row">
-                <span className="text-sm text-zinc-200"><strong>{line.fromName}:</strong> {line.text}</span>
+                <span className="text-sm sleeves-hud-text"><strong>{line.fromName}:</strong> {line.text}</span>
               </li>
             ))}
           </ul>
@@ -246,15 +246,15 @@ const PeerPartyPanel: React.FC<{ playerName: string }> = ({ playerName }) => {
       )}
       {inbox.entries.length > 0 && (
         <>
-          <p className="mt-3 text-xs text-zinc-300">Peer gifts kept on this device</p>
+          <p className="mt-3 text-xs sleeves-hud-soft">Peer gifts kept on this device</p>
           <ul className="sleeves-records-list">
             {inbox.entries.map((entry) => (
               <li key={entry.id} className="sleeves-row">
-                <span className="min-w-0 flex-1 text-sm text-zinc-200">
+                <span className="min-w-0 flex-1 text-sm sleeves-hud-text">
                   <strong>{entry.fromName}</strong> · {entry.giftName}
                 </span>
                 {entry.claimed
-                  ? <span className="text-xs text-zinc-300">Kept ✓</span>
+                  ? <span className="text-xs sleeves-hud-soft">Kept ✓</span>
                   : (
                     <button type="button" className="sleeves-chip" onClick={() => {
                       const result = claimPeerGift(inbox, entry.id);
@@ -359,7 +359,7 @@ export const GuildSocial: React.FC<GuildSocialProps> = ({
           <div>
             <div className="sleeves-kicker">Guild, Friends, Party, Messages, Notices, Gifts &amp; Daily • Local Shell — This Device Only</div>
             <h2 id="guild-social-title" className="sleeves-heading mt-1">Guild &amp; Friends</h2>
-            <p id="guild-social-shell-note" className="mt-1 max-w-xl text-xs leading-relaxed text-zinc-300">
+            <p id="guild-social-shell-note" className="mt-1 max-w-xl text-xs leading-relaxed sleeves-hud-soft">
               A display-only shell: there is no server, account or online roster yet
               (endpoint: none). Guild, friends, party plans, message drafts and gift
               queues only record names on this device — nobody is contacted, invited,
@@ -427,10 +427,10 @@ export const GuildSocial: React.FC<GuildSocialProps> = ({
                 <div className="sleeves-guild-banner" style={{ background: banner.background }}>
                   <span className="sleeves-guild-banner-glyph" aria-hidden="true">{banner.glyph}</span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-base font-bold text-white">
+                    <span className="block truncate text-base font-bold sleeves-hud-text">
                       [{guild.tag}] {guild.name}
                     </span>
-                    <span className="block text-xs text-zinc-200">
+                    <span className="block text-xs sleeves-hud-text">
                       {banner.label} banner · {guild.role === 'founder' ? 'Founder (created here)' : 'Member (joined here)'}
                       {' '}· since {formatJoined(guild.joinedAt)} · local shell, not registered online
                     </span>
@@ -439,7 +439,7 @@ export const GuildSocial: React.FC<GuildSocialProps> = ({
                 </div>
 
                 <div className="mt-4">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-zinc-300">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs sleeves-hud-soft">
                     <span>
                       Contribution {contribution.points} pts — derived from your records on
                       this device, display only.
@@ -467,7 +467,7 @@ export const GuildSocial: React.FC<GuildSocialProps> = ({
                     {contribution.breakdown.map((row) => (
                       <li key={row.id} className={`sleeves-row ${row.points > 0 ? 'sleeves-row-done' : 'sleeves-records-empty-row'}`}>
                         <Shield className="h-4 w-4 shrink-0 text-cyan-300" aria-hidden="true" />
-                        <span className="min-w-0 flex-1 text-sm text-white">{row.label}</span>
+                        <span className="min-w-0 flex-1 text-sm sleeves-hud-text">{row.label}</span>
                         <span className="sleeves-arena-points">{row.points} pts</span>
                       </li>
                     ))}
@@ -479,10 +479,10 @@ export const GuildSocial: React.FC<GuildSocialProps> = ({
                   <li className="sleeves-row sleeves-row-done">
                     <Users className="h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-bold text-white">
+                      <span className="block truncate text-sm font-bold sleeves-hud-text">
                         [{guild.tag}] {playerName} (you)
                       </span>
-                      <span className="block text-xs text-zinc-300">
+                      <span className="block text-xs sleeves-hud-soft">
                         {playerIdentityLabel} · {guild.role} · local player on this device
                       </span>
                     </span>
@@ -656,7 +656,7 @@ export const GuildSocial: React.FC<GuildSocialProps> = ({
                   <UserPlus className="h-3.5 w-3.5" aria-hidden="true" /> Add friend
                 </button>
               </div>
-              <p className="mt-2 text-[11px] leading-relaxed text-zinc-400">
+              <p className="mt-2 text-[11px] leading-relaxed sleeves-hud-muted">
                 Adding a name does not look up an account or send an invite. Up to {MAX_FRIENDS}{' '}
                 names are kept on this device and travel with Export save.
               </p>
@@ -673,8 +673,8 @@ export const GuildSocial: React.FC<GuildSocialProps> = ({
                   <li key={friend.id} className="sleeves-row">
                     <Users className="h-4 w-4 shrink-0 text-cyan-300" aria-hidden="true" />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-bold text-white">{friend.name}</span>
-                      <span className="block text-xs text-zinc-300">
+                      <span className="block truncate text-sm font-bold sleeves-hud-text">{friend.name}</span>
+                      <span className="block text-xs sleeves-hud-soft">
                         Status unknown — offline shell, not connected · added {formatJoined(friend.addedAt)}
                       </span>
                     </span>
@@ -703,8 +703,8 @@ export const GuildSocial: React.FC<GuildSocialProps> = ({
                 <li key={i} className="sleeves-row">
                   <Users className="h-4 w-4 shrink-0 text-cyan-300" aria-hidden="true" />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-bold text-white">{slot.name ?? 'Empty slot'}</span>
-                    <span className="block text-xs text-zinc-300">{slot.role} · {slot.status}</span>
+                    <span className="block truncate text-sm font-bold sleeves-hud-text">{slot.name ?? 'Empty slot'}</span>
+                    <span className="block text-xs sleeves-hud-soft">{slot.role} · {slot.status}</span>
                   </span>
                 </li>
               ))}
@@ -725,7 +725,7 @@ export const GuildSocial: React.FC<GuildSocialProps> = ({
             <button type="button" className="sleeves-chip mt-3" disabled aria-describedby="party-invite-note">
               Invite party (account required — disabled)
             </button>
-            <p id="party-invite-note" className="mt-2 text-[11px] text-zinc-400">
+            <p id="party-invite-note" className="mt-2 text-[11px] sleeves-hud-muted">
               Inviting needs an account service that does not exist yet; endpoint: none. {inviteParty(socialDaily).message}
             </p>
             <PeerPartyPanel playerName={playerName} />
@@ -757,7 +757,7 @@ export const GuildSocial: React.FC<GuildSocialProps> = ({
                 <button type="submit" className="sleeves-chip sleeves-chip-active">Save draft locally</button>
                 <button type="button" className="sleeves-chip" disabled>Send (account required — disabled)</button>
               </div>
-              <p className="mt-2 text-[11px] text-zinc-400">{socialView.messages.note} {sendMessage(socialDaily).message}</p>
+              <p className="mt-2 text-[11px] sleeves-hud-muted">{socialView.messages.note} {sendMessage(socialDaily).message}</p>
             </form>
             {socialView.messages.drafts.length === 0 ? (
               <p className="sleeves-records-empty" role="status">No drafts on this device.</p>
@@ -766,8 +766,8 @@ export const GuildSocial: React.FC<GuildSocialProps> = ({
                 {socialView.messages.drafts.map((draft) => (
                   <li key={draft.to} className="sleeves-row">
                     <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-bold text-white">Draft to {draft.to} — unsent</span>
-                      <span className="block text-xs text-zinc-300">{draft.body}</span>
+                      <span className="block text-sm font-bold sleeves-hud-text">Draft to {draft.to} — unsent</span>
+                      <span className="block text-xs sleeves-hud-soft">{draft.body}</span>
                     </span>
                     <button type="button" className="sleeves-chip"
                       onClick={() => applySocial(deleteMessageDraft(socialDaily, draft.to))}>Delete draft</button>
@@ -786,9 +786,9 @@ export const GuildSocial: React.FC<GuildSocialProps> = ({
               {socialView.notices.map((notice) => (
                 <li key={notice.id} className="sleeves-row">
                   <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-bold text-white">{notice.title} · {notice.date} · {notice.read ? 'read' : 'unread'}</span>
-                    <span className="block text-xs leading-relaxed text-zinc-300">{notice.body}</span>
-                    <span className="block text-[11px] text-zinc-400">Source: bundled with this build — not a live post.</span>
+                    <span className="block text-sm font-bold sleeves-hud-text">{notice.title} · {notice.date} · {notice.read ? 'read' : 'unread'}</span>
+                    <span className="block text-xs leading-relaxed sleeves-hud-soft">{notice.body}</span>
+                    <span className="block text-[11px] sleeves-hud-muted">Source: bundled with this build — not a live post.</span>
                   </span>
                   {!notice.read && (
                     <button type="button" className="sleeves-chip"
@@ -827,15 +827,15 @@ export const GuildSocial: React.FC<GuildSocialProps> = ({
                 <button type="submit" className="sleeves-chip sleeves-chip-active">Queue gift locally</button>
                 <button type="button" className="sleeves-chip" disabled>Send gift (account required — disabled)</button>
               </div>
-              <p className="mt-2 text-[11px] text-zinc-400">{sendGift(socialDaily).message}</p>
+              <p className="mt-2 text-[11px] sleeves-hud-muted">{sendGift(socialDaily).message}</p>
             </form>
             {socialView.gifts.queue.length > 0 && (
               <ul className="sleeves-records-list">
                 {socialView.gifts.queue.map((intent, i) => (
                   <li key={`${intent.to}-${intent.giftId}-${i}`} className="sleeves-row">
                     <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-bold text-white">{intent.giftName} for {intent.to} — unsent</span>
-                      <span className="block text-xs text-zinc-300">Queued on this device; nothing deducted, credits never convert.</span>
+                      <span className="block text-sm font-bold sleeves-hud-text">{intent.giftName} for {intent.to} — unsent</span>
+                      <span className="block text-xs sleeves-hud-soft">Queued on this device; nothing deducted, credits never convert.</span>
                     </span>
                     <button type="button" className="sleeves-chip"
                       onClick={() => applySocial(removeGiftIntent(socialDaily, i))}>Remove</button>
@@ -855,8 +855,8 @@ export const GuildSocial: React.FC<GuildSocialProps> = ({
                 <li key={quest.id} className={`sleeves-row ${quest.complete ? 'sleeves-row-done' : ''}`}>
                   <span aria-hidden="true">{quest.glyph}</span>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-bold text-white">{quest.title} · {quest.progress}/{quest.target}</span>
-                    <span className="block text-xs text-zinc-300">{quest.desc} Reward: {quest.reward} (display only).</span>
+                    <span className="block text-sm font-bold sleeves-hud-text">{quest.title} · {quest.progress}/{quest.target}</span>
+                    <span className="block text-xs sleeves-hud-soft">{quest.desc} Reward: {quest.reward} (display only).</span>
                   </span>
                   <button type="button" className="sleeves-chip"
                     disabled={!quest.complete || quest.claimed}
@@ -866,14 +866,14 @@ export const GuildSocial: React.FC<GuildSocialProps> = ({
                 </li>
               ))}
             </ul>
-            <p className="mt-2 text-[11px] text-zinc-400">
+            <p className="mt-2 text-[11px] sleeves-hud-muted">
               Completed {socialView.dailyQuests.completedCount}/3 today · {socialView.dailyQuests.totalCompleted} total · {socialView.dailyQuests.totalClaimed} plaques claimed.
             </p>
             <DailyLoginPanel state={dailyLogin} onClaim={onClaimDailyLogin} notice={dailyLoginNotice} />
           </section>
         )}
 
-        <p className="mt-4 text-[11px] leading-relaxed text-zinc-400">
+        <p className="mt-4 text-[11px] leading-relaxed sleeves-hud-muted">
           Guild, friends, party plans, drafts, gift queues and daily quests travel with Export save from the main menu. The four Sleeve
           domains stay Wind, Water, Earth and Fire — Cipher is a distinct ally, not a
           domain — and nothing here changes gameplay.

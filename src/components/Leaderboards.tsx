@@ -116,7 +116,7 @@ export const Leaderboards: React.FC<LeaderboardsProps> = ({
           <div>
             <div className="sleeves-kicker">Guild Records • This Device Only</div>
             <h2 id="records-title" className="sleeves-heading mt-1">{t('common.records')}</h2>
-            <p className="mt-1 max-w-xl text-xs leading-relaxed text-zinc-300">
+            <p className="mt-1 max-w-xl text-xs leading-relaxed sleeves-hud-soft">
               Your personal bests, Boss Rush runs, Arena matches and Raid attempts, with a
               replay and ghost for every finished fight. There is no global leaderboard yet — these boards are
               yours alone, and display points grant nothing.
@@ -173,8 +173,8 @@ export const Leaderboards: React.FC<LeaderboardsProps> = ({
                 <li key={row.id} className={`sleeves-row ${row.empty ? 'sleeves-records-empty-row' : 'sleeves-row-done'}`}>
                   <Trophy className="h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
                   <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-bold text-white">{row.label}</span>
-                    <span className="block text-xs text-zinc-300">{row.detail}</span>
+                    <span className="block text-sm font-bold sleeves-hud-text">{row.label}</span>
+                    <span className="block text-xs sleeves-hud-soft">{row.detail}</span>
                   </span>
                   <span className="sleeves-arena-points">{row.value}</span>
                 </li>
@@ -197,7 +197,7 @@ export const Leaderboards: React.FC<LeaderboardsProps> = ({
             className="mt-4"
           >
             <div className="flex flex-wrap items-center gap-2">
-              <label htmlFor="boss-sort" className="text-xs text-zinc-400">Sort runs</label>
+              <label htmlFor="boss-sort" className="text-xs sleeves-hud-muted">Sort runs</label>
               <select
                 id="boss-sort"
                 value={bossSort}
@@ -208,7 +208,7 @@ export const Leaderboards: React.FC<LeaderboardsProps> = ({
                   <option key={s.id} value={s.id}>{s.label}</option>
                 ))}
               </select>
-              <span className="text-xs text-zinc-400" role="status">
+              <span className="text-xs sleeves-hud-muted" role="status">
                 {bossBest.runs} runs · {bossBest.clears} clears
                 {bossBest.bestTimeMs !== null ? ` · best clear ${formatRunTime(bossBest.bestTimeMs)}` : ''}
               </span>
@@ -225,11 +225,11 @@ export const Leaderboards: React.FC<LeaderboardsProps> = ({
                   <li key={entry.id} className={`sleeves-row ${entry.completed ? 'sleeves-row-done' : ''}`}>
                     <span className="sleeves-arena-rung-no" aria-hidden="true">{i + 1}</span>
                     <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-bold text-white">
+                      <span className="block text-sm font-bold sleeves-hud-text">
                         Rank {entry.rank} · {entry.bossesCleared}/{entry.totalBosses} bosses
                         {entry.completed ? ' · Cleared' : ''}
                       </span>
-                      <span className="block text-xs text-zinc-300">
+                      <span className="block text-xs sleeves-hud-soft">
                         {formatRecordDate(entry.at, formatDate)} · {formatNumber(entry.displayPoints)} display pts
                       </span>
                     </span>
@@ -252,7 +252,7 @@ export const Leaderboards: React.FC<LeaderboardsProps> = ({
             className="mt-4"
           >
             <div className="flex flex-wrap items-center gap-2">
-              <label htmlFor="arena-sort" className="text-xs text-zinc-400">Sort matches</label>
+              <label htmlFor="arena-sort" className="text-xs sleeves-hud-muted">Sort matches</label>
               <select
                 id="arena-sort"
                 value={arenaSort}
@@ -263,7 +263,7 @@ export const Leaderboards: React.FC<LeaderboardsProps> = ({
                   <option key={s.id} value={s.id}>{s.label}</option>
                 ))}
               </select>
-              <span className="text-xs text-zinc-400" role="status">
+              <span className="text-xs sleeves-hud-muted" role="status">
                 {formatNumber(ladder.points)} pts · {ladder.wins}W–{ladder.losses}L
               </span>
             </div>
@@ -279,11 +279,11 @@ export const Leaderboards: React.FC<LeaderboardsProps> = ({
                   <li key={entry.id} className={`sleeves-row ${entry.won ? 'sleeves-row-done' : ''}`}>
                     <span className="sleeves-arena-rung-no" aria-hidden="true">{i + 1}</span>
                     <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-bold text-white">
+                      <span className="block text-sm font-bold sleeves-hud-text">
                         Rung {entry.rung} · {entry.rungTitle} — {entry.won ? 'Won' : 'Lost'}
                         {entry.newlyCleared ? ' · First clear' : ''}
                       </span>
-                      <span className="block text-xs text-zinc-300">
+                      <span className="block text-xs sleeves-hud-soft">
                         {formatRecordDate(entry.at, formatDate)} · HP {entry.p1Hp} left · best combo ×{entry.bestCombo}
                         {' '}· {entry.timerLeft}s on the clock
                       </span>
@@ -305,7 +305,7 @@ export const Leaderboards: React.FC<LeaderboardsProps> = ({
             className="mt-4"
           >
             <div className="flex flex-wrap items-center gap-2">
-              <label htmlFor="raid-sort" className="text-xs text-zinc-400">Sort attempts</label>
+              <label htmlFor="raid-sort" className="text-xs sleeves-hud-muted">Sort attempts</label>
               <select
                 id="raid-sort"
                 value={raidSort}
@@ -316,7 +316,7 @@ export const Leaderboards: React.FC<LeaderboardsProps> = ({
                   <option key={sortDef.id} value={sortDef.id}>{sortDef.label}</option>
                 ))}
               </select>
-              <span className="text-xs text-zinc-400" role="status">
+              <span className="text-xs sleeves-hud-muted" role="status">
                 {totalRaidClears(raidRecords)} raid clears on this device
               </span>
             </div>
@@ -332,11 +332,11 @@ export const Leaderboards: React.FC<LeaderboardsProps> = ({
                   <li key={entry.id} className={`sleeves-row ${entry.completed ? 'sleeves-row-done' : ''}`}>
                     <span className="sleeves-arena-rung-no" aria-hidden="true">{i + 1}</span>
                     <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-bold text-white">
+                      <span className="block text-sm font-bold sleeves-hud-text">
                         {entry.raidTitle} · Rank {entry.rank} · {entry.phasesCleared}/{entry.totalPhases} phases
                         {entry.completed ? ' · Cleared' : ''}
                       </span>
-                      <span className="block text-xs text-zinc-300">
+                      <span className="block text-xs sleeves-hud-soft">
                         {formatRecordDate(entry.at, formatDate)} · {difficultyProfile(entry.difficulty).label}
                         {entry.ngTier > 0 ? ` · NG+${entry.ngTier}` : ''}
                         {' '}· {formatNumber(entry.displayPoints)} display pts
@@ -370,7 +370,7 @@ export const Leaderboards: React.FC<LeaderboardsProps> = ({
                 <Ghost className="h-3.5 w-3.5" aria-hidden="true" />
                 Ghost racer {ghostEnabled ? 'on' : 'off'}
               </button>
-              <span className="max-w-md text-[11px] leading-relaxed text-zinc-400">
+              <span className="max-w-md text-[11px] leading-relaxed sleeves-hud-muted">
                 When on, your best recorded run of the same Arena rung, Boss Rush boss or
                 Raid phase races
                 beside you as a hologram. Display only — it cannot hit or block you.
@@ -414,10 +414,10 @@ export const Leaderboards: React.FC<LeaderboardsProps> = ({
                   <li key={replay.id} className="sleeves-row">
                     <Ghost className="h-4 w-4 shrink-0 text-cyan-300" aria-hidden="true" />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-bold text-white">
+                      <span className="block truncate text-sm font-bold sleeves-hud-text">
                         {replayLabel(replay)}
                       </span>
-                      <span className="block text-xs text-zinc-300">
+                      <span className="block text-xs sleeves-hud-soft">
                         {replay.result.winner === 'p1' ? 'Victory' : 'Defeat'}
                         {' '}· {replay.result.p1Wins}–{replay.result.p2Wins} rounds
                         {' '}· {formatRunTime(replay.durationMs)}
@@ -453,7 +453,7 @@ export const Leaderboards: React.FC<LeaderboardsProps> = ({
                 ))}
               </ul>
             )}
-            <p className="mt-3 text-[11px] leading-relaxed text-zinc-400">
+            <p className="mt-3 text-[11px] leading-relaxed sleeves-hud-muted">
               Replays keep the match seed, your 60 Hz input log and 10 Hz ghost frames.
               Playback follows the recorded ghost frames, so it shows the match exactly as it
               happened. Imported replays are validated and checksum-checked; a replay can
@@ -467,7 +467,7 @@ export const Leaderboards: React.FC<LeaderboardsProps> = ({
           <button type="button" onClick={handleClear} className="sleeves-chip inline-flex items-center gap-1.5">
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Clear history
           </button>
-          <span className="text-[11px] text-zinc-400">
+          <span className="text-[11px] sleeves-hud-muted">
             Clears run/match history only. Personal-best totals and replays stay.
             Records also travel with Export save from the main menu.
           </span>

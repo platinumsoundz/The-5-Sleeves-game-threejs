@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import {
   Swords, Compass, UserCog, Volume2, VolumeX, Music, Download, Upload,
   GraduationCap, Trophy, Skull, Crown, Ghost, Shirt, Users, Shield,
-  Store, Home, Car, Fish, Ticket, Gamepad2, Keyboard, Smartphone,
+  Store, Home, Car, Fish, Ticket, Gamepad2, Keyboard,
+  Mouse, Smartphone,
   Settings, BookOpen, Calendar, ArrowLeft, ChevronRight,
 } from 'lucide-react';
 import { GameMode, MusicTrackId } from '../types/game';
@@ -110,7 +111,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   const { t } = useI18n();
 
   const inputLabel =
-    activeInput === 'gamepad' ? 'Controller' : activeInput === 'touch' ? 'Touch' : 'Keyboard';
+    activeInput === 'gamepad' ? 'Controller' : activeInput === 'touch' ? 'Touch' : activeInput === 'mouse' ? 'Mouse' : 'Keyboard';
 
   return (
     <div
@@ -142,6 +143,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               <span className="opacity-50" aria-hidden="true"> · </span>
               {activeInput === 'gamepad' ? <Gamepad2 className="h-3.5 w-3.5" aria-hidden="true" />
                 : activeInput === 'touch' ? <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+                : activeInput === 'mouse' ? <Mouse className="h-3.5 w-3.5" aria-hidden="true" />
                 : <Keyboard className="h-3.5 w-3.5" aria-hidden="true" />}
               {inputLabel}
             </span>

@@ -81,22 +81,22 @@ export const SleeveScreen: React.FC<Props> = ({
         className="sleeves-glass sleeves-circuit relative z-10 max-h-[92dvh] w-full max-w-3xl overflow-y-auto rounded-2xl p-4 shadow-2xl sm:aspect-[16/10] sm:p-5"
         style={{ borderColor: theme, boxShadow: `0 0 32px ${theme}55` }}
       >
-        <div className="flex items-start justify-between gap-3 border-b border-zinc-800 pb-3">
+        <div className="flex items-start justify-between gap-3 border-b sleeves-hud-border pb-3">
           <div>
             <h3 id="sleeve-screen-title" className="sleeves-heading" style={{ color: theme }}>
               Sleeve Screen — {stats.activeDomain === 'cipher' ? 'Wind' : stats.activeDomain}
             </h3>
-            <p className="text-xs text-zinc-400">
+            <p className="text-xs sleeves-hud-muted">
               {SLEEVE_SCREEN.form} · {SLEEVE_SCREEN.aspect} · Ajaye: blue Sleeve, LEFT forearm only ·
               Lv {stats.level} · {stats.coins} shards · Tower {stats.towerStabilized ? 'stabilised (Rebind stabilises, does not fix)' : 'unstable'}
             </p>
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs sleeves-hud-muted">
               Blueprint A disc r{CANON.discRadius} · four domains Wind/Water/Earth/Fire · Dark is not a domain ·
               Cipher {cipherAvailable(stats.towerStabilized) ? 'available (first tower stabilised)' : 'appears after the first tower'}
             </p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close Sleeve Screen"
-            className="flex min-h-11 min-w-11 items-center justify-center rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-white">
+            className="flex min-h-11 min-w-11 items-center justify-center rounded-lg p-1.5 sleeves-hud-muted sleeves-hud-hover-track sleeves-hud-hover-text">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -118,7 +118,7 @@ export const SleeveScreen: React.FC<Props> = ({
             <button type="button" className="sleeves-chip mb-3" onClick={() => setApp(null)}>← Apps</button>
             {app === 'navigation' && (
               <section aria-label="Blueprint A navigation and travel">
-                <label className="text-xs text-zinc-300" htmlFor="sleeve-waypoint">Waypoint (exact Blueprint A coords, vector map — concept art is not navigation)</label>
+                <label className="text-xs sleeves-hud-soft" htmlFor="sleeve-waypoint">Waypoint (exact Blueprint A coords, vector map — concept art is not navigation)</label>
                 <select id="sleeve-waypoint" className="sleeves-select mt-1 w-full" value={waypointId}
                   onChange={(e) => { setWaypointId(e.target.value); nav.setWaypoint(e.target.value); }}>
                   {nav.listWaypoints().map((w) => (
@@ -127,11 +127,11 @@ export const SleeveScreen: React.FC<Props> = ({
                     </option>
                   ))}
                 </select>
-                <p className="mt-3 text-sm text-zinc-200">
+                <p className="mt-3 text-sm sleeves-hud-text">
                   From Training Yard (0, 0): {Math.round(guidance.distance)} units {guidance.cardinal}
                   {' '}({guidance.bearingDeg.toFixed(0)}°) · route {suggestedRoute({ x: 0, z: 0 }, target).map((p) => `(${p.x}, ${p.z})`).join(' → ')}
                 </p>
-                <p className="text-xs text-zinc-400">
+                <p className="text-xs sleeves-hud-muted">
                   Walk {(times.walkSec / 60).toFixed(1)} min · sprint-cycle road {(times.sprintCycleRoadSec / 60).toFixed(1)} min ·
                   mount gallop {(times.mountGallopSec / 60).toFixed(1)} min · car cruise {(times.carCruiseSec / 60).toFixed(1)} min
                   {' '}(proposals, scale kept, not playtested)
@@ -150,9 +150,9 @@ export const SleeveScreen: React.FC<Props> = ({
                     const uri = resolveMediaUri(e, surface);
                     const blocked = mediaBlockReason(e, surface);
                     return (
-                      <li key={`${e.section}-${e.id}-${e.title}`} className="flex flex-wrap items-center gap-2 text-sm text-zinc-200">
+                      <li key={`${e.section}-${e.id}-${e.title}`} className="flex flex-wrap items-center gap-2 text-sm sleeves-hud-text">
                         <span className="font-semibold">{e.title}</span>
-                        <span className="text-xs text-zinc-400">{e.section} · {e.id}</span>
+                        <span className="text-xs sleeves-hud-muted">{e.section} · {e.id}</span>
                         {e.section === 'radio' && e.fallbackTrack && (
                           <button type="button" className="sleeves-chip" onClick={() => {
                             onMusicTrackChange(e.fallbackTrack as MusicTrackId);
@@ -170,7 +170,7 @@ export const SleeveScreen: React.FC<Props> = ({
                     );
                   })}
                 </ul>
-                {notice && <p className="mt-2 text-xs text-zinc-300" role="status">{notice}</p>}
+                {notice && <p className="mt-2 text-xs sleeves-hud-soft" role="status">{notice}</p>}
               </section>
             )}
             {app === 'developer' && (
@@ -178,8 +178,8 @@ export const SleeveScreen: React.FC<Props> = ({
                 {host.devTools.visible ? host.devTools.commands.map((c) => (
                   <button key={c.id} type="button" className="sleeves-chip m-1"
                     onClick={() => setNotice(host.devTools.run(c.id).message)}>{c.label}</button>
-                )) : <p className="text-sm text-zinc-300">Developer Settings hidden: host has not gated this user in.</p>}
-                {notice && <p className="mt-2 text-xs text-zinc-300" role="status">{notice}</p>}
+                )) : <p className="text-sm sleeves-hud-soft">Developer Settings hidden: host has not gated this user in.</p>}
+                {notice && <p className="mt-2 text-xs sleeves-hud-soft" role="status">{notice}</p>}
               </section>
             )}
           </div>

@@ -17,6 +17,7 @@ import {
   X,
   Gamepad2,
   Keyboard,
+  Mouse,
 } from 'lucide-react';
 import {
   AtmospherePreset,
@@ -64,6 +65,8 @@ interface FightingHUDProps {
     stageId: FightingStageId,
   ) => void;
   onTriggerAction: (a: FightActionTrigger) => void;
+  /** Hold-to-block for pointer users (mouse bar had no block control). */
+  onHeldBlock?: (down: boolean) => void;
   onBackToMenu: () => void;
   arenaResult?: { pointsEarned: number; newlyCleared: boolean; champion: boolean; rankTitle: string } | null;
   onArenaNext?: () => void;
@@ -91,6 +94,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
   onStageChange,
   onStartMatch,
   onTriggerAction,
+  onHeldBlock,
   onBackToMenu,
   arenaResult = null,
   onArenaNext,
@@ -109,6 +113,8 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
   const [selectTab, setSelectTab] = useState<SelectTab>('match');
   const [movesOpen, setMovesOpen] = useState(false);
   const [deckOpen, setDeckOpen] = useState(false);
+  const [blockHeld, setBlockHeld] = useState(false);
+  const setBlock = (down: boolean) => { setBlockHeld(down); onHeldBlock?.(down); };
   const { t, formatNumber, formatPercent } = useI18n();
   const announce = useAnnounce();
   const movesRef = useRef<HTMLDivElement | null>(null);
@@ -186,7 +192,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                     className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
                       vsMode === 'arcade'
                         ? 'border-amber-300 bg-amber-950/45 text-amber-200'
-                        : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted hover:text-white'
+                        : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted sleeves-hud-hover-text'
                     }`}
                   >
                     <Trophy className="h-3.5 w-3.5 shrink-0" />
@@ -198,7 +204,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                     className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
                       vsMode === 'ai'
                         ? 'border-emerald-300 bg-emerald-950/45 text-emerald-200'
-                        : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted hover:text-white'
+                        : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted sleeves-hud-hover-text'
                     }`}
                   >
                     <Cpu className="h-3.5 w-3.5 shrink-0" />
@@ -210,7 +216,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                     className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
                       vsMode === 'local-2p'
                         ? 'border-purple-300 bg-purple-950/45 text-purple-200'
-                        : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted hover:text-white'
+                        : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted sleeves-hud-hover-text'
                     }`}
                   >
                     <Users className="h-3.5 w-3.5 shrink-0" />
@@ -222,7 +228,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                     className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
                       vsMode === 'training'
                         ? 'border-sky-300 bg-sky-950/45 text-sky-200'
-                        : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted hover:text-white'
+                        : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted sleeves-hud-hover-text'
                     }`}
                   >
                     <Dumbbell className="h-3.5 w-3.5 shrink-0" />
@@ -330,7 +336,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                         className={`min-h-11 rounded-xl border px-3 py-2 text-left text-xs font-bold transition ${
                           stageId === st.id
                             ? 'border-emerald-300 bg-emerald-950/50 text-emerald-200'
-                            : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted hover:text-white'
+                            : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted sleeves-hud-hover-text'
                         }`}
                       >
                         {st.name}
@@ -380,7 +386,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                       className={`flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold ${
                         rainEnabled
                           ? 'border-sky-300 bg-sky-950/45 text-sky-200'
-                          : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted hover:text-white'
+                          : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted sleeves-hud-hover-text'
                       }`}
                     >
                       <CloudRain className="h-4 w-4" />
@@ -397,7 +403,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                   <div className="font-bold text-cyan-300">Keyboard 6-Button</div>
                   <p className="sleeves-hud-muted">Punches: [J] Light · [I] Medium · [K] Heavy</p>
                   <p className="sleeves-hud-muted">Kicks: [N] Light · [M] Medium · [,] Heavy</p>
-                  <p className="sleeves-hud-muted">Throw [U] · Slam [X] · EX [L] · Super [H/O] · Dash [Shift]</p>
+                  <p className="sleeves-hud-muted">Throw{activeInput === 'mouse' ? '' : ' [U]'} · Slam{activeInput === 'mouse' ? '' : ' [X]'} · EX{activeInput === 'mouse' ? '' : ' [L]'} · Super{activeInput === 'mouse' ? '' : ' [H/O]'} · Dash{activeInput === 'mouse' ? '' : ' [Shift]'}</p>
                 </div>
                 <div className="sleeves-setting-row block space-y-1">
                   <div className="font-bold text-amber-300">Controller &amp; Touch</div>
@@ -718,30 +724,30 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
       {!touchUi && (
         <div className="mx-auto flex w-full max-w-5xl flex-col items-center gap-1.5">
           {deckOpen && (
-            <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 rounded-xl sleeves-gta-glass p-2 shadow-xl">
+            <div className="sleeves-hud-panel pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 rounded-xl sleeves-gta-glass p-2 shadow-xl">
               <button type="button" onClick={() => onTriggerAction('lp')} className="min-h-11 rounded-lg border border-sky-500/40 sleeves-hud-inset px-2.5 py-1.5 text-xs font-bold text-sky-200 hover:border-sky-400">
-                LP {activeInput === 'gamepad' ? '[X]' : '[J]'}
+                LP {activeInput === 'gamepad' ? '[X]' : activeInput === 'mouse' ? '' : '[J]'}
               </button>
               <button type="button" onClick={() => onTriggerAction('mp')} className="min-h-11 rounded-lg border border-amber-500/40 sleeves-hud-inset px-2.5 py-1.5 text-xs font-bold text-amber-200 hover:border-amber-400">
-                MP {activeInput === 'gamepad' ? '[Y]' : '[I]'}
+                MP {activeInput === 'gamepad' ? '[Y]' : activeInput === 'mouse' ? '' : '[I]'}
               </button>
               <button type="button" onClick={() => onTriggerAction('hp')} className="min-h-11 rounded-lg border border-rose-500/40 sleeves-hud-inset px-2.5 py-1.5 text-xs font-bold text-rose-200 hover:border-rose-400">
-                HP {activeInput === 'gamepad' ? '[RB]' : '[K]'}
+                HP {activeInput === 'gamepad' ? '[RB]' : activeInput === 'mouse' ? '' : '[K]'}
               </button>
               <button type="button" onClick={() => onTriggerAction('lk')} className="min-h-11 rounded-lg border border-sky-500/40 sleeves-hud-inset px-2.5 py-1.5 text-xs font-bold text-sky-200 hover:border-sky-400">
-                LK {activeInput === 'gamepad' ? '[A]' : '[N]'}
+                LK {activeInput === 'gamepad' ? '[A]' : activeInput === 'mouse' ? '' : '[N]'}
               </button>
               <button type="button" onClick={() => onTriggerAction('mk')} className="min-h-11 rounded-lg border border-amber-500/40 sleeves-hud-inset px-2.5 py-1.5 text-xs font-bold text-amber-200 hover:border-amber-400">
-                MK {activeInput === 'gamepad' ? '[B]' : '[M]'}
+                MK {activeInput === 'gamepad' ? '[B]' : activeInput === 'mouse' ? '' : '[M]'}
               </button>
               <button type="button" onClick={() => onTriggerAction('hk')} className="min-h-11 rounded-lg border border-rose-500/40 sleeves-hud-inset px-2.5 py-1.5 text-xs font-bold text-rose-200 hover:border-rose-400">
-                HK {activeInput === 'gamepad' ? '[RT]' : '[,]'}
+                HK {activeInput === 'gamepad' ? '[RT]' : activeInput === 'mouse' ? '' : '[,]'}
               </button>
               <button type="button" onClick={() => onTriggerAction('throw')} className="min-h-11 rounded-lg border border-rose-500/40 bg-rose-950/40 px-2.5 py-1.5 text-xs font-semibold text-rose-200 hover:border-rose-400">
-                Throw [U]
+                Throw{activeInput === 'mouse' ? '' : ' [U]'}
               </button>
               <button type="button" onClick={() => onTriggerAction('launcher')} className="min-h-11 rounded-lg border border-orange-500/40 bg-orange-950/40 px-2.5 py-1.5 text-xs font-semibold text-orange-200 hover:border-orange-400">
-                Slam [X]
+                Slam{activeInput === 'mouse' ? '' : ' [X]'}
               </button>
               <button
                 type="button"
@@ -749,7 +755,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                 disabled={fightState.p1Energy < 35}
                 className="flex min-h-11 items-center gap-1 rounded-lg border border-sky-500/50 bg-sky-950/50 px-2.5 py-1.5 text-xs font-semibold text-sky-200 hover:border-sky-400 disabled:opacity-40"
               >
-                <Zap className="h-3.5 w-3.5" /> EX [L]
+                <Zap className="h-3.5 w-3.5" /> EX{activeInput === 'mouse' ? '' : ' [L]'}
               </button>
               <button
                 type="button"
@@ -761,24 +767,34 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                     : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted'
                 }`}
               >
-                <Flame className="h-3.5 w-3.5" /> SUPER
+                <Flame className="h-3.5 w-3.5" /> SUPER{activeInput === 'gamepad' ? ' [R3]' : activeInput === 'mouse' ? '' : ' [H]'}
               </button>
               <button type="button" onClick={() => onTriggerAction('dash')} className="min-h-11 rounded-lg border sleeves-hud-border sleeves-hud-inset px-2.5 py-1.5 text-xs font-semibold sleeves-hud-soft hover:border-cyan-400">
-                Dash
+                Dash{activeInput === 'gamepad' ? ' [LT]' : activeInput === 'mouse' ? '' : ' [Shift]'}
               </button>
               <button type="button" onClick={() => onTriggerAction('jump')} className="min-h-11 rounded-lg border sleeves-hud-border sleeves-hud-inset px-2.5 py-1.5 text-xs font-semibold sleeves-hud-soft hover:border-sky-400">
-                Jump
+                Jump{activeInput === 'gamepad' ? ' [D-Up]' : activeInput === 'mouse' ? '' : ' [W]'}
               </button>
-              <div className="hidden items-center gap-1 px-1.5 text-[11px] sleeves-hud-muted lg:flex">
-                <Shield className="h-3.5 w-3.5" /> {activeInput === 'gamepad' ? 'LB Block' : 'Hold S Block'}
-              </div>
+              <button
+                type="button"
+                aria-pressed={blockHeld}
+                aria-label="Hold to block"
+                onPointerDown={() => setBlock(true)}
+                onPointerUp={() => setBlock(false)}
+                onPointerLeave={() => blockHeld && setBlock(false)}
+                onPointerCancel={() => blockHeld && setBlock(false)}
+                onBlur={() => blockHeld && setBlock(false)}
+                className={`flex min-h-11 items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${blockHeld ? 'border-cyan-400 sleeves-hud-inset text-cyan-200' : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-text hover:border-cyan-500/50'}`}
+              >
+                <Shield className="h-3.5 w-3.5" /> {activeInput === 'gamepad' ? 'LB Block' : activeInput === 'mouse' ? 'Hold Block' : 'Hold S Block'}
+              </button>
             </div>
           )}
 
           <div className="pointer-events-auto flex items-center gap-1.5 rounded-2xl sleeves-gta-glass px-2.5 py-1">
             <span className="inline-flex items-center gap-1 px-1 text-[10px] font-bold uppercase text-cyan-200">
-              {activeInput === 'gamepad' ? <Gamepad2 className="h-3.5 w-3.5" aria-hidden="true" /> : <Keyboard className="h-3.5 w-3.5" aria-hidden="true" />}
-              {activeInput === 'gamepad' ? 'Pad' : '6-Btn'}
+              {activeInput === 'gamepad' ? <Gamepad2 className="h-3.5 w-3.5" aria-hidden="true" /> : activeInput === 'mouse' ? <Mouse className="h-3.5 w-3.5" aria-hidden="true" /> : <Keyboard className="h-3.5 w-3.5" aria-hidden="true" />}
+              {activeInput === 'gamepad' ? 'Pad' : activeInput === 'mouse' ? 'Mouse' : '6-Btn'}
             </span>
             <button
               type="button"
@@ -811,7 +827,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
             <button
               type="button"
               onClick={onBackToMenu}
-              className="flex min-h-11 items-center gap-1 rounded-xl border sleeves-hud-border sleeves-hud-inset px-2.5 py-1 text-[11px] font-semibold sleeves-hud-soft hover:text-white"
+              className="flex min-h-11 items-center gap-1 rounded-xl border sleeves-hud-border sleeves-hud-inset px-2.5 py-1 text-[11px] font-semibold sleeves-hud-soft sleeves-hud-hover-text"
             >
               <Home className="h-3.5 w-3.5" /> {t('common.menu')}
             </button>

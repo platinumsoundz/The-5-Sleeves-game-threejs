@@ -101,7 +101,7 @@ export const ArmouryPanel: React.FC<ArmouryPanelProps> = ({
             <h2 id="armoury-title" className="sleeves-heading mt-1">
               Armoury ({state.owned.length}/{ARMOUR_ITEMS.length} owned · {bonuses.equippedCount}/12 worn)
             </h2>
-            <p className="mt-1 max-w-xl text-xs leading-relaxed text-zinc-300">
+            <p className="mt-1 max-w-xl text-xs leading-relaxed sleeves-hud-soft">
               Twelve slots from head to charm. Rarity is colour and label together.
               Wind, Water, Earth and Fire are flavour and field-kit synergy only —
               no piece grants a Sleeve, Dark is a Darkness-spirit identity (spirit-AI,
@@ -208,9 +208,9 @@ export const ArmouryPanel: React.FC<ArmouryPanelProps> = ({
 
         {notice && <p role="status" className="mt-2 text-xs text-amber-300">{notice}</p>}
 
-        <div className="mt-3 grid max-h-[52vh] gap-2 overflow-y-auto pr-1">
+        <div className="mt-3 grid max-h-[52dvh] gap-2 overflow-y-auto pr-1">
           {items.length === 0 && (
-            <p className="text-xs text-zinc-300">
+            <p className="text-xs sleeves-hud-soft">
               Nothing here yet — buy from shop stock or find pieces as loot.
             </p>
           )}
@@ -230,7 +230,7 @@ export const ArmouryPanel: React.FC<ArmouryPanelProps> = ({
                 <div className="flex flex-wrap items-center gap-2">
                   <strong className="text-sm">{item.name}</strong>
                   <RarityTag rarity={item.rarity} />
-                  <span className="text-[11px] uppercase tracking-wide text-zinc-400">
+                  <span className="text-[11px] uppercase tracking-wide sleeves-hud-muted">
                     {card.slotLabel} · {card.category} · Lv {item.levelReq}
                     {card.domain ? ` · ${card.domain}` : ''}
                     {card.identity ? ' · Darkness-spirit identity' : ''}
@@ -239,7 +239,7 @@ export const ArmouryPanel: React.FC<ArmouryPanelProps> = ({
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-cyan-100">{card.statLine || 'No stat bonus'}</p>
-                <p className="mt-1 text-xs leading-relaxed text-zinc-300">{item.description}</p>
+                <p className="mt-1 text-xs leading-relaxed sleeves-hud-soft">{item.description}</p>
                 {card.enchantments.map((row) => (
                   <p key={row.id} className="mt-1 text-xs text-violet-200">
                     ✦ {row.line}
@@ -254,7 +254,7 @@ export const ArmouryPanel: React.FC<ArmouryPanelProps> = ({
                   </p>
                 ))}
                 {card.sockets > 0 && (
-                  <p className="mt-1 text-[11px] text-zinc-400">
+                  <p className="mt-1 text-[11px] sleeves-hud-muted">
                     Enchantment sockets: {card.socketsUsed}/{card.sockets} used
                   </p>
                 )}
@@ -316,7 +316,7 @@ export const ArmouryPanel: React.FC<ArmouryPanelProps> = ({
                     </button>
                   )}
                   {armourById(state.equipped[item.slot]) && !worn && card.owned && (
-                    <span className="text-[11px] text-zinc-400">
+                    <span className="text-[11px] sleeves-hud-muted">
                       Replaces {armourById(state.equipped[item.slot])?.name}
                     </span>
                   )}

@@ -138,7 +138,7 @@ export const Tutorial: React.FC<TutorialProps> = ({ initialStep, onClose, onComp
         </div>
 
         <div aria-live="polite">
-          <p id="sleeves-tutorial-body" className="mt-3 text-sm leading-relaxed text-zinc-200">
+          <p id="sleeves-tutorial-body" className="mt-3 text-sm leading-relaxed sleeves-hud-text">
             {deck === 'cards' ? `${card.glyph} ${card.body}` : current.body}
           </p>
           {deck === 'steps' && current.controls && (

@@ -208,7 +208,7 @@ export const HomeBasePanel: React.FC<HomeBasePanelProps> = ({
             <h2 id="home-base-title" className="sleeves-heading mt-1">
               Home Base ({state.placements.length} placed • {unlocked.size}/{HOME_BASE_ITEMS.length} unlocked)
             </h2>
-            <p className="mt-1 max-w-xl text-xs leading-relaxed text-zinc-300">
+            <p className="mt-1 max-w-xl text-xs leading-relaxed sleeves-hud-soft">
               Arrange structures, furnishings and decor on your settlement plot,
               unlocked from achievements, the Arena Ladder, Boss Rush and New
               Game+ prestige. Display-only: zero gameplay stats, no build cost,
@@ -371,8 +371,8 @@ export const HomeBasePanel: React.FC<HomeBasePanelProps> = ({
                   {item.glyph}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <strong className="block text-sm text-white">{item.name}</strong>
-                  <span className="block text-xs leading-relaxed text-zinc-300">{item.description}</span>
+                  <strong className="block text-sm sleeves-hud-text">{item.name}</strong>
+                  <span className="block text-xs leading-relaxed sleeves-hud-soft">{item.description}</span>
                   <span className="mt-1 block text-[11px] text-cyan-200/90">
                     {categoryLabel(item.category)} • {affinityLabel(item.affinity)} • {item.width}×{item.height} space
                     {placement ? ` • Placed at column ${placement.x + 1}, row ${placement.y + 1}` : ''}
@@ -476,7 +476,7 @@ const BaseBuildingSection: React.FC<{
 
   return (
     <section aria-label="Claim a house and base building" className="mt-6">
-      <h3 className="text-base font-bold text-white">⌂ Claim a House · Base Building</h3>
+      <h3 className="text-base font-bold sleeves-hud-text">⌂ Claim a House · Base Building</h3>
       <p className="sleeves-note mt-1">
         Claim one house plot at a Blueprint A settlement, then build floors,
         walls, furniture and nonlethal defences with Shards (in-game only;
@@ -537,7 +537,7 @@ const BaseBuildingSection: React.FC<{
                         setNotice('Choose a piece below, then choose a plot cell to build it.');
                       }
                     }}
-                    className="min-h-[44px] rounded border border-cyan-300/30 bg-zinc-900/80 text-lg text-cyan-100"
+                    className="min-h-[44px] rounded border border-cyan-300/30 sleeves-hud-inset text-lg text-cyan-100"
                   >
                     {def ? def.glyph : '·'}
                   </button>
@@ -644,7 +644,7 @@ const BaseBuildingSection: React.FC<{
               onChange={(e) => setMemberId(e.target.value)}
               placeholder="Player id for co-owner/guest"
               aria-label="Player id to add as co-owner or guest"
-              className="min-h-[44px] rounded border border-zinc-700 bg-zinc-900 px-3 text-sm text-white"
+              className="min-h-[44px] rounded border sleeves-hud-border sleeves-hud-inset px-3 text-sm sleeves-hud-text"
             />
             <button type="button" className="sleeves-chip"
               aria-label="Add the named player as co-owner (can build and upgrade)"

@@ -5,7 +5,7 @@
 // overlap or escape the safe area at phone/desktop sizes. Known drift
 // (docs/UNIVERSAL-UI-SPEC.md §7) is reported, not failed.
 import { build } from 'esbuild';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -120,9 +120,110 @@ check(m.validateButtonSize('short', 100, 44, 'primary').length === 1, '44px-tall
 const drift = [];
 const panel = src('src/components/PresentationPanel.tsx');
 if (!/fpsCap|Frame Rate|Display & Performance/.test(panel)) drift.push('PresentationPanel.tsx: no Display & Performance (FPS) / Controls section yet');
-for (const f of ['src/components/StoryHUD.tsx', 'src/components/FightingHUD.tsx', 'src/components/Minimap.tsx']) {
-  if (src(f).includes('bg-zinc-950')) drift.push(`${f}: zinc HUD panels instead of universal glass tokens`);
+// Palette roles are a hard gate, not drift: the old single-class probe
+// reported 0 drift while ~240 neutral-grey classes remained in the HUDs,
+// and ~530 more across every other panel/menu/modal. The gate now scans
+// the whole src/ tree so no surface can quietly drift back.
+const hudFiles = readdirSync(join(root, 'src'), { recursive: true })
+  .map((f) => `src/${String(f).replaceAll('\\', '/')}`)
+  .filter((f) => /\.(tsx?|css)$/.test(f))
+  .sort();
+check(hudFiles.length > 40, `palette gate scans the whole src tree (${hudFiles.length} files)`);
+
+// --- One-screen menus (platinum playtest 2026-12-16 11:08) ------------------
+// Tabs/wrap instead of long scrolling; no action hidden behind a black
+// bottom bar / Quick Settings / safe-area. h-screen (100vh) clipped the
+// bottom row behind mobile browser chrome, so the root is h-dvh and no
+// bare vh remains in UI source (dvh/svh/lvh only).
+check(src('src/App.tsx').includes('relative h-dvh w-full overflow-hidden'),
+  'app root is h-dvh w-full, not h-screen w-screen (100vh clip)');
+for (const f of hudFiles) {
+  const codeOnly = src(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  check(!/(?<!d)(?<!s)(?<!l)\dvh\b/.test(codeOnly) && !/\bh-screen\b|\bw-screen\b/.test(codeOnly),
+    `${f}: no bare vh / h-screen, dynamic viewport units only`);
 }
+check(css.includes('.sleeves-qs-exit{position:sticky;bottom:0;')
+  && src('src/components/PresentationPanel.tsx').includes('sleeves-qs-exit flex flex-col'),
+  'Quick Settings exit actions pinned at panel bottom (bottom:0, never negative)');
+check(!/position:\s*sticky;[^}]*bottom:\s*calc\(-/.test(css),
+  'no sticky bar pinned below the panel edge (negative bottom offset)');
+check(src('src/components/PauseMenu.tsx').includes('grid grid-cols-2 gap-2')
+  && src('src/components/TitleScreen.tsx').includes('grid grid-cols-2 gap-2'),
+  'pause/title actions wrap into two columns on phone/short screens');
+check((src('src/components/MainMenu.tsx').match(/grid grid-cols-2/g) || []).length >= 2
+  && src('src/components/MainMenu.tsx').includes('sleeves-no-scroll-shell'),
+  'main-menu tab grids are two columns on phone, not one long column');
+check(src('src/components/MainMenu.tsx').includes('role="tablist" aria-label="Menu sections"')
+  && src('src/components/PauseMenu.tsx').includes('role="tablist" aria-label="Pause sections"')
+  && src('src/components/PresentationPanel.tsx').includes('role="tablist"'),
+  'main menu, pause and Quick Settings are tabbed');
+check(css.includes('padding-bottom:calc(10px + env(safe-area-inset-bottom))')
+  && css.includes('max-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px)'),
+  'pinned bars and panels reserve safe-area inset');
+
+// Round 6 widened the gate from zinc to every Tailwind neutral family
+// (white/black/slate/gray/grey/neutral/stone): intentional pure white/
+// black now lives only in named roles (on-solid/marker*/letterbox).
+const NEUTRAL_UTILITY = /\b(?:text|bg|border|ring|fill|stroke|from|to|via|divide|placeholder|outline|decoration|shadow|accent|caret)-(?:white|black|slate|gray|grey|neutral|stone|zinc)\b/;
+for (const f of hudFiles) {
+  check(!/zinc/.test(src(f)) && !NEUTRAL_UTILITY.test(src(f)), `${f}: no neutral utilities, universal palette roles only`);
+}
+// Round 7: raw-hex neutrals in UI components (the utility gate cannot see
+// inline styles). World/character matter in src/game and user-selectable
+// outfit swatches are content colours, not UI surfaces, and stay exempt;
+// index.css keeps only the documented role/HC/skip/startup/matte exceptions.
+const RAW_NEUTRAL = /#(?:fff|ffffff|000|000000|27272a|52525b|a1a1aa|292524|334155|cbd5e1)\b|rgba\(255, ?255, ?255|rgba\(0, ?0, ?0/;
+const componentFiles = hudFiles.filter((f) => f.startsWith('src/components/') && f.endsWith('.tsx'));
+check(componentFiles.length > 20, `raw-hex gate scans UI components (${componentFiles.length} files)`);
+for (const f of componentFiles) {
+  const body = src(f).split('\n').filter((l) => !l.includes('OUTFIT_SWATCHES')).join('\n');
+  check(!RAW_NEUTRAL.test(body), `${f}: no raw-hex neutral UI colours, palette roles/vars only`);
+}
+check(src('src/components/CharacterStudio.tsx').includes('user-selectable content colours'),
+  'outfit swatch exception is documented in place');
+const cssRaw = css.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => !l.includes('sleeves-high-contrast')
+  && !/hud-hover-text|hud-on-solid|hud-marker|hud-stroke-marker|hud-fill-marker|hud-letterbox|hud-solid|photo-frame-letterbox|photo-caption-view|skip-link|sleeves-startup\{|launch-poster|minigames-marker|touch-btn-down/.test(l)).join('\n');
+check(!/#fff\b|#000\b|#cbd5e1\b/.test(cssRaw), 'index.css: raw white/black only in documented role/HC/skip/startup/matte exceptions');
+const hudRoles = ['sleeves-hud-text', 'sleeves-hud-soft', 'sleeves-hud-muted', 'sleeves-hud-faint',
+  'sleeves-hud-on-accent', 'sleeves-hud-track', 'sleeves-hud-inset', 'sleeves-hud-inset-soft',
+  'sleeves-hud-border', 'sleeves-hud-dot-faint', 'sleeves-hud-stroke',
+  'sleeves-hud-hover-track', 'sleeves-hud-hover-border', 'sleeves-hud-hover-text',
+  'sleeves-hud-deep', 'sleeves-hud-scrim-soft', 'sleeves-hud-stroke-soft',
+  'sleeves-hud-fill-inset', 'sleeves-hud-morality-gradient',
+  'sleeves-hud-on-solid', 'sleeves-hud-marker', 'sleeves-hud-marker-soft',
+  'sleeves-hud-stroke-marker', 'sleeves-hud-fill-marker', 'sleeves-hud-letterbox'];
+const hudSrc = hudFiles.map((f) => src(f)).join('\n');
+for (const role of hudRoles) {
+  check(css.includes(`.${role}`), `index.css defines .${role}`);
+  check(hudSrc.includes(role), `${role} is used by a surface (no dead role)`);
+}
+check(css.includes('.sleeves-high-contrast .sleeves-hud-muted') && css.includes('.sleeves-high-contrast .sleeves-hud-deep'), 'high-contrast covers palette roles');
+check(/forced-colors[\s\S]*?\.sleeves-hud-muted/.test(css) && /forced-colors[\s\S]*?\.sleeves-hud-stroke-soft/.test(css), 'forced-colors covers palette roles');
+// Round 9: mouse modality must not fall through to the keyboard badge
+// (viewport-fit checkpoint caveat). Every activeInput badge names mouse.
+for (const f of ['src/components/MainMenu.tsx', 'src/components/FightingHUD.tsx',
+  'src/components/PauseMenu.tsx', 'src/components/StoryHUD.tsx']) {
+  check(src(f).includes("activeInput === 'mouse' ? <Mouse"), `${f}: mouse modality shows Mouse icon, not Keyboard`);
+}
+check(src('src/components/MainMenu.tsx').includes("activeInput === 'mouse' ? 'Mouse' : 'Keyboard'"),
+  'MainMenu input label names Mouse for mouse modality');
+check(src('src/components/FightingHUD.tsx').includes("activeInput === 'mouse' ? 'Mouse' : '6-Btn'")
+  && (src('src/components/FightingHUD.tsx').match(/activeInput === 'mouse' \? ''/g) || []).length === 17,
+  'FightingHUD badge names Mouse and hides keyboard key hints for mouse (buttons clickable)');
+// Round 10: mouse fight bar had no block control and fell through to the
+// keyboard 'Hold S Block' hint; SUPER/Dash/Jump lacked hint parity.
+check(src('src/components/FightingHUD.tsx').includes("activeInput === 'mouse' ? 'Hold Block' : 'Hold S Block'")
+  && src('src/components/FightingHUD.tsx').includes('onHeldBlock?.(down)')
+  && src('src/components/FightingHUD.tsx').includes('aria-label="Hold to block"'),
+  'FightingHUD mouse bar has a real hold-to-block button, not a Hold S hint');
+check(src('src/App.tsx').includes("onHeldBlock={(down) => handleTouchHeld('block', down)}"),
+  'App wires FightingHUD hold-block into the engine held-block path');
+check(src('src/components/FightingHUD.tsx').includes("SUPER{activeInput === 'gamepad' ? ' [R3]'")
+  && src('src/components/FightingHUD.tsx').includes("Dash{activeInput === 'gamepad' ? ' [LT]'")
+  && src('src/components/FightingHUD.tsx').includes("Jump{activeInput === 'gamepad' ? ' [D-Up]'"),
+  'FightingHUD SUPER/Dash/Jump carry modality hint parity with the 6-button row');
+check(src('src/components/PauseMenu.tsx').includes("'Mouse Active'") && src('src/components/PauseMenu.tsx').includes("'Keyboard Active'"),
+  'PauseMenu badge distinguishes Mouse Active from Keyboard Active');
 if (/\.sleeves-pause-btn\{[^}]*top:56%/.test(css)) drift.push('index.css: pause chip right-middle, spec is top-right');
 console.log(`drift (${drift.length}, coordinator):`);
 for (const d of drift) console.log(`  - ${d}`);

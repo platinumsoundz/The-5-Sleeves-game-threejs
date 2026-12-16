@@ -120,7 +120,7 @@ export const Raid: React.FC<RaidProps> = ({
               <h2 id="raid-results-title" className="sleeves-heading mt-1">
                 {result.completed ? `${resultRaid.title} — Raid Cleared` : `${resultRaid.title} — Raid Wipe`}
               </h2>
-              <p className="mt-1 max-w-xl text-xs leading-relaxed text-zinc-300">
+              <p className="mt-1 max-w-xl text-xs leading-relaxed sleeves-hud-soft">
                 {result.completed
                   ? `Every phase fell in one attempt on ${difficultyProfile(result.difficulty).label}${result.ngTier > 0 ? ` · NG+${result.ngTier}` : ''}. Display title: ${result.rewardTitle}.`
                   : `You cleared ${result.phasesCleared} of ${result.totalPhases} phases before the wipe. Party tactics recharge together — time the volley and the patch.`}
@@ -162,8 +162,8 @@ export const Raid: React.FC<RaidProps> = ({
                 >
                   <span className="sleeves-arena-rung-no" aria-hidden="true">{phase.phase}</span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-bold text-white">{phase.title}</span>
-                    <span className="block text-xs text-zinc-300">
+                    <span className="block truncate text-sm font-bold sleeves-hud-text">{phase.title}</span>
+                    <span className="block text-xs sleeves-hud-soft">
                       {cleared
                         ? `✓ Cleared at ${formatRunTime(splitsMs[i] ?? result.elapsedMs)} • ${domainLabel(phase.attunement)} attunement`
                         : stoppedHere
@@ -214,7 +214,7 @@ export const Raid: React.FC<RaidProps> = ({
             </button>
           </div>
 
-          <p className="mt-3 text-[11px] leading-relaxed text-zinc-400">
+          <p className="mt-3 text-[11px] leading-relaxed sleeves-hud-muted">
             Display points, titles and ranks are a record on this device only — they grant
             nothing and never convert to credits or any paid balance. The final phase replay
             is in Records &amp; Replays.
@@ -241,7 +241,7 @@ export const Raid: React.FC<RaidProps> = ({
             <h2 id="raid-title" className="sleeves-heading mt-1">
               3D Arena Boss Gauntlet · Three Phases
             </h2>
-            <p className="mt-1 max-w-xl text-xs leading-relaxed text-zinc-300">
+            <p className="mt-1 max-w-xl text-xs leading-relaxed sleeves-hud-soft">
               {raid.description} Runs inside the 3D Fighting Minigame stage with temporary Raid squad
               buffs (they never carry into Open World). {raid.recommended}
             </p>
@@ -281,7 +281,7 @@ export const Raid: React.FC<RaidProps> = ({
         {bestSummary}
 
         <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Choose your fighter">
-          <span className="text-xs text-zinc-400">Fighter:</span>
+          <span className="text-xs sleeves-hud-muted">Fighter:</span>
           <button
             type="button"
             aria-pressed={!useCustom}
@@ -316,7 +316,7 @@ export const Raid: React.FC<RaidProps> = ({
         )}
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <label htmlFor="raid-difficulty" className="text-xs text-zinc-400">Difficulty:</label>
+          <label htmlFor="raid-difficulty" className="text-xs sleeves-hud-muted">Difficulty:</label>
           <select
             id="raid-difficulty"
             value={difficulty}
@@ -327,7 +327,7 @@ export const Raid: React.FC<RaidProps> = ({
               <option key={d.id} value={d.id}>{d.label}</option>
             ))}
           </select>
-          <label htmlFor="raid-ng" className="text-xs text-zinc-400">NG+ scaling:</label>
+          <label htmlFor="raid-ng" className="text-xs sleeves-hud-muted">NG+ scaling:</label>
           <select
             id="raid-ng"
             value={Math.min(ngTier, earnedNgTier)}
@@ -339,7 +339,7 @@ export const Raid: React.FC<RaidProps> = ({
               <option key={tier} value={tier}>{tier === 0 ? 'Base game' : `NG+${tier}`}</option>
             ))}
           </select>
-          <span id="raid-ng-note" className="text-[11px] text-zinc-400">
+          <span id="raid-ng-note" className="text-[11px] sleeves-hud-muted">
             {earnedNgTier > 0
               ? `Up to your earned NG+${earnedNgTier}; selecting a tier never changes your prestige record.`
               : 'Finish Book One and prestige to unlock NG+ raid scaling.'}
@@ -360,11 +360,11 @@ export const Raid: React.FC<RaidProps> = ({
               >
                 <span className="sleeves-arena-rung-no" aria-hidden="true">{phase.phase}</span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-bold text-white">
+                  <span className="block truncate text-sm font-bold sleeves-hud-text">
                     {phase.title}
                     {final && <Crown className="ml-2 inline h-4 w-4 text-amber-300" aria-label="Final phase" />}
                   </span>
-                  <span className="block text-xs text-zinc-300">
+                  <span className="block text-xs sleeves-hud-soft">
                     vs {opponent?.name ?? phase.opponentId} • {stage?.name ?? phase.stageId}
                     {' '}• {domainLabel(phase.attunement)} attunement
                   </span>
@@ -381,13 +381,13 @@ export const Raid: React.FC<RaidProps> = ({
           <p className="flex items-center gap-1.5 text-xs font-bold text-cyan-100">
             <Users className="h-4 w-4" aria-hidden="true" /> Temporary Raid Squad Tactics
             <Shield className="ml-2 h-4 w-4" aria-hidden="true" />
-            <span className="font-normal text-zinc-300">
+            <span className="font-normal sleeves-hud-soft">
               {party.members.length
                 ? party.members.map((m) => `${m.name} (${partyRoleLabel(m.role)})`).join(' · ')
                 : 'Temporary Raid squad loads for the fight only and resets when you return to Open World.'}
             </span>
           </p>
-          <ul className="mt-2 grid gap-1 text-[11px] leading-relaxed text-zinc-300 sm:grid-cols-2">
+          <ul className="mt-2 grid gap-1 text-[11px] leading-relaxed sleeves-hud-soft sm:grid-cols-2">
             {PARTY_COMMANDS.map((c) => (
               <li key={c.id}>
                 <strong className="text-cyan-200">{c.label}</strong> ({c.keyHint}) —{' '}
@@ -395,7 +395,7 @@ export const Raid: React.FC<RaidProps> = ({
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-[11px] text-zinc-400">
+          <p className="mt-2 text-[11px] sleeves-hud-muted">
             Raid-only tactical buffs share one cooldown ({profile.supportCooldownSeconds + 6}s on{' '}
             {profile.label}); Free never consumes it. Commands here stay isolated from Open World.
           </p>
@@ -420,16 +420,16 @@ export const Raid: React.FC<RaidProps> = ({
             Start Raid {raid.raid}
           </button>
           {!unlocked && (
-            <span id="raid-locked-note" className="text-[11px] text-zinc-400">
+            <span id="raid-locked-note" className="text-[11px] sleeves-hud-muted">
               Clear Raid {raid.raid - 1} to unlock this world boss.
             </span>
           )}
-          <span className="text-[11px] text-zinc-400">
+          <span className="text-[11px] sleeves-hud-muted">
             Rewards are display-only and unscaled by difficulty/NG+.
           </span>
         </div>
 
-        <p className="mt-3 text-[11px] leading-relaxed text-zinc-400">
+        <p className="mt-3 text-[11px] leading-relaxed sleeves-hud-muted">
           Cipher phases are sparring-hologram trials — Cipher is a distinct ally, not a
           domain. The four Sleeve domains are Wind, Water, Earth and Fire, and phase
           attunements cycle only those four. Display points and titles grant nothing and

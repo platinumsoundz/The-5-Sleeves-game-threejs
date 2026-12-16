@@ -54,10 +54,10 @@ export const ExpeditionStampCard: React.FC<ExpeditionStampCardProps> = ({
           <Stamp className="mx-auto h-6 w-6" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-bold text-white">
+          <span className="block text-sm font-bold sleeves-hud-text">
             Expedition Stamp Card · {status.label}
           </span>
-          <span className="block text-xs text-zinc-300">
+          <span className="block text-xs sleeves-hud-soft">
             {status.count} of {status.total} stamps · {status.points} of{' '}
             {status.maxPoints} display points · {status.totalVisits} visits.
             Walk to each place to stamp it — titles only, nothing to spend.
@@ -108,10 +108,10 @@ export const ExpeditionStampCard: React.FC<ExpeditionStampCardProps> = ({
             >
               <span aria-hidden="true" className="text-lg">{stamp.glyph}</span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-bold text-white">
+                <span className="block truncate text-sm font-bold sleeves-hud-text">
                   {stamp.label}
                 </span>
-                <span className="block text-xs text-zinc-300">
+                <span className="block text-xs sleeves-hud-soft">
                   {stamp.kind === 'centre'
                     ? 'Centre of the map'
                     : `${stamp.kind === 'tower' ? 'Tower' : 'Settlement'} ring`}

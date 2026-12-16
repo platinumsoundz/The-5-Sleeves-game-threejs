@@ -134,7 +134,7 @@ export const NpcStoryPanel: React.FC<NpcStoryPanelProps> = ({
               NPC Dialogue · Region Chapters · Schedules
             </div>
             <h2 id="npc-story-title" className="sleeves-heading mt-1">People of the Disc</h2>
-            <p className="mt-1 text-xs leading-relaxed text-zinc-300">
+            <p className="mt-1 text-xs leading-relaxed sleeves-hud-soft">
               Branching conversations, one chapter per Blueprint A region, and each
               NPC’s deterministic daily schedule. Rewards are display-only
               commendations. Wind, Water, Earth and Fire are the domains — Cipher
@@ -179,18 +179,18 @@ export const NpcStoryPanel: React.FC<NpcStoryPanelProps> = ({
                 ))}
               </div>
 
-              <div className="mt-4 rounded-xl border border-cyan-400/25 bg-zinc-950/60 p-4" aria-live="polite">
+              <div className="mt-4 rounded-xl border border-cyan-400/25 sleeves-hud-inset-soft p-4" aria-live="polite">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-cyan-300">
                   {speakerProfile.name} · {speakerProfile.homeLabel}
                 </div>
-                <p className="mt-1 text-[11px] text-zinc-400">Now: {liveActivity(speakerProfile.id)}</p>
+                <p className="mt-1 text-[11px] sleeves-hud-muted">Now: {liveActivity(speakerProfile.id)}</p>
                 {ended || !currentNode ? (
-                  <p className="mt-3 text-sm leading-relaxed text-zinc-100">
+                  <p className="mt-3 text-sm leading-relaxed sleeves-hud-text">
                     Conversation ended. Rebind stabilises the world; it does not fix it —
                     pick someone above to talk again, or close and get back out there.
                   </p>
                 ) : (
-                  <p className="mt-3 text-sm leading-relaxed text-zinc-100">{currentNode.text}</p>
+                  <p className="mt-3 text-sm leading-relaxed sleeves-hud-text">{currentNode.text}</p>
                 )}
                 {lastCommendation && (
                   <p className="mt-3 text-xs font-semibold uppercase tracking-wider text-amber-300" role="status">
@@ -211,7 +211,7 @@ export const NpcStoryPanel: React.FC<NpcStoryPanelProps> = ({
                     >
                       {c.label}
                       {state.choiceIds.includes(c.id) && (
-                        <span className="ml-2 text-[10px] uppercase tracking-wider text-zinc-400">chosen before</span>
+                        <span className="ml-2 text-[10px] uppercase tracking-wider sleeves-hud-muted">chosen before</span>
                       )}
                     </button>
                   ))}
@@ -239,22 +239,22 @@ export const NpcStoryPanel: React.FC<NpcStoryPanelProps> = ({
                 const read = state.readChapterIds.includes(chapter.id);
                 const questDone = chapter.questIds.filter((id) => completedQuestIds.includes(id)).length;
                 return (
-                  <li key={chapter.id} className="rounded-xl border border-purple-400/25 bg-zinc-950/60 p-4">
+                  <li key={chapter.id} className="rounded-xl border border-purple-400/25 sleeves-hud-inset-soft p-4">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <h3 className="text-sm font-bold text-white">{chapter.title}</h3>
+                      <h3 className="text-sm font-bold sleeves-hud-text">{chapter.title}</h3>
                       <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-300">
                         {chapterStatusLabel(status)}
                         {chapter.questIds.length > 0 && ` · ${questDone}/${chapter.questIds.length} quests`}
                         {read && ' · read'}
                       </span>
                     </div>
-                    <p className="mt-1 text-[11px] uppercase tracking-wider text-zinc-400">
+                    <p className="mt-1 text-[11px] uppercase tracking-wider sleeves-hud-muted">
                       {chapter.regionId} · {chapter.settlementId}
                       {chapter.towerId ? ` · ${chapter.towerId}` : ''}
                       {' · '}{chapter.domain ? `${chapter.domain} domain` : 'no domain (centre/Dark)'}
                     </p>
-                    <p className="mt-2 text-xs leading-relaxed text-zinc-200">{chapter.summary}</p>
-                    <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-relaxed text-zinc-300">
+                    <p className="mt-2 text-xs leading-relaxed sleeves-hud-text">{chapter.summary}</p>
+                    <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-relaxed sleeves-hud-soft">
                       {chapter.beats.map((beat) => <li key={beat}>{beat}</li>)}
                     </ul>
                     <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -279,23 +279,23 @@ export const NpcStoryPanel: React.FC<NpcStoryPanelProps> = ({
 
           {tab === 'schedules' && (
             <div>
-              <p className="text-xs leading-relaxed text-zinc-300">
+              <p className="text-xs leading-relaxed sleeves-hud-soft">
                 Deterministic daily timetables — the same story time always puts each
                 person in the same place, on every device. Party orders, hazard
                 weather and sentry alerts still override the schedule in-world.
               </p>
               <ul className="mt-3 flex flex-col gap-3" aria-label="NPC daily schedules">
                 {NPC_PROFILES.map((p) => (
-                  <li key={p.id} className="rounded-xl border border-cyan-400/20 bg-zinc-950/60 p-4">
+                  <li key={p.id} className="rounded-xl border border-cyan-400/20 sleeves-hud-inset-soft p-4">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <h3 className="text-sm font-bold text-white">{p.name}</h3>
+                      <h3 className="text-sm font-bold sleeves-hud-text">{p.name}</h3>
                       <span className="text-[11px] text-cyan-200" aria-live="polite">{liveActivity(p.id)}</span>
                     </div>
-                    <p className="mt-0.5 text-[11px] text-zinc-400">{p.homeLabel}</p>
-                    <ul className="mt-2 space-y-1 text-xs text-zinc-300">
+                    <p className="mt-0.5 text-[11px] sleeves-hud-muted">{p.homeLabel}</p>
+                    <ul className="mt-2 space-y-1 text-xs sleeves-hud-soft">
                       {NPC_SCHEDULES[p.role].map((s) => (
                         <li key={`${s.phase}-${s.fromHour}`} className="flex flex-wrap gap-x-2">
-                          <span className="font-semibold tabular-nums text-zinc-100">
+                          <span className="font-semibold tabular-nums sleeves-hud-text">
                             {String(s.fromHour).padStart(2, '0')}:00–{String(s.toHour).padStart(2, '0')}:00
                           </span>
                           <span className="capitalize text-cyan-300">{s.phase}</span>
@@ -318,7 +318,7 @@ export const NpcStoryPanel: React.FC<NpcStoryPanelProps> = ({
           )}
         </div>
 
-        <p className="px-4 pb-4 text-[11px] text-zinc-400 sm:px-5">
+        <p className="px-4 pb-4 text-[11px] sleeves-hud-muted sm:px-5">
           Touch/mouse: tap a choice. Arrows/WASD/D-pad: move focus, A/Enter: choose,
           B/Escape: close. Progress saves on this device and travels with save export/import.
         </p>

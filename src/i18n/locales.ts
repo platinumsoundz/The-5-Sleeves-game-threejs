@@ -100,7 +100,7 @@ export const enGB = {
   'menu.intro': 'Explore Sector 01 in 3rd/1st-person 3D Open World as the main game, or drop into the 3D Fighting side minigames (Arcade Duels, Arena Ladder, Boss Rush, Boss Raid).',
   'menu.storyTag': 'Main Game · 3D Open World',
   'menu.story': 'Open World Story',
-  'menu.storyDesc': '3rd/1st-person 3D exploration, guns & parkour, 4 elemental pylons, Supply Shop, quests, and Tower Warden boss.',
+  'menu.storyDesc': '3rd/1st-person 3D exploration and parkour, four elemental towers linked by the Spirit tower, Supply Shop, quests, and Tower Warden boss. Guns are a thing of the past (cheat-only).',
   'menu.fightingTag': 'Side Minigame · 3D Arena',
   'menu.fighting': 'Fighting Minigame',
   'menu.fightingDesc': 'Optional 1P vs AI or Local 2P 3D arcade duels with combos, throws & EX specials.',

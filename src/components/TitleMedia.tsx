@@ -123,10 +123,10 @@ export const ShowcasePlayer: React.FC<{
       role="dialog"
       aria-modal="true"
       aria-label={t('title.showcase')}
-      className="fixed inset-0 z-40 flex flex-col items-center justify-center gap-3 overflow-y-auto bg-zinc-950/95 px-3 py-4"
+      className="fixed inset-0 z-40 flex flex-col items-center justify-center gap-3 overflow-y-auto sleeves-hud-inset px-3 py-4"
     >
       <div className="flex w-full max-w-3xl items-center justify-between gap-3">
-        <h2 className="text-base font-bold tracking-wide text-white sm:text-lg">
+        <h2 className="text-base font-bold tracking-wide sleeves-hud-text sm:text-lg">
           {t('title.showcase')} · {model.cut.label}
         </h2>
         <button
@@ -140,7 +140,7 @@ export const ShowcasePlayer: React.FC<{
       </div>
 
       {model.requiresDataConfirm ? (
-        <div className="sleeves-glass mx-auto grid w-full max-w-md gap-3 rounded-xl px-4 py-4 text-center text-sm text-zinc-200">
+        <div className="sleeves-glass mx-auto grid w-full max-w-md gap-3 rounded-xl px-4 py-4 text-center text-sm sleeves-hud-text">
           <p>{t('title.showcaseDataSaver', { size: formatMediaBytes(model.cut.bytes) })}</p>
           <button
             type="button"
@@ -151,7 +151,7 @@ export const ShowcasePlayer: React.FC<{
           </button>
         </div>
       ) : loadFailed || !model.uri ? (
-        <p role="alert" className="max-w-md text-center text-sm text-zinc-200">
+        <p role="alert" className="max-w-md text-center text-sm sleeves-hud-text">
           {t('title.showcaseFailed')}
         </p>
       ) : (
@@ -165,7 +165,7 @@ export const ShowcasePlayer: React.FC<{
           playsInline
           preload={model.preload}
           aria-label={`${t('title.showcase')}: ${model.cut.label}`}
-          className="aspect-video w-full max-w-3xl rounded-xl bg-black object-contain"
+          className="aspect-video w-full max-w-3xl rounded-xl sleeves-hud-letterbox object-contain"
           onError={() => setLoadFailed(true)}
         />
       )}
@@ -183,7 +183,7 @@ export const ShowcasePlayer: React.FC<{
           </button>
         ))}
       </nav>
-      <p className="text-[11px] text-zinc-400">{t('title.showcaseHint')}</p>
+      <p className="text-[11px] sleeves-hud-muted">{t('title.showcaseHint')}</p>
     </div>
   );
 };

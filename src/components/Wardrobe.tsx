@@ -64,7 +64,7 @@ export const WardrobePanel: React.FC<WardrobePanelProps> = ({
             <h2 id="wardrobe-title" className="sleeves-heading mt-1">
               Wardrobe ({unlocked.size}/{COSMETICS.length} unlocked)
             </h2>
-            <p className="mt-1 max-w-xl text-xs leading-relaxed text-zinc-300">
+            <p className="mt-1 max-w-xl text-xs leading-relaxed sleeves-hud-soft">
               Outfits, palettes, auras, titles and banners earned from achievements,
               the Arena Ladder, Boss Rush, New Game+ prestige and seasonal festivals.
               Display-only: zero gameplay stats, nothing to buy, and nothing that
@@ -86,15 +86,15 @@ export const WardrobePanel: React.FC<WardrobePanelProps> = ({
         >
           <span className="sleeves-wardrobe-glyph" aria-hidden="true">{visual.bannerGlyph}</span>
           <span>
-            <strong className="sleeves-serif block text-lg text-white">{heroName}</strong>
+            <strong className="sleeves-serif block text-lg sleeves-hud-text">{heroName}</strong>
             <span className="block text-xs text-cyan-100">{visual.titleText} • {visual.bannerName}</span>
           </span>
           <span className="sleeves-wardrobe-swatches" aria-hidden="true">
-            <span style={{ background: visual.outfitColor ?? '#27272a' }} title="Outfit" />
+            <span style={{ background: visual.outfitColor ?? '#1e1b4b' }} title="Outfit" />
             <span style={{ background: visual.palettePrimary ? `linear-gradient(135deg, ${visual.palettePrimary} 50%, ${visual.paletteSecondary} 50%)` : 'transparent' }} title="Palette" />
             <span
               className="sleeves-wardrobe-aura-swatch"
-              style={{ borderColor: visual.auraColor ?? 'rgba(255,255,255,.25)' }}
+              style={{ borderColor: visual.auraColor ?? 'rgba(103,232,249,.35)' }}
               title="Aura"
             />
           </span>
@@ -127,14 +127,14 @@ export const WardrobePanel: React.FC<WardrobePanelProps> = ({
                   className="sleeves-wardrobe-item-swatch"
                   aria-hidden="true"
                   style={item.category === 'aura'
-                    ? { borderColor: item.auraColor ?? 'rgba(255,255,255,.25)', background: 'transparent' }
+                    ? { borderColor: item.auraColor ?? 'rgba(103,232,249,.35)', background: 'transparent' }
                     : { background: `linear-gradient(135deg, ${item.primary}, ${item.secondary})` }}
                 >
                   {item.category === 'banner' || item.category === 'title' ? item.glyph : ''}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <strong className="block text-sm text-white">{item.name}</strong>
-                  <span className="block text-xs leading-relaxed text-zinc-300">{item.description}</span>
+                  <strong className="block text-sm sleeves-hud-text">{item.name}</strong>
+                  <span className="block text-xs leading-relaxed sleeves-hud-soft">{item.description}</span>
                   <span className="mt-1 block text-[11px] text-amber-200/90">
                     {isUnlocked ? unlockSourceLabel(item.source) : `Locked — ${unlockSourceLabel(item.source)}`}
                   </span>

@@ -38,7 +38,7 @@ const TABS: { id: PassTab; label: string }[] = [
 const DOMAIN_GRADIENT: Record<SeasonalWindow['event']['domain'], string> = {
   wind: 'linear-gradient(120deg, #052e16, #14532d)',
   water: 'linear-gradient(120deg, #082f49, #0e7490)',
-  earth: 'linear-gradient(120deg, #292524, #92400e)',
+  earth: 'linear-gradient(120deg, #2b1a0e, #92400e)',
   fire: 'linear-gradient(120deg, #431407, #9a3412)',
 };
 
@@ -122,7 +122,7 @@ export const BattlePassPanel: React.FC<BattlePassPanelProps> = ({
             <h2 id="battle-pass-title" className="sleeves-heading mt-1">
               {win.event.title} Season Pass
             </h2>
-            <p id="battle-pass-display-only" className="mt-1 max-w-xl text-xs leading-relaxed text-zinc-300">
+            <p id="battle-pass-display-only" className="mt-1 max-w-xl text-xs leading-relaxed sleeves-hud-soft">
               A free, display-only shell tied to the seasonal festival. There is
               no payment, no purchase, no premium currency and no pay-to-win:
               season points are derived from records you already earned and
@@ -145,7 +145,7 @@ export const BattlePassPanel: React.FC<BattlePassPanelProps> = ({
         >
           <span className="sleeves-wardrobe-glyph" aria-hidden="true">{win.event.glyph}</span>
           <span className="min-w-0 flex-1">
-            <strong className="sleeves-serif block text-lg text-white">
+            <strong className="sleeves-serif block text-lg sleeves-hud-text">
               {win.event.title} {win.active ? '— live now' : '— preview'}
             </strong>
             <span className="block text-xs text-cyan-100">
@@ -176,7 +176,7 @@ export const BattlePassPanel: React.FC<BattlePassPanelProps> = ({
             }}
           />
         </div>
-        <p className="mt-2 text-xs text-zinc-300" role="status">
+        <p className="mt-2 text-xs sleeves-hud-soft" role="status">
           {progress.nextTier
             ? `${progress.pointsToNextTier} more season points to reach tier ${progress.nextTier.tier} (${progress.nextTier.plaque}).`
             : 'Top tier reached — every free-track plaque is within reach.'}
@@ -264,10 +264,10 @@ export const BattlePassPanel: React.FC<BattlePassPanelProps> = ({
                     {cosmetic?.glyph ?? '◆'}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <strong className="block text-sm text-white">
+                    <strong className="block text-sm sleeves-hud-text">
                       Tier {tier.tier} • {tier.plaque}
                     </strong>
-                    <span className="block text-xs leading-relaxed text-zinc-300">
+                    <span className="block text-xs leading-relaxed sleeves-hud-soft">
                       {cosmetic
                         ? `${cosmetic.name} (${cosmetic.category}) — ${cosmetic.description}`
                         : 'Cosmetic display reward.'}
@@ -339,10 +339,10 @@ export const BattlePassPanel: React.FC<BattlePassPanelProps> = ({
                       {cosmetic?.glyph ?? '◆'}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <strong className="block text-sm text-white">
+                      <strong className="block text-sm sleeves-hud-text">
                         Preview tier {tier.tier} • {tier.plaque}
                       </strong>
-                      <span className="block text-xs leading-relaxed text-zinc-300">
+                      <span className="block text-xs leading-relaxed sleeves-hud-soft">
                         {cosmetic
                           ? `${cosmetic.name} (${cosmetic.category}) — ${cosmetic.description}`
                           : 'Cosmetic display reward.'}

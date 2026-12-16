@@ -719,7 +719,7 @@ export const PresentationPanel: React.FC<Props> = ({
             </div>
 
             {(onExitGame || onReturnToGuild) && (
-              <div className="shrink-0 border-t border-cyan-400/20 pt-2.5" aria-label="Quick Settings exit actions">
+              <div className="sleeves-qs-exit flex flex-col shrink-0 border-t border-cyan-400/20 pt-2.5" aria-label="Quick Settings exit actions">
                 {armedExit && (
                   <p className="sleeves-note mb-2" role="alert">
                     Unsaved live match/run progress will be lost. Tap again to confirm.

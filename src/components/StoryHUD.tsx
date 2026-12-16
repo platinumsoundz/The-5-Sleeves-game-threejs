@@ -18,6 +18,7 @@ import {
   Heart,
   Home,
   Keyboard,
+  Mouse,
   MapPin,
   Menu,
   Music,
@@ -1085,7 +1086,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
 
           {/* GTA Popout Wheel Panels */}
           {edgeWheel === 'arms' && (
-            <div className="sleeves-gta-glass pointer-events-auto w-full max-w-lg rounded-2xl p-2.5 shadow-2xl">
+            <div className="sleeves-hud-panel sleeves-gta-glass pointer-events-auto w-full max-w-lg rounded-2xl p-2.5 shadow-2xl">
               <div className="mb-1.5 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-cyan-200">
                 <span>Sleeve Elements &amp; Combat Wheel</span>
                 <button type="button" onClick={() => setEdgeWheel(null)} className="min-h-11 px-2 text-xs sleeves-hud-soft">Done</button>
@@ -1098,6 +1099,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                       key={d.id}
                       type="button"
                       aria-pressed={active}
+                      aria-label={`◆ Swap to ${d.name} module — carries a piece of Cipher's spirit`}
                       onClick={() => onSelectDomain(d.id)}
                       className={`flex min-h-11 items-center justify-center gap-1 rounded-xl border px-2 py-1 text-xs font-bold ${
                         active ? 'sleeves-hud-marker-soft sleeves-hud-track sleeves-hud-text' : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted'
@@ -1176,7 +1178,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
           {!touchUi && (
             <div className="sleeves-gta-glass pointer-events-auto flex flex-wrap items-center justify-center gap-1 rounded-2xl px-2 py-1 shadow-xl">
               <span className="hidden items-center gap-1 px-1.5 text-[10px] font-bold uppercase text-cyan-200 sm:inline-flex" title={prestigeLabel}>
-                {activeInput === 'gamepad' ? <Gamepad2 className="h-3 w-3 text-emerald-300" /> : activeInput === 'touch' ? <Smartphone className="h-3 w-3 text-cyan-300" /> : <Keyboard className="h-3 w-3 text-amber-300" />}
+                {activeInput === 'gamepad' ? <Gamepad2 className="h-3 w-3 text-emerald-300" /> : activeInput === 'touch' ? <Smartphone className="h-3 w-3 text-cyan-300" /> : activeInput === 'mouse' ? <Mouse className="h-3 w-3 text-cyan-300" /> : <Keyboard className="h-3 w-3 text-amber-300" />}
                 {activeDomain.name}
               </span>
               <button

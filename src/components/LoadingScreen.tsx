@@ -31,7 +31,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
       role="status"
       aria-live="polite"
       aria-label={`Loading The 5 Sleeves: ${clamped} percent — ${stage}`}
-      className={`fixed inset-0 z-50 flex flex-col justify-between overflow-hidden bg-zinc-950 p-6 transition-opacity duration-400 sm:p-10 ${
+      className={`fixed inset-0 z-50 flex flex-col justify-between overflow-hidden sleeves-hud-deep p-6 transition-opacity duration-400 sm:p-10 ${
         fadingOut ? 'pointer-events-none opacity-0' : 'opacity-100'
       }`}
     >
@@ -44,9 +44,9 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
         }}
       />
 
-      <div className="relative flex items-center justify-between text-xs font-medium text-zinc-400">
+      <div className="relative flex items-center justify-between text-xs font-medium sleeves-hud-muted">
         <span>Year 2036 · Sector 01</span>
-        <span className="tabular-nums text-zinc-500">Rebind Protocol</span>
+        <span className="tabular-nums sleeves-hud-muted">Rebind Protocol</span>
       </div>
 
       <div className="relative my-auto flex flex-col items-start">
@@ -63,10 +63,10 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
           ))}
         </div>
 
-        <h1 className="sleeves-title text-[clamp(2.25rem,8vw,4.75rem)] font-black leading-[0.94] tracking-tight text-white">
+        <h1 className="sleeves-title text-[clamp(2.25rem,8vw,4.75rem)] font-black leading-[0.94] tracking-tight sleeves-hud-text">
           THE <span className="text-cyan-300">5</span> SLEEVES
         </h1>
-        <p className="mt-3 max-w-md text-xs leading-relaxed text-zinc-300 sm:text-sm">
+        <p className="mt-3 max-w-md text-xs leading-relaxed sleeves-hud-soft sm:text-sm">
           Rebind stabilises the world; it does not fix it. Preparing Sector 01 terrain, fighters, and spoken dialogue.
         </p>
         {bootIssues.length > 0 && (
@@ -83,10 +83,10 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({
 
       <div className="relative w-full max-w-xl">
         <div className="mb-2 flex items-center justify-between gap-4 text-xs">
-          <span className="truncate font-medium text-zinc-200">{stage}</span>
+          <span className="truncate font-medium sleeves-hud-text">{stage}</span>
           <span className="shrink-0 font-bold tabular-nums text-cyan-300">{clamped}%</span>
         </div>
-        <div className="h-2 w-full overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={clamped}>
+        <div className="h-2 w-full overflow-hidden rounded-full sleeves-hud-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={clamped}>
           <div
             className="h-full bg-gradient-to-r from-cyan-400 to-amber-300 transition-all duration-200 ease-out"
             style={{ width: `${clamped}%` }}

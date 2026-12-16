@@ -99,21 +99,21 @@ export const Marketplace: React.FC<MarketplaceProps> = ({ state, stats, onChange
         />
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-2">
-            <strong className="text-sm text-white">{entry.name}</strong>
+            <strong className="text-sm sleeves-hud-text">{entry.name}</strong>
             <RarityTag rarity={entry.rarity} />
             <span className="sleeves-tier">{categoryLabel(entry.category)}</span>
             <span className="text-[11px]" style={{ color: affinityColor(entry.affinity) }}>
               {affinityLabel(entry.affinity)}
             </span>
             {entry.lowStock && <span className="text-[11px] text-amber-300">Low stock</span>}
-            {!entry.tradable && <span className="text-[11px] text-zinc-400">Bound</span>}
+            {!entry.tradable && <span className="text-[11px] sleeves-hud-muted">Bound</span>}
           </span>
-          <span className="mt-0.5 block text-[11px] leading-relaxed text-zinc-300">
+          <span className="mt-0.5 block text-[11px] leading-relaxed sleeves-hud-soft">
             {entry.description} <span className="text-cyan-200">{entry.detail}</span>
           </span>
         </span>
         <span className="shrink-0 text-right">
-          <span className="block text-xs font-bold text-white">{entry.statusLabel}</span>
+          <span className="block text-xs font-bold sleeves-hud-text">{entry.statusLabel}</span>
           <button
             type="button"
             aria-pressed={isWatched}
@@ -189,7 +189,7 @@ export const Marketplace: React.FC<MarketplaceProps> = ({ state, stats, onChange
               <Store className="mr-2 inline h-5 w-5 text-amber-300" aria-hidden="true" />
               Marketplace &amp; Inventory
             </h2>
-            <p id="marketplace-shell-note" className="mt-1 max-w-xl text-xs leading-relaxed text-zinc-300">
+            <p id="marketplace-shell-note" className="mt-1 max-w-xl text-xs leading-relaxed sleeves-hud-soft">
               A display-only shell: there is no server, seller, buyer or trade execution yet.
               Drafts are unpublished barter notes on this device — nothing is listed anywhere,
               nobody can accept one, and drafting deducts and grants nothing. There is no price
@@ -411,12 +411,12 @@ export const Marketplace: React.FC<MarketplaceProps> = ({ state, stats, onChange
                   return (
                     <li key={listing.id} className="sleeves-row sleeves-market-row">
                       <span className="min-w-0 flex-1">
-                        <strong className="text-sm text-white">
+                        <strong className="text-sm sleeves-hud-text">
                           {listing.offerQty} × {offer?.name ?? listing.offerId}
                           {' → '}
                           {listing.wantQty} × {want?.name ?? listing.wantId}
                         </strong>
-                        <span className="mt-0.5 block text-[11px] leading-relaxed text-zinc-300">
+                        <span className="mt-0.5 block text-[11px] leading-relaxed sleeves-hud-soft">
                           Unpublished draft · {readiness.coversOffer
                             ? `stock covers the offer (you hold ${readiness.offerOwned})`
                             : `stock does not cover the offer yet (you hold ${readiness.offerOwned})`}

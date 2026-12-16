@@ -28,7 +28,7 @@ export const ReturnToGuildButton: React.FC<{
         Return to Guild
       </button>
       {!active && (
-        <p id={noteId} className="-mt-1 text-center text-[11px] text-zinc-400">
+        <p id={noteId} className="-mt-1 text-center text-[11px] sleeves-hud-muted">
           Opens The Guild at guild-world.vercel.app.
         </p>
       )}

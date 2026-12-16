@@ -81,7 +81,7 @@ export const BossRush: React.FC<BossRushProps> = ({
               <h2 id="boss-rush-results-title" className="sleeves-heading mt-1">
                 {result.completed ? 'Rush Cleared — All Eight Bosses Down' : 'Run Over'}
               </h2>
-              <p className="mt-1 max-w-xl text-xs leading-relaxed text-zinc-300">
+              <p className="mt-1 max-w-xl text-xs leading-relaxed sleeves-hud-soft">
                 {result.completed
                   ? 'Every boss in the sequence fell in one run. The clock above is your record to beat.'
                   : `You cleared ${result.bossesCleared} of ${result.totalBosses} bosses before the run ended. The next boss is waiting.`}
@@ -119,8 +119,8 @@ export const BossRush: React.FC<BossRushProps> = ({
                 >
                   <span className="sleeves-arena-rung-no" aria-hidden="true">{boss.boss}</span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-bold text-white">{boss.title}</span>
-                    <span className="block text-xs text-zinc-300">
+                    <span className="block truncate text-sm font-bold sleeves-hud-text">{boss.title}</span>
+                    <span className="block text-xs sleeves-hud-soft">
                       {cleared
                         ? `✓ Cleared at ${formatRunTime(splitsMs[i] ?? result.elapsedMs)} • display title: ${boss.rewardTitle}`
                         : stoppedHere
@@ -154,7 +154,7 @@ export const BossRush: React.FC<BossRushProps> = ({
             </button>
           </div>
 
-          <p className="mt-3 text-[11px] leading-relaxed text-zinc-400">
+          <p className="mt-3 text-[11px] leading-relaxed sleeves-hud-muted">
             Display points and titles are a record on this device only — they grant nothing and
             never convert to credits or any paid balance.
           </p>
@@ -180,7 +180,7 @@ export const BossRush: React.FC<BossRushProps> = ({
             <h2 id="boss-rush-title" className="sleeves-heading mt-1">
               Eight Bosses. One Run. One Clock.
             </h2>
-            <p className="mt-1 max-w-xl text-xs leading-relaxed text-zinc-300">
+            <p className="mt-1 max-w-xl text-xs leading-relaxed sleeves-hud-soft">
               Face every boss back to back with escalating modifiers — heavier opponents,
               sharper AI, shorter clocks. Win and the next boss steps in at once; lose and the
               run ends. Leaving mid-run abandons it. Your best clear time and rank are kept on
@@ -195,7 +195,7 @@ export const BossRush: React.FC<BossRushProps> = ({
         {bestSummary}
 
         <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Choose your fighter">
-          <span className="text-xs text-zinc-400">Fighter:</span>
+          <span className="text-xs sleeves-hud-muted">Fighter:</span>
           <button
             type="button"
             aria-pressed={!useCustom}
@@ -241,11 +241,11 @@ export const BossRush: React.FC<BossRushProps> = ({
               >
                 <span className="sleeves-arena-rung-no" aria-hidden="true">{boss.boss}</span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-bold text-white">
+                  <span className="block truncate text-sm font-bold sleeves-hud-text">
                     {boss.title}
                     {final && <Crown className="ml-2 inline h-4 w-4 text-amber-300" aria-label="Final boss" />}
                   </span>
-                  <span className="block text-xs text-zinc-300">
+                  <span className="block text-xs sleeves-hud-soft">
                     vs {opponent?.name ?? boss.opponentId} • {stage?.name ?? boss.stageId} • {boss.timerSeconds}s rounds
                   </span>
                   <span className="block text-xs text-cyan-200">{boss.modifierLabel}</span>
@@ -266,12 +266,12 @@ export const BossRush: React.FC<BossRushProps> = ({
           >
             <Skull className="h-3.5 w-3.5" aria-hidden="true" /> Start Boss Rush
           </button>
-          <span className="text-[11px] text-zinc-400">
+          <span className="text-[11px] sleeves-hud-muted">
             Rank S needs a full clear inside 10:00. Rewards are display-only.
           </span>
         </div>
 
-        <p className="mt-3 text-[11px] leading-relaxed text-zinc-400">
+        <p className="mt-3 text-[11px] leading-relaxed sleeves-hud-muted">
           Cipher bosses are sparring-hologram trials — Cipher is a distinct ally, not a domain.
           The four Sleeve domains are Wind, Water, Earth and Fire. Display points and titles
           grant nothing and never convert to credits or any paid balance.
