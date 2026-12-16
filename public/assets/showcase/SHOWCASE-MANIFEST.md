@@ -11,3 +11,6 @@ Logo 1 = Book One cover lettering, platinum pick 2026-12-15 18:36 GMT; animated 
 | showcase-v3-clean.mp4 | 1771911 | 24ea8c7086797ea5411d504c128a694a13c2f50bb7697b925f0fc0e26935b76e |
 | the-5-sleeves-showcase-30s-clean.mp4 | 6805818 | 45fee1665f232ac7cbb3113d79a52a5baa846667ba96d8f4bb3daffe0e487d41 |
 | the-5-sleeves-showcase-30s-logo.mp4 | 6865479 | 478bb61eea967fa781259ca4c527d2c8838638aa8f904cc1a7ae3196a099fb30 |
+| showcase-30s-logo1-poster.jpg | 47208 | `109b4b9c8352d1d1359c3ca8bfc22abd1613800b2e838fa7429a66950f8ab5ab` |
+
+Launch sequence (2026-12-16): Platinum Studioz ident -> this 30s Logo 1 cut (`the-5-sleeves-showcase-30s-logo.mp4`, existing 720p rendition of master `showcase-30s-logo1-1080p.mp4`) -> title. Poster extracted at 28.5s from the rendition. No new video rendition needed.

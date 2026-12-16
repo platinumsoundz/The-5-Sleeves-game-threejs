@@ -5,7 +5,7 @@
 // Measurements are canonical character heights in centimetres; model scale
 // should derive from these. Biography/appearance text is donor-verbatim.
 //
-// Canon guards: Ajaye is 16 and his green beta Cipher Sleeve belongs on his
+// Canon guards: Ajaye is 16 and his BLUE Sleeve (until Cipher appears) is on his
 // left forearm only, after the Edge-Rock bond. Cipher is a non-playable
 // ancient intelligence, only genuinely communicating after the first tower.
 
@@ -35,7 +35,7 @@ const DONOR_PROFILES: readonly Omit<StoryCharacterProfile, 'playable'>[] = [
     "age": 16,
     "heightCm": 168,
     "biography": "Loyal, curious, practical and technically gifted. He is trained in weapons and excels at hands-on repairs, testing and improvisation. His weakness is rushing ahead and treating people like parts of a plan; his growth is learning to listen and share responsibility.",
-    "appearance": "16 years old; 168 cm (5 ft 6 in). Compact, youthful adventurer silhouette. Dense, tousled dark-brown curls with loose fringe, blue eyes, charcoal/black layered field clothing, dark scarf, crossed utility straps, belt pouches and rugged boots. Keep the face youthful; do not age him up. His ancient green beta Cipher Sleeve belongs on his left forearm only, after the Edge-Rock bond.",
+    "appearance": "16 years old; 168 cm (5 ft 6 in). Compact, youthful adventurer silhouette. Voluminous curly brown hair with warm chestnut highlights and loose fringe, blue eyes, freckles, dark hood/scarf, charcoal/black layered field clothing, crossed utility straps, belt pouches and rugged boots. Keep the face youthful; do not age him up. His Sleeve is BLUE on his left forearm only until Cipher appears (platinum 2026-12-16), after the Edge-Rock bond.",
     "debut": "Book One · Chapters 1–2",
     "visualStatus": "approved character sheet supplied; procedural model detail pass 1 built, likeness review pending"
   },
@@ -46,7 +46,7 @@ const DONOR_PROFILES: readonly Omit<StoryCharacterProfile, 'playable'>[] = [
     "age": 44,
     "heightCm": 180,
     "biography": "44 years old; loving, disciplined and controlled. He teaches judgement and restraint as well as combat, and may recognise fragments of an ancient symbol without understanding the full history. He teaches through action, not long explanations. Never invent a personal name.",
-    "appearance": "44 years old; 180 cm (5 ft 11 in). Tall, solid, experienced build; long dark hair tied/braided back, strong brows, moustache and close beard. Layered charcoal, earth-brown and worn leather garments, practical belt and boots. His presence is calm and protective, not bulky or monstrous.",
+    "appearance": "44 years old; 180 cm (5 ft 11 in). Tall, solid, experienced build; long braided hair, strong brows, goatee. Layered brown gear with worn leather, practical belt, boots and staff. His presence is calm and protective, not bulky or monstrous.",
     "debut": "Book One · Chapter 1",
     "visualStatus": "approved character sheet supplied; procedural model detail pass 1 built, likeness review pending"
   },
@@ -92,7 +92,7 @@ const DONOR_PROFILES: readonly Omit<StoryCharacterProfile, 'playable'>[] = [
     "biography": "Capable, sharp, independent and protective of her community. Her trust and relationship with Ajaye develop through disagreement, practical kindness, training and awkward honesty; she is never reduced to a romantic prize.",
     "appearance": "16 years old; 170 cm (5 ft 7 in). Long dark hair, composed alert expression, blue/steel Tide accents and practical layered dark-blue field clothing. Sharp and independent; keep her youthful and athletic rather than ornamental.",
     "debut": "Book Two · Chapter 4",
-    "visualStatus": "approved character sheet supplied; procedural model detail pass 1 built"
+    "visualStatus": "DESIGN OPTIONS PENDING platinum approval (2026-12-16 decision 10A); donor text above is not a final Ella design -- do not invent/ship as final"
   },
   {
     "id": "kael",
@@ -145,7 +145,7 @@ const DONOR_PROFILES: readonly Omit<StoryCharacterProfile, 'playable'>[] = [
     "age": null,
     "heightCm": null,
     "biography": "Dormant or partially dormant at the beginning, with incomplete memory, access and understanding. Before the first tower activation, foreshadow only through anomalous readings, interface reactions and brief signals; no full explanatory conversation.",
-    "appearance": "The reference sheet depicts Cipher as a luminous holographic blue presence with purple accents, with a non-human spectral silhouette. Keep this presentation distinct from a human companion or playable faction. The early story still limits Cipher to incomplete signals.",
+    "appearance": "Cipher (platinum 2026-12-16): white/purple presentation of a Black woman with warm brown skin, long neat dark braids, dark-brown eyes, metallic rectangular earrings and a delicate chain necklace; blue holographs, green hacker text, recognisable human face. Spirit-AI bonded to Ajaye only, not a playable faction. The early story still limits Cipher to incomplete signals.",
     "debut": "Book One · first genuine communication at the First Tower",
     "visualStatus": "approved visual direction supplied; animation/voice treatment remains open"
   }
@@ -163,7 +163,7 @@ export const AJAYE_SLEEVE_RULE = Object.freeze({
   characterId: 'ajaye',
   age: 16,
   heightCm: 168,
-  sleeve: 'ancient green beta Cipher Sleeve',
+  sleeve: 'blue Sleeve until Cipher appears',
   side: 'left',
   placement: 'left forearm only',
   appearsAfter: 'Edge-Rock bond',

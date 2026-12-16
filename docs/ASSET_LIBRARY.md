@@ -84,7 +84,7 @@ These are free scripts and starter projects, not models. They give you a working
 
 ## How the pieces fit together
 
-- **Ajaye**: Blender Human Base Meshes stylised male (already the v6 base) OR Quaternius Teen male. Reshaped to 1.68 m, slim athletic, tight curls, green Sleeve on left forearm, hanging clothes. Rigged with a humanoid rig.
+- **Ajaye**: Blender Human Base Meshes stylised male (already the v6 base) OR Quaternius Teen male. Reshaped to 1.68 m, slim athletic, tight curls, blue Sleeve on left forearm, hanging clothes. Rigged with a humanoid rig.
 - **NPCs**: Quaternius base bodies (Regular/Teen, M/F) + KayKit characters, with different hairstyles, outfits and skin/eye colours. Same rig, so animations retarget across all of them.
 - **Animations**: Quaternius Universal Animation Library (and Library 2, KayKit) retargeted to the humanoid rig. One set of animations drives Ajaye and all NPCs.
 - **Outfits**: Quaternius Modular Outfits swap by toggling meshes on the same skeleton. Clothes for Ajaye and NPCs.

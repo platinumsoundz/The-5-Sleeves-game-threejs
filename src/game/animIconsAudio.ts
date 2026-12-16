@@ -1,8 +1,10 @@
 // Animation frames, icons, synth SFX and region BGM assignment.
 // Canon: Wind/Water/Earth/Fire domains; Dark = darkness-spirit identity
 // (domain null); no Cipher sprite/icon/ability. Real BGM renditions are
-// Sakura Haze (menu) + Darkness Awaits (explore); KungFu + region cues are
-// labelled synth until hash-pinned renditions exist. Masters never ship.
+// Sakura Haze (menu) + Darkness Awaits (dark/Kael scenes + preview only) + KungFu
+// (combat/arena/boss/raid) are real hash-pinned renditions (synth
+// load-failure fallback); region cues are labelled synth. Masters
+// never ship.
 export const ANIM_CHARACTERS = Object.freeze(["npc-ajaye","npc-sensei","npc-merchant","npc-villager-wind","npc-villager-water","npc-villager-earth","npc-villager-fire","npc-villager-dark","enemy-wind","enemy-water","enemy-earth","enemy-fire","enemy-dark","enemy-drone","boss-rust-warden","boss-sensei-unheld","boss-gatekeeper"]);
 export const ANIM_CLIPS = Object.freeze({
   idle: Object.freeze({ frames: 2, fps: 2, loop: true }),
@@ -62,16 +64,16 @@ export function playSfx(ctx: AudioContext | null | undefined, id: string, destin
   return true;
 }
 
-// Region BGM: menu/explore use real renditions; region/combat synth-labelled.
+// Region BGM: menu/explore/combat use real renditions; regions synth-labelled.
 export const REGION_BGM = Object.freeze({
   centre: Object.freeze({ cue:"menu.main", title:"Sakura Haze", source:"real-rendition", domain:null }),
   wind: Object.freeze({ cue:"region.wind", title:"Gale Drift (synth)", source:"synth-fallback", domain:"wind", tempo:84, root:293.66 }),
   water: Object.freeze({ cue:"region.water", title:"Tide Glass (synth)", source:"synth-fallback", domain:"water", tempo:66, root:261.63 }),
   earth: Object.freeze({ cue:"region.earth", title:"Stone Breath (synth)", source:"synth-fallback", domain:"earth", tempo:58, root:196 }),
   fire: Object.freeze({ cue:"region.fire", title:"Ember Road (synth)", source:"synth-fallback", domain:"fire", tempo:96, root:220 }),
-  dark: Object.freeze({ cue:"gameplay.explore", title:"Darkness Awaits", source:"real-rendition", domain:null, identity:"darkness-spirit" }),
-  tower: Object.freeze({ cue:"combat.tower", title:"KungFu", source:"synth-fallback", domain:null }),
-  arena: Object.freeze({ cue:"combat.tower", title:"KungFu", source:"synth-fallback", domain:null })
+  dark: Object.freeze({ cue:"dark.scene", title:"Darkness Awaits", source:"real-rendition", domain:null, identity:"darkness-spirit" }),
+  tower: Object.freeze({ cue:"combat.tower", title:"KungFu", source:"real-rendition", domain:null }),
+  arena: Object.freeze({ cue:"combat.tower", title:"KungFu", source:"real-rendition", domain:null })
 });
 export const regionBgm = (region: unknown) =>
   (REGION_BGM as Record<string, (typeof REGION_BGM)[keyof typeof REGION_BGM]>)[String(region || "").toLowerCase()] || REGION_BGM.centre;

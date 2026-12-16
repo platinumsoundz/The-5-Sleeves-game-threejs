@@ -14,8 +14,11 @@
 // fixed-mapping logic, so story, fighting, movement and guard all honour a
 // rebind with no second input path to drift.
 
-/** Namespaced for this game (donor: 'five-sleeves.bindings.v1') so the two
- * games never share a key if they are ever served from one origin. */
+import { readUnifiedSection, writeUnifiedSection } from './unifiedStore';
+
+/** Legacy key (namespaced for this game, donor: 'five-sleeves.bindings.v1');
+ * bindings now live in the unified store (sections.settings.bindings)
+ * and migrate from this key once. */
 export const BINDINGS_KEY = 'sleeves-threejs.bindings.v1';
 
 export const BINDING_ACTIONS = [
@@ -69,6 +72,7 @@ export interface Bindings {
 export interface BindingsStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?: (key: string) => void;
 }
 
 const isKey = (value: unknown): value is string =>
@@ -129,23 +133,56 @@ export function defaultBindings(): Bindings {
   return sanitizeBindings();
 }
 
-export function loadBindings(storage: BindingsStorage | null | undefined): Bindings {
-  try {
-    return sanitizeBindings(JSON.parse(storage?.getItem(BINDINGS_KEY) || '{}'));
-  } catch {
-    return sanitizeBindings();
+// Last section revision seen per storage (see presentation.ts): plain
+// saveBindings calls stay guarded against overwriting a newer write;
+// long-lived holders pass baseRevision explicitly.
+const bindingsRevisionSeen = new WeakMap<object, number>();
+
+export function loadBindingsWithRevision(
+  storage: BindingsStorage | null | undefined,
+): { bindings: Bindings; revision: number } {
+  const read = readUnifiedSection(storage, 'settings.bindings');
+  if (read.status === 'corrupt' || read.status === 'future-version') {
+    return { bindings: sanitizeBindings(), revision: 0 };
   }
+  const bindings = sanitizeBindings(read.data ?? {});
+  let revision = read.revision;
+  if (read.source === 'legacy') {
+    const migrated = writeUnifiedSection(
+      storage, 'settings.bindings', bindings, { baseRevision: 0 });
+    if (migrated.ok) revision = migrated.revision;
+  }
+  if (storage) bindingsRevisionSeen.set(storage, revision);
+  return { bindings, revision };
 }
 
+export function loadBindings(storage: BindingsStorage | null | undefined): Bindings {
+  return loadBindingsWithRevision(storage).bindings;
+}
+
+/**
+ * Persist bindings into the unified store. A copy based on an older
+ * revision never overwrites a newer write — the stored bindings are
+ * returned instead. Blocked/full storage never blocks play.
+ */
 export function saveBindings(
   storage: BindingsStorage | null | undefined,
   bindings: unknown,
+  options: { baseRevision?: number } = {},
 ): Bindings {
   const safe = sanitizeBindings(bindings);
-  try {
-    storage?.setItem(BINDINGS_KEY, JSON.stringify(safe));
-  } catch {
-    // Blocked/full storage must never block play.
+  const baseRevision = options.baseRevision
+    ?? (storage ? bindingsRevisionSeen.get(storage) : undefined);
+  const result = writeUnifiedSection(storage, 'settings.bindings', safe, {
+    baseRevision,
+  });
+  if (result.ok) {
+    if (storage) bindingsRevisionSeen.set(storage, result.revision);
+    return safe;
+  }
+  if (result.reason === 'stale-revision' || result.reason === 'older-timestamp') {
+    if (storage) bindingsRevisionSeen.set(storage, result.revision);
+    return sanitizeBindings(result.data ?? {});
   }
   return safe;
 }

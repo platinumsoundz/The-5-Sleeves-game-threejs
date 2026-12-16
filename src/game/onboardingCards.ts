@@ -11,7 +11,7 @@
 // first run, never stack both. Display-only: grants nothing and
 // never touches campaign saves or progression.
 //
-// Canon: Ajaye's green Sleeve is on his left forearm only; Wind,
+// Canon: Ajaye's blue Sleeve is on his left forearm only; Wind,
 // Water, Earth and Fire are the four domains, Dark is a
 // Darkness-spirit identity (not a fifth domain), and Cipher is a
 // non-playable ally who appears only after the first tower.
@@ -45,9 +45,9 @@ export const ONBOARDING_CARDS: readonly OnboardingCard[] = Object.freeze([
     id: 'welcome', glyph: '✦', kicker: 'WELCOME',
     title: 'One world, two eras',
     body: {
-      pc: 'Choose a path from the title screen: Story Mode as Ajaye — green Sleeve on his left forearm — Fighting Mode, the Arena Ladder, or build an operative in Character Studio. Nothing here is timed; look around first.',
-      pad: 'Choose a path from the title screen: Story Mode as Ajaye — green Sleeve on his left forearm — Fighting Mode, the Arena Ladder, or build an operative in Character Studio. Nothing here is timed; look around first.',
-      touch: 'Choose a path from the title screen: Story Mode as Ajaye — green Sleeve on his left forearm — Fighting Mode, the Arena Ladder, or build an operative in Character Studio. Nothing here is timed; look around first.',
+      pc: 'Choose a path from the title screen: Story Mode as Ajaye — blue Sleeve on his left forearm — Fighting Mode, the Arena Ladder, or build an operative in Character Studio. Nothing here is timed; look around first.',
+      pad: 'Choose a path from the title screen: Story Mode as Ajaye — blue Sleeve on his left forearm — Fighting Mode, the Arena Ladder, or build an operative in Character Studio. Nothing here is timed; look around first.',
+      touch: 'Choose a path from the title screen: Story Mode as Ajaye — blue Sleeve on his left forearm — Fighting Mode, the Arena Ladder, or build an operative in Character Studio. Nothing here is timed; look around first.',
     },
   },
   {

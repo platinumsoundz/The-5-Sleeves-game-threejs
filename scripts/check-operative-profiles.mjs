@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Operative profiles + customization checks (local, port slice 1 from
 // The-5-Sleeves-3D): 8 profile slots, per-profile campaign envelopes,
-// select/delete/award, corrupt-save sanitising, Dark = Darkness-spirit
-// identity with domain null (never a domain, Cipher never selectable),
+// select/delete/award, corrupt-save sanitising, four selectable elements
+// only (Dark Kael only, Cipher Ajaye only, legacy Dark migrates to reselect),
 // 14-slot/63-option customization catalogue with 6 palettes + 5 appearance
-// presets, and story character profiles/visual reference (Ajaye 16, green
+// presets, and story character profiles/visual reference (Ajaye 16, blue
 // Sleeve left forearm only; Cipher non-playable, post-first-tower).
 import { build } from 'esbuild';
 import { mkdtempSync, writeFileSync } from 'node:fs';
@@ -38,22 +38,25 @@ const fakeStorage = () => {
 };
 
 // --- Identities / canon ------------------------------------------------------
-check(m.PLAYABLE_SLEEVE_DOMAINS.join() === 'wind,water,earth,fire,dark',
-  'five playable identities: four domains + Dark');
-check(m.sleeveIdentity('dark').domain === null
-  && m.sleeveIdentity('dark').kind === 'darkness-spirit-identity',
-  'Dark is a Darkness-spirit identity, domain null');
-check(m.SLEEVE_IDENTITIES.filter((i) => i.domain !== null).length === 4,
+check(m.PLAYABLE_SLEEVE_DOMAINS.join() === 'wind,water,earth,fire',
+  'four playable elements only');
+check(m.sleeveIdentity('dark') === null && !m.isSleeveIdentityId('dark'),
+  'Dark is Kael only, never a selectable identity');
+check(m.SLEEVE_IDENTITIES.length === 4
+  && m.SLEEVE_IDENTITIES.every((i) => i.domain === i.id),
   'exactly four elemental domains');
 check(m.sleeveIdentity('cipher') === null && !m.isSleeveIdentityId('cipher'),
-  'Cipher is never a selectable identity');
+  'Cipher is Ajaye only, never a selectable identity');
 check(m.isAjayeStoryIdentity(m.AJAYE_STORY_IDENTITY)
   && m.AJAYE_STORY_IDENTITY.campaignId === 'ajaye-saga',
   'Ajaye authored identity is locked to the Ajaye Saga');
 
 // --- Profile creation / validation -------------------------------------------
+throws(() => m.createOperativeProfile({
+  id: 'op-dark', displayName: 'Night Walker', sleeveDomain: 'dark', createdAt: 1000,
+}), 'creating a Dark profile throws (Kael only)');
 const dark = m.createOperativeProfile({
-  id: 'op-dark', displayName: '  Night   Walker ', sleeveDomain: 'dark', createdAt: 1000,
+  id: 'op-dark', displayName: '  Night   Walker ', sleeveDomain: 'wind', createdAt: 1000,
 });
 check(dark.displayName === 'Night Walker' && dark.campaignId === 'next-era'
   && dark.progression.level === 1 && dark.rareDarknessUnlocked === false,
@@ -120,10 +123,27 @@ const moduled = m.setOperativeSleeveModules(dark, ['card-a', 'card-b'], 2000);
 check(moduled.loadout.modules.join() === 'card-a,card-b', 'sleeve modules set');
 throws(() => m.setOperativeSleeveModules(dark, ['card-a', 'card-a'], 2000),
   'duplicate modules throw');
-check(m.unlockRareDarkness(dark, 2000).rareDarknessUnlocked === true,
-  'Rare Darkness unlocks for Dark');
-throws(() => m.unlockRareDarkness({ ...dark, sleeveDomain: 'fire' }, 2000),
-  'Rare Darkness refuses non-Dark identities');
+throws(() => m.unlockRareDarkness(dark, 2000),
+  'Rare Darkness refuses every operative (Kael only)');
+// Legacy Dark migration: save preserved, parked, reselect one of four.
+const legacyDark = {
+  ...dark, sleeveDomain: 'dark', rareDarknessUnlocked: true, cipherBond: true,
+  progression: { level: 5, xp: 10, credits: 777 }, sleeveAwarded: true,
+};
+const migrated = m.migrateLegacyDarkProfile(legacyDark);
+check(migrated.sleeveDomain === null && m.operativeNeedsElementReselect(migrated)
+  && !m.isOperativePlayable(migrated) && m.validateOperativeProfile(migrated),
+  'legacy Dark migrates parked and valid');
+check(migrated.progression.credits === 777 && migrated.sleeveAwarded === true
+  && migrated.rareDarknessUnlocked === false && !('cipherBond' in migrated),
+  'migration preserves save, strips Kael-only/player-bond flags');
+for (const element of m.PLAYABLE_SLEEVE_DOMAINS) {
+  const reselected = m.reselectOperativeElement(migrated, element, 3000);
+  check(reselected.sleeveDomain === element && m.isOperativePlayable(reselected)
+    && reselected.progression.credits === 777, `reselect ${element} preserves save`);
+}
+throws(() => m.reselectOperativeElement(migrated, 'dark', 3000), 'reselect Dark throws');
+throws(() => m.reselectOperativeElement(migrated, 'cipher', 3000), 'reselect Cipher throws');
 
 // --- Store: 8 slots, select/delete, per-profile campaign state ---------------
 const storage = fakeStorage();
@@ -131,7 +151,7 @@ check(m.MAX_OPERATIVE_PROFILES === 8, 'max 8 operative profiles');
 for (let i = 1; i <= 8; i += 1) {
   m.saveOperativeProfile(storage, m.createOperativeProfile({
     id: `op-${i}`, displayName: `Operative ${i}`,
-    sleeveDomain: i === 8 ? 'dark' : 'wind', createdAt: 1000 + i,
+    sleeveDomain: i === 8 ? 'fire' : 'wind', createdAt: 1000 + i,
   }));
 }
 check(m.loadOperativeProfiles(storage).length === 8, 'eight profiles persist');

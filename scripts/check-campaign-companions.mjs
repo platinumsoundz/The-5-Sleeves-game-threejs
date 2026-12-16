@@ -71,19 +71,24 @@ const memStorage = () => {
     'first Sleeve award survives storage failure');
   check(c.COMMON_NEXT_ERA_SLEEVE_DOMAINS.join() === 'wind,water,earth,fire'
     && c.RARE_DARKNESS_ABILITY.domain === null
-    && c.rareDarknessAbility('dark') !== null && c.nextEraSleeveAbility('dark') === null,
-    'canon: four domains, Dark identity has no domain/ability slot');
+    && c.RARE_DARKNESS_ABILITY.holderId === 'kael'
+    && c.rareDarknessAbility('kael') !== null
+    && c.rareDarknessAbility('dark') === null && c.nextEraSleeveAbility('dark') === null,
+    'canon: four elements, Void Siphon Kael only');
   check(c.canUseCommonNextEraSleeve({ identityDomain: 'dark', sleeveAwarded: true }) === false
-    && c.canUseRareDarknessAbility({ identityDomain: 'dark', rareDarknessUnlocked: true }) === true
-    && c.resolveNextEraAbilityAccess({ sleeveDomain: 'wind', sleeveAwarded: true }).commonSleeveAvailable,
-    'sleeve eligibility: common vs rare Darkness separated');
+    && c.canUseRareDarknessAbility({ identityDomain: 'dark', rareDarknessUnlocked: true }) === false
+    && c.canUseRareDarknessAbility({ holderId: 'kael' }) === true
+    && c.resolveNextEraAbilityAccess({ sleeveDomain: 'wind', sleeveAwarded: true }).commonSleeveAvailable
+    && c.resolveNextEraAbilityAccess({ sleeveDomain: null }).rareDarknessAvailable === false,
+    'sleeve eligibility: four elements for operatives, Dark Kael only');
 }
 
 // --- Cipher ----------------------------------------------------------------
 {
   const c = m.cipher;
-  check(c.CIPHER_CANON.playable === false && c.CIPHER_CANON.domain === null,
-    'canon: Cipher non-playable, not a domain');
+  check(c.CIPHER_CANON.playable === false && c.CIPHER_CANON.domain === null
+    && c.CIPHER_CANON.holderId === 'ajaye' && c.CIPHER_CANON.playerBond === false,
+    'canon: Cipher Ajaye only, non-playable, no player bond');
   const menu = c.cipherPresenceState({ context: 'menu', elapsed: 1 });
   check(menu.visible && !menu.labelled && menu.label === '',
     'menu Cipher is unlabelled foreshadow only');
@@ -120,8 +125,8 @@ const memStorage = () => {
     && !JSON.stringify(c.CIPHER_ACQUISITION_PAGES).includes('"CIPHER"'),
     'cipher acquisition pages nonverbal');
   check(c.cipherTowerResponsePulse(0) === 0 && c.cipherTowerResponsePulse(99) === 0
-    && c.canUseCipherScan({ acquired: true, aiming: true, target: {} })
-    && !c.canUseCipherScan({ acquired: false, aiming: true, target: {} }),
+    && c.canUseCipherScan({ scannerGrant: { kind: 'ajaye-scanner-grant', grantedBy: 'ajaye', grantedToId: 'ajaye', storyBeat: 'first-tower', at: 0, cipherBond: false }, holderId: 'ajaye', aiming: true, target: {} })
+    && !c.canUseCipherScan({ aiming: true, target: {} }),
     'tower pulse bounds + scan gate');
 }
 
@@ -306,9 +311,10 @@ const memStorage = () => {
     JSON.stringify({ level: 4, savedAt: 123 }));
   const migrated = s.loadAjayeCampaignState(envStorage);
   check(migrated.level === 4
-    && envStorage.getItem('five_sleeves_story_save_v2') !== null
+    && envStorage.getItem('five_sleeves_story_save_v2') === null
+    && envStorage.getItem('five-sleeves.unified-store.v1') !== null
     && s.loadCampaignSave(envStorage, 'ajaye-saga').schemaVersion === 3,
-    'legacy Ajaye save migrates once, legacy key kept');
+    'legacy Ajaye save migrates once via unified store, legacy key removed');
   s.writeAjayeCampaignState(envStorage, { level: 5 });
   envStorage.setItem(s.campaignSaveKey('ajaye-saga'), '{corrupt');
   const recovered = s.loadCampaignSaveResult(envStorage, 'ajaye-saga');

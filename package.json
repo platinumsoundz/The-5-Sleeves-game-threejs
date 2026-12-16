@@ -48,7 +48,13 @@
     "check:exit-guard": "node scripts/check-exit-guard.mjs",
     "check:minimap-markers": "node scripts/check-minimap-markers.mjs",
     "check:title-media": "node scripts/check-title-media.mjs",
-    "check:service-directory": "node scripts/check-service-directory.mjs"
+    "check:service-directory": "node scripts/check-service-directory.mjs",
+    "check:morality": "node scripts/check-morality.mjs",
+    "check:nintendo-glyphs-touch": "node scripts/check-nintendo-glyphs-touch.mjs",
+    "check:unified-store": "node scripts/check-unified-store.mjs",
+    "check:seam-fence": "node scripts/check-seam-fence.mjs",
+    "check:launch-sequence": "node scripts/check-launch-sequence.mjs",
+    "check:element-modules": "node scripts/check-element-modules.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.475.0",

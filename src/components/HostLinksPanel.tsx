@@ -5,9 +5,11 @@ import {
   applyModToSettings, claimCaravanAid, clearModOverlay,
   exportProgressionBundle, modOverlayActive,
   exportSettingsMod, importProgressionBundle, loadCrossGameProgression,
-  progressionFromRecords, saveCrossGameProgression, todaysCaravans,
+  ECOSYSTEM_LINKS, progressionFromRecords, saveCrossGameProgression, todaysCaravans,
 } from '../game/hostLinks';
 import { loadCaravanLedger } from '../game/spokeCaravans';
+import { caravanDayIndex } from '../game/hostLinks';
+import { caravanDeedScope, recordWorldDeedToStorage } from '../game/moralityWorldEvents';
 import type { PresentationSettings } from '../game/presentation';
 import type { GameMode, PlayerStats } from '../types/game';
 
@@ -73,6 +75,18 @@ export const HostLinksPanel: React.FC<Props> = ({
 
   return (
     <div className="space-y-5 text-sm">
+      <section aria-labelledby="host-ecosystem">
+        <h2 id="host-ecosystem" className="sleeves-heading">Ecosystem</h2>
+        <nav aria-label="Ecosystem links" className="mt-2 flex flex-wrap gap-2">
+          {ECOSYSTEM_LINKS.map((link) => (
+            <a key={link.id} className="sleeves-chip" data-ecosystem-link={link.id}
+              href={link.href} target="_blank" rel="noopener noreferrer"
+              style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>
+              {link.label}
+            </a>
+          ))}
+        </nav>
+      </section>
       <section aria-labelledby="host-caravans">
         <h2 id="host-caravans" className="sleeves-heading">Spoke Relief Caravans</h2>
         <p className="sleeves-note mt-2">
@@ -103,7 +117,14 @@ export const HostLinksPanel: React.FC<Props> = ({
                   : 'Aid can be recorded after arrival, in Story mode'}
                 onClick={() => {
                   const result = claimCaravanAid({ spoke: caravan.spoke, mode });
-                  if (result.ok) setLedgerTick((v) => v + 1);
+                  if (result.ok) {
+                    setLedgerTick((v) => v + 1);
+                    // World deed auto-recording (once per spoke per week).
+                    recordWorldDeedToStorage(
+                      typeof localStorage !== 'undefined' ? localStorage : null,
+                      'caravan-delivery',
+                      caravanDeedScope(caravan.spoke, caravanDayIndex()));
+                  }
                   say(result.message, result.ok);
                 }}
               >

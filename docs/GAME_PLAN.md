@@ -31,7 +31,7 @@ Unity hosts the game (the 3D third-person core, the fighting mode, the online mo
 
 ### What carries over
 
-- **Ajaye** — the 3D model being built in Blender (currently v6, working toward v7 from the asset library). Green Sleeve on the left forearm only. Tight curls that drop down. 16, 5'6" / 168 cm, slim and athletic, blue eyes, layered dark charcoal outfit.
+- **Ajaye** — the 3D model being built in Blender (currently v6, working toward v7 from the asset library). Blue Sleeve on the left forearm only. Tight curls that drop down. 16, 5'6" / 168 cm, slim and athletic, blue eyes, layered dark charcoal outfit.
 - **The comic** — the story the game follows (Book One and beyond).
 - **Ashley's music** — scores the game and is available to the Guild music player.
 - **The asset library** — D:\game-assets\ on the desktop, documented in docs/ASSET_LIBRARY.md. Characters, animations, environments, weapons, vehicles, nature, props, and the Unity/Godot code templates. This is what the game is built from.
@@ -46,9 +46,9 @@ Unity hosts the game (the 3D third-person core, the fighting mode, the online mo
 
 ## Canon (unchanged)
 
-- Ajaye's Sleeve is green, left arm, forearm only.
+- Ajaye's Sleeve is blue, left arm, forearm only.
 - Cipher is holographic blue; objects she plays with are holographic purple; text in her space is matrix green.
-- Four elemental domains: Wind, Water, Earth, Fire. Cipher is a fifth distinct identity, not a domain.
+- Four elemental domains: Wind, Water, Earth, Fire. Cipher is reserved for Ajaye only and Dark for Kael only (the two spirits turned artificial intelligence, exclusively bonded; platinum 2026-12-15) — neither is a domain or a selectable identity for anyone else.
 - Rebind stabilises the world; it does not fix it.
 - Setting is about 2036, roughly five years after collapse.
 - Five-book saga, 75-chapter outline; only Book One is fully designed.

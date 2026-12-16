@@ -47,7 +47,7 @@ Legend: ✓ present wired · ◐ partial · ✗ missing · → ported 2026-12-15
 | Saves tiers/cloud bundle | Wired, endpoint null | ✓ cloudSaveBridge/saveTransfer (42/42) | None |
 | Offline mods | Wired | ✓ offlineMods | None |
 | Guild bridge/music/host links | Wired | ✓ guildBridge/hostLinks | None |
-| Media/startup video/BGM/backgrounds | In-repo renditions | ✓ MD5-identical in-repo, StartupOverlay | KungFu synth both sides |
+| Media/startup video/BGM/backgrounds | In-repo renditions | ✓ MD5-identical in-repo, StartupOverlay | KungFu real hash-pinned rendition both sides (synth load-failure fallback) |
 | Menus/HUD/minimap | Wired | ✓ Valerie HUD/Minimap | Quest-tracker surface verify |
 | Accessibility/i18n | 6 locales | ✓ 6 locales, accessibility.tsx | Telegraph/subtitle verify |
 | Tutorial/onboarding/help | Device cards + progress | ◐ tutorial → **ported** onboardingCards.ts | Wire cards |

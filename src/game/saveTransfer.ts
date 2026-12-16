@@ -25,6 +25,10 @@ import { STONEPATH_KEY } from './stonepathSteps';
 import { WAYLINE_WEAVE_KEY } from './waylineWeave';
 import { EXPEDITION_KEY } from './expeditionStamps';
 import { GHOST_ENABLED_KEY } from './replay';
+import {
+  UNIFIED_STORE_KEY, isUnifiedStoreDocument, unifiedStoreStatus,
+  writeUnifiedSection,
+} from './unifiedStore';
 
 export const SAVE_BUNDLE_FORMAT = 'five-sleeves-save';
 export const SAVE_BUNDLE_VERSION = 1;
@@ -48,8 +52,17 @@ const isFiniteNumber = (v: unknown): v is number =>
 
 export const SAVE_SLOTS: SaveSlotDef[] = [
   {
+    // Morality + story save + settings in one versioned document
+    // (unifiedStore.ts). Optional in old bundles: pre-unified exports
+    // carry the legacy story/settings slots below instead, which are
+    // converted into unified sections on import.
+    key: UNIFIED_STORE_KEY,
+    label: 'Morality, story save & settings (unified)',
+    validate: isUnifiedStoreDocument,
+  },
+  {
     key: 'five_sleeves_story_save_v2',
-    label: 'Story progress',
+    label: 'Story progress (legacy)',
     validate: (v) => isRecord(v) && isFiniteNumber(v.level) && v.level >= 1,
   },
   {
@@ -59,7 +72,7 @@ export const SAVE_SLOTS: SaveSlotDef[] = [
   },
   {
     key: 'sleeves-threejs.presentation.v1',
-    label: 'Settings',
+    label: 'Settings (legacy)',
     validate: isRecord,
   },
   {
@@ -400,15 +413,68 @@ export function parseSaveBundle(text: string): SaveImportResult {
   };
 }
 
-/** All-or-nothing write: on any failure the previous values are restored. */
+/** Legacy bundle entries that now live as unified-store sections. */
+const LEGACY_SECTION_BY_KEY: Record<string, 'save' | 'settings.presentation'> = {
+  five_sleeves_story_save_v2: 'save',
+  'sleeves-threejs.presentation.v1': 'settings.presentation',
+};
+
+/**
+ * All-or-nothing write: on any failure the previous values are restored.
+ * Unified-store entries (and legacy story/settings entries from old
+ * bundles) are applied through unifiedStore's guards: an import is an
+ * explicit user-intentional restore (force), but a corrupt or
+ * future-version unified document already on the device is fail-closed
+ * and refuses the whole import rather than being overwritten.
+ */
 export function applySaveBundle(
   storage: SaveStorage,
   bundle: SaveBundle,
 ): { ok: true; labels: string[] } | { ok: false; error: string } {
+  const touchesUnified = Object.keys(bundle.entries).some(
+    (key) => key === UNIFIED_STORE_KEY || key in LEGACY_SECTION_BY_KEY);
+  if (touchesUnified) {
+    const status = unifiedStoreStatus(storage).status;
+    if (status === 'corrupt' || status === 'future-version') {
+      return {
+        ok: false,
+        error: 'The stored morality/save/settings document is unreadable or from a newer version; nothing was imported and it was kept untouched.',
+      };
+    }
+  }
   const previous = new Map<string, string | null>();
   try {
     for (const key of Object.keys(bundle.entries)) previous.set(key, storage.getItem(key));
-    for (const [key, value] of Object.entries(bundle.entries)) storage.setItem(key, value);
+    previous.set(UNIFIED_STORE_KEY, storage.getItem(UNIFIED_STORE_KEY));
+    for (const [key, value] of Object.entries(bundle.entries)) {
+      if (key === UNIFIED_STORE_KEY) {
+        // Apply section by section (force = intentional import) so
+        // sections absent from the bundle keep their stored values.
+        const doc = JSON.parse(value) as { sections?: Record<string, unknown> };
+        const sections = doc.sections ?? {};
+        const settings = (sections.settings ?? {}) as Record<string, unknown>;
+        const incoming: [Parameters<typeof writeUnifiedSection>[1], unknown][] = [
+          ['morality', sections.morality],
+          ['save', sections.save],
+          ['settings.presentation', settings.presentation],
+          ['settings.bindings', settings.bindings],
+          ['settings.fps', settings.fps],
+        ];
+        for (const [section, entry] of incoming) {
+          if (!entry || typeof entry !== 'object') continue;
+          const data = (entry as { data?: unknown }).data;
+          if (data === undefined) continue;
+          const written = writeUnifiedSection(storage, section, data, { force: true });
+          if (!written.ok) throw new Error(`unified section ${section} refused`);
+        }
+      } else if (key in LEGACY_SECTION_BY_KEY) {
+        const written = writeUnifiedSection(
+          storage, LEGACY_SECTION_BY_KEY[key], JSON.parse(value), { force: true });
+        if (!written.ok) throw new Error(`legacy section ${key} refused`);
+      } else {
+        storage.setItem(key, value);
+      }
+    }
   } catch {
     for (const [key, value] of previous) {
       try {

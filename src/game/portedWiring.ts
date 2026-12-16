@@ -16,7 +16,7 @@ import {
 } from './dailyTracker';
 import {
   applyCampaignQuestEvent, campaignQuestEntries, deriveCampaignQuestProgress,
-  issueFirstSleeve, nextEraSleeveAbility, rareDarknessAbility,
+  issueFirstSleeve, nextEraSleeveAbility,
   resolveNextEraAbilityAccess,
   type CampaignQuestEntry, type CampaignQuestProgress,
 } from './campaignQuests';
@@ -138,8 +138,15 @@ export function campaignView(
   const progress = deriveCampaignQuestProgress(
     profile, envelope?.state.campaignQuests ?? null);
   const access = resolveNextEraAbilityAccess(profile);
-  const ability = nextEraSleeveAbility(profile.sleeveDomain)
-    ?? rareDarknessAbility(profile.sleeveDomain);
+  const ability = profile.sleeveDomain
+    ? nextEraSleeveAbility(profile.sleeveDomain) : null;
+  if (!profile.sleeveDomain) {
+    return {
+      profile, progress, entries: campaignQuestEntries(progress),
+      trackerLabel: 'Legacy Dark operative — Dark is Kael’s alone. Reselect Wind, Water, Earth or Fire in Character Studio; your save is preserved.',
+      abilityName: null, abilityAvailable: false,
+    };
+  }
   const active = campaignQuestEntries(progress).find((e) => e.status === 'active');
   return {
     profile,
@@ -149,7 +156,7 @@ export function campaignView(
       ? `Opening chain ${progress.completed.length + 1} / ${progress.completed.length + campaignQuestEntries(progress).filter((e) => e.status !== 'completed').length} — ${active.objective}`
       : 'Opening chain complete.',
     abilityName: ability?.name ?? null,
-    abilityAvailable: access.commonSleeveAvailable || access.rareDarknessAvailable,
+    abilityAvailable: access.commonSleeveAvailable,
   };
 }
 

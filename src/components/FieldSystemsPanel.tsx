@@ -3,7 +3,7 @@ import { X } from 'lucide-react';
 import type { PlayerStats } from '../types/game';
 import { UnityBackground } from './UnityBackground';
 import { useFocusTrap } from './accessibility';
-import { STORY_SAVE_STORAGE_KEY } from '../game/prestige';
+import { loadStorySave, writeStorySave } from '../game/unifiedStore';
 import {
   advanceCampaign, browserStorage, campaignView, loadCipherLoadout,
   loadCompanionStore, saveCipherLoadout, saveCompanionStore,
@@ -14,6 +14,7 @@ import {
   CIPHER_ACQUISITION_PAGES, canUseCipherScan, cipherPresenceState,
   drawCipherPresence, setActiveCipherModules,
 } from '../game/cipherPresence';
+import { createAjayeScannerGrant } from '../game/morality';
 import {
   PARTY_ORDERS, PARTY_ORDER_META, STORY_COMPANION_IDS,
   clearPartyCommand, companionOrderModel, companionXpToNextLevel,
@@ -213,11 +214,7 @@ export const FieldSystemsPanel: React.FC<Props> = ({
   const refreshSlots = () => setSlots(listManualSaveSlots(storage));
   const saveToSlot = (slotId: string) => {
     onCheckpoint?.();
-    let state: Record<string, unknown> | null = null;
-    try {
-      const raw = storage?.getItem(STORY_SAVE_STORAGE_KEY);
-      state = raw ? JSON.parse(raw) as Record<string, unknown> : null;
-    } catch { state = null; }
+    const state = loadStorySave(storage);
     if (!state) {
       setNotice('No story checkpoint yet — start Story Mode first, then save into a slot.');
       return;
@@ -233,9 +230,9 @@ export const FieldSystemsPanel: React.FC<Props> = ({
   const loadSlot = (slotId: string) => {
     const slot = readManualSaveSlot(storage, slotId);
     if (!slot?.state) { setNotice('That slot is empty.'); return; }
-    try {
-      storage?.setItem(STORY_SAVE_STORAGE_KEY, JSON.stringify(slot.state));
-    } catch { /* engine load below still uses the in-memory state */ }
+    // Intentional restore: force past the older-checkpoint guard, with a
+    // fresh savedAt so the restored checkpoint is the newest write.
+    writeStorySave(storage, { ...slot.state, savedAt: Date.now() }, { force: true });
     onLoadSlotState(slot.state);
     setNotice(`${slot.label} loaded.`);
     onClose();
@@ -419,8 +416,8 @@ export const FieldSystemsPanel: React.FC<Props> = ({
               />
               <p className="mt-2 text-sm">
                 {cipherAcquired
-                  ? 'CIPHER — SIGNAL // INCOMPLETE. An allied presence, never a domain or a playable character. Tactical scan '
-                    + (canUseCipherScan({ acquired: true, aiming: true, target: 'target' }) ? 'is available when aiming at a target.' : 'needs a target.')
+                  ? 'CIPHER — SIGNAL // INCOMPLETE. Spirit turned AI, bonded to Ajaye alone — never a domain, playable character or player bond. Tactical scan is Ajaye-granted only and '
+                    + (canUseCipherScan({ scannerGrant: createAjayeScannerGrant({ grantedToId: 'ajaye' }), holderId: 'ajaye', aiming: true, target: 'target' }) ? 'is available to Ajaye when aiming at a target.' : 'needs a target.')
                   : 'A faint signal fragment. Whatever this is, it has not introduced itself — it appears after the first tower.'}
               </p>
               {cipherAcquired && (

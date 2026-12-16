@@ -42,10 +42,20 @@ check(forged.ownedTools.length === 0 && !forged.fish.dragon
 const state = m.emptyFieldTools();
 check(m.purchaseFieldTool(state, 'reed-fishing-rod', { balance: 99 }).reason === 'already-owned',
   'starter rod already owned');
+const rodQuote = m.fieldToolQuote(state, 'stillwater-fishing-rod',
+  { currency: 'shards', priceMultiplier: 1 });
+check(rodQuote.tradeIn?.id === 'reed-fishing-rod' && rodQuote.tradeInCredit === 0
+  && rodQuote.netBasePrice === 5 && rodQuote.price === 5
+  && /trade-in Reed Fishing Rod −0/.test(rodQuote.label)
+  && rodQuote.minTargetPx === 44 && rodQuote.paidBalance === false,
+'rod quote: display = debit, honest 0 Shard trade-in credit');
 const upgrade = m.purchaseFieldTool(state, 'stillwater-fishing-rod',
   { currency: 'shards', balance: 99 });
-check(upgrade.ok && upgrade.cost === 5 && m.bestRod(state).id === 'stillwater-fishing-rod',
-  'rod upgrade bought with Shards');
+check(upgrade.ok && upgrade.cost === rodQuote.price
+  && upgrade.tradeInId === 'reed-fishing-rod'
+  && !state.ownedTools.includes('reed-fishing-rod')
+  && m.bestRod(state).id === 'stillwater-fishing-rod',
+'rod upgrade: trade-in rod really removed');
 check(m.purchaseBait(state, 'crumb-bait', { currency: 'shards', balance: 9 }).added === 5,
   'bait pack grants 5');
 

@@ -245,7 +245,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                     >
                       <div className="text-sm font-bold text-white">Ajaye (Canon)</div>
                       <div className="text-xs text-zinc-400">
-                        Left-Forearm Green Sleeve • Wind Domain
+                        Left-Forearm Blue Sleeve • Wind Domain
                       </div>
                     </button>
                     <button

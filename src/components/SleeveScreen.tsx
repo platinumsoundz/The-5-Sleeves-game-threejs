@@ -25,7 +25,7 @@ interface Props {
  * Apps delegate to existing owners (WorldMap/Shop/Skills/Settings/audio);
  * Navigation/Media/Developer panels are internal. Developer app is absent
  * unless the host gates the user in (LOCAL_HANDOVER_HOST: no auth, hidden).
- * Ajaye's green Sleeve is LEFT forearm only; Dark/Cipher are not domains.
+ * Ajaye's blue Sleeve is LEFT forearm only; Dark/Cipher are not domains.
  */
 export const SleeveScreen: React.FC<Props> = ({
   stats, reducedMotion, onClose, onOpenMap, onOpenInventory, onOpenSkills,
@@ -87,7 +87,7 @@ export const SleeveScreen: React.FC<Props> = ({
               Sleeve Screen — {stats.activeDomain === 'cipher' ? 'Wind' : stats.activeDomain}
             </h3>
             <p className="text-xs text-zinc-400">
-              {SLEEVE_SCREEN.form} · {SLEEVE_SCREEN.aspect} · Ajaye: green Sleeve, LEFT forearm only ·
+              {SLEEVE_SCREEN.form} · {SLEEVE_SCREEN.aspect} · Ajaye: blue Sleeve, LEFT forearm only ·
               Lv {stats.level} · {stats.coins} shards · Tower {stats.towerStabilized ? 'stabilised (Rebind stabilises, does not fix)' : 'unstable'}
             </p>
             <p className="text-xs text-zinc-500">

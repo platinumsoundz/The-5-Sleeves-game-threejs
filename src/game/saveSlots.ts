@@ -23,6 +23,7 @@ import {
   deriveCampaignQuestProgress, sanitizeCampaignQuestProgress,
   type CampaignQuestProgress,
 } from './campaignQuests';
+import { loadStorySave } from './unifiedStore';
 
 export const MANUAL_SAVE_SLOT_COUNT = 3;
 export const MANUAL_SAVE_SLOT_IDS = Object.freeze(
@@ -568,7 +569,7 @@ export function importSlotExportBundle(
 export const CAMPAIGN_SAVE_VERSION = 3;
 const SUPPORTED_CAMPAIGN_SAVE_VERSIONS = new Set([1, 2, CAMPAIGN_SAVE_VERSION]);
 export const AJAYE_PROFILE_ID = 'local';
-const LEGACY_AJAYE_SAVE_KEY = 'five_sleeves_story_save_v2';
+// (Legacy prototype key 'five_sleeves_story_save_v2' migrates via unifiedStore.)
 
 export function campaignSaveKey(campaignId: CampaignId, profileId = 'local'): string {
   if (!Object.values(CAMPAIGN_IDS).includes(campaignId)) {
@@ -715,22 +716,17 @@ export function deleteCampaignSave(
 
 /**
  * Ajaye session entry point: campaign envelope is authoritative once
- * present; the legacy prototype slot is a one-time migration source and
- * is never deleted or rewritten by migration.
+ * present; the unified-store story save (migrated from the legacy
+ * prototype slot) is the one-time migration source.
  */
 export function loadAjayeCampaignState(
   storage: SaveSlotStorage | null | undefined,
 ): SaveSlotState | null {
   const campaign = loadCampaignSave(storage, CAMPAIGN_IDS.AJAYE_SAGA, AJAYE_PROFILE_ID);
   if (campaign) return campaign.state;
-  let legacy: SaveSlotState | null = null;
-  try {
-    const raw = storage?.getItem(LEGACY_AJAYE_SAVE_KEY);
-    const parsed = raw ? JSON.parse(raw) : null;
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      legacy = parsed as SaveSlotState;
-    }
-  } catch { legacy = null; }
+  // The prototype slot is the unified store's save section now
+  // (loadStorySave migrates the legacy key once, then removes it).
+  const legacy = loadStorySave(storage) as SaveSlotState | null;
   if (!legacy) return null;
   writeCampaignSave(storage, CAMPAIGN_IDS.AJAYE_SAGA, AJAYE_PROFILE_ID, legacy);
   return legacy;

@@ -22,7 +22,7 @@
 //     server), progress fed only by events the game already emits,
 //     claiming grants a display plaque only.
 // Canon: four domains Wind/Water/Earth/Fire; Dark is the Darkness-spirit
-// identity, not a domain; Cipher is Ajaye's bonded ally, available only
+// identity, not a domain; Cipher is Ajaye’s bonded ally, available only
 // after the first tower, never a friend/party/gift recipient; Ajaye's
 // Sleeve is on the left forearm; Sensei spars are first-to-3, nonlethal.
 import { isUtcDateKey, utcDateKey } from './dailyLogin';

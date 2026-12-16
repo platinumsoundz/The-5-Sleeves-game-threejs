@@ -124,7 +124,7 @@ export function sanitizeCaption(raw: string): string {
 
 export const PHOTO_PROMPTS = [
   'Frame the tower through the golden mist.',
-  'Ajaye, green Sleeve on the left forearm, facing the gate.',
+  'Ajaye, blue Sleeve on the left forearm, facing the gate.',
   'Cipher\'s hologram against the circuit sky.',
   'The settlement at dusk, pylons aligned.',
 ];

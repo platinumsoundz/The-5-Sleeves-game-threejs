@@ -67,7 +67,7 @@ const cleanName = (raw: unknown): string | null => {
     const code = ch.codePointAt(0) ?? 0;
     return ch === '<' || ch === '>' || code <= 0x1f || (code >= 0x7f && code <= 0x9f);
   })) return null;
-  // Cipher is Ajaye's bonded ally after the first tower, never a peer
+  // Cipher is Ajaye’s bonded ally after the first tower, never a peer
   // party identity. Dark is a Darkness-spirit identity, not a domain.
   if (name.toLowerCase() === 'cipher') return null;
   return name;
@@ -225,11 +225,11 @@ export class PeerPartyHost {
   }
 
   // Local host intents go through the same validation as guests.
-  localIntent(packet: Packet): { ok: boolean; reason?: string } {
+  localIntent(packet: Packet): { ok: boolean; reason?: string; entryId?: string } {
     return this.route('host', packet);
   }
 
-  route(memberId: string, raw: unknown): { ok: boolean; reason?: string } {
+  route(memberId: string, raw: unknown): { ok: boolean; reason?: string; entryId?: string } {
     const member = this.members.get(memberId);
     if (!member || !member.connected) return { ok: false, reason: 'unknown-member' };
     const packet = raw as Packet;
@@ -287,10 +287,10 @@ export class PeerPartyHost {
         if (target.id === 'host') this.onGift(entry);
         else target.send({ version: 1, type: 'gift_received', entry });
         member.send({
-          version: 1, type: 'gift_sent', giftName: gift.name,
+          version: 1, type: 'gift_sent', entryId: entry.id, giftName: gift.name,
           targetName: target.name, giftsRemainingToday: PEER_GIFTS_PER_DAY - sentToday - 1,
         });
-        return { ok: true };
+        return { ok: true, entryId: entry.id };
       }
       case 'leave':
         this.disconnect(memberId);
@@ -425,6 +425,10 @@ export class PeerPartyGuest {
   notice: string | null = null;
   inbox: PeerGiftInbox;
   onChange: () => void = () => {};
+  /** Host-confirmed gift receipt (entry id) — deed hook, never the click. */
+  onGiftSent: (entryId: string) => void = () => {};
+  /** Newly received gift entry (duplicates do not re-fire). */
+  onGiftReceived: (entry: PeerGiftEntry) => void = () => {};
   private channel: RtcChannelLike | null = null;
   private storage: Pick<Storage, 'getItem' | 'setItem'> | null;
 
@@ -481,11 +485,15 @@ export class PeerPartyGuest {
         if (result.ok && !result.duplicate) {
           this.inbox = savePeerGiftInbox(result.inbox, this.storage || undefined);
           this.notice = `${(packet.entry as PeerGiftEntry).fromName} sent you ${(packet.entry as PeerGiftEntry).giftName} (display only, kept on this device).`;
+          this.onGiftReceived(packet.entry as PeerGiftEntry);
         }
         break;
       }
       case 'gift_sent':
         this.notice = `${String(packet.giftName)} sent to ${String(packet.targetName)} (display only).`;
+        if (typeof packet.entryId === 'string' && packet.entryId) {
+          this.onGiftSent(packet.entryId);
+        }
         break;
       case 'checkpoint':
         if ((packet.bundle as MigrationBundle)?.kind === 'peer-party-migration') {

@@ -64,8 +64,13 @@ Tide Mend stabilises, it does not fix.
 
 ## Wiring (host decision, not done here)
 
-Render `<ArmouryPanel state level balance onChange onClose />` from the
-shop/inventory surface, persist `ArmourState` in the save, add
-`armourBonuses(state).stats` into the hero stat computation, and resolve
-`armourAbilities(state)` triggers in combat/exploration. Check:
-`node scripts/check-armour-accessories.mjs` (48 checks).
+Rendered from `src/App.tsx` (menu/story) with `ArmourState` persisted
+by the host and `armourBonuses(state).stats` applied in the engine.
+Since 2026-12-16 the panel also takes `priceFor`/`tillLabel`
+(engine `shopTill` — Armoury buy/sell display = debit at the
+standing/region morality till, willTrade always, Shards in-game
+only) and `premiumGate` (engine `spiritConsentGate('shop-premium')`
+— rare+ stock waits while consent is withheld; common/uncommon
+essential stock and selling always trade; mythic loot-only).
+Check: `node scripts/check-armour-accessories.mjs` and
+`node scripts/check-morality.mjs`.

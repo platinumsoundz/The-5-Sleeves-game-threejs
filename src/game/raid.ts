@@ -121,7 +121,7 @@ export const RAIDS: RaidDef[] = [
     subtitle: 'World Boss • Rebind Rooftop',
     description:
       'Cipher runs a full-strength sparring protocol against you — hologram phases only; '
-      + 'Cipher is your ally, never a domain. Clear Raid I to unlock.',
+      + 'Cipher is Ajaye’s bonded ally, never a domain. Clear Raid I to unlock.',
     recommended: 'Recommended after a Raid I clear. Hologram phases hit harder and think faster.',
     phases: buildPhases('cipher-prime-protocol', [
       { title: 'Phase I — Sparring Hologram', rung: 4, attunement: 'water' },

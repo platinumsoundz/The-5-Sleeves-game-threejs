@@ -184,9 +184,23 @@ export const PAUSE_ACTIONS = Object.freeze([
   { id: 'quick-settings', label: 'Quick Settings', variant: 'standard' },
   { id: 'how-to-play', label: 'How to Play', variant: 'standard' },
   { id: 'return-guild', label: 'Return to Guild', variant: 'standard' },
+  { id: 'exit-fullscreen', label: 'Exit Fullscreen', variant: 'ghost' },
   { id: 'exit-menu', label: 'Exit to Main Menu', variant: 'ghost' },
   { id: 'exit-title', label: 'Exit to Title Screen', variant: 'ghost' },
 ] as const);
+
+// Home/guide: embedded, request the Guild host overlay; standalone,
+// local Quick Settings. Pause Quick Settings button stays local.
+export function homeGuideDestination(embedded: boolean): 'guild-overlay' | 'quick-settings' {
+  return embedded ? 'guild-overlay' : 'quick-settings';
+}
+export function fullscreenActionLabel(fullscreen: boolean, fullscreenEnabled = true): string {
+  if (fullscreen) return 'Exit Fullscreen';
+  return fullscreenEnabled ? 'Enter Fullscreen' : 'Exit Fullscreen · System Gesture';
+}
+export function fullscreenActionEnabled(fullscreen: boolean, fullscreenEnabled = true): boolean {
+  return fullscreen || fullscreenEnabled;
+}
 
 // --- Settings layout ---------------------------------------------------------
 // One settings panel, sections in this order in every game. Display &

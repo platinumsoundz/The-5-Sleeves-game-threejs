@@ -140,6 +140,10 @@ export interface StationCamp {
 }
 export interface StationShop {
   id: string; label: string; keeperName: string;
+  /** Blueprint A spoke; Dark-region shops carry domain null (never a
+   *  domain). The Seam Fence derivation (seamFence.ts) reads these. */
+  region?: string;
+  domain?: string | null;
   position: StationPoint;
   stockItemIds: readonly string[];
   hours: { opens: number; closes: number };
@@ -357,7 +361,13 @@ export function shopOpenAtHour(
 export function shopKeeperOffer(
   shop: StationShop,
   catalogue: readonly ShopOfferItem[],
-  ctx: { hour: number; shards: number; ownedUpgradeIds: readonly string[] },
+  ctx: {
+    hour: number; shards: number; ownedUpgradeIds: readonly string[];
+    /** Till quote for an item (engine.shopTill). When supplied,
+     *  affordability and the label use it, so quote = charge;
+     *  omitted, the canon catalogue price is quoted. */
+    priceFor?: (item: ShopOfferItem) => number;
+  },
 ): ShopOffer {
   if (!shopOpenAtHour(ctx.hour, shop.hours)) {
     return { ok: false, reason: 'closed',
@@ -372,15 +382,16 @@ export function shopKeeperOffer(
     return { ok: false, reason: 'sold-out',
       label: `${shop.keeperName} has nothing left you do not already own.` };
   }
-  const affordable = stock.find((i) => ctx.shards >= i.cost);
+  const priceOf = (i: ShopOfferItem) => ctx.priceFor ? ctx.priceFor(i) : i.cost;
+  const affordable = stock.find((i) => ctx.shards >= priceOf(i));
   if (!affordable) {
-    const cheapest = Math.min(...stock.map((i) => i.cost));
+    const cheapest = Math.min(...stock.map(priceOf));
     return { ok: false, reason: 'nothing-affordable',
       label: `${shop.keeperName}: cheapest stock is ${cheapest} Shards `
         + `(you carry ${ctx.shards}). Shards never convert to credits.` };
   }
   return { ok: true, item: affordable,
-    label: `[E] Buy ${affordable.name} — ${affordable.cost} Shards `
+    label: `[E] Buy ${affordable.name} — ${priceOf(affordable)} Shards `
       + `(${shop.keeperName}, ${shop.label})` };
 }
 

@@ -225,41 +225,98 @@ export function hasCookKit(state: FieldToolsState): boolean {
 
 const priceOf = (row: { priceScrap: number; priceShards: number }, currency: ToolCurrency): number => (currency === 'shards' ? row.priceShards : row.priceScrap);
 
-// Shop purchase. A better rod trades in the best rod already owned for
-// 40% of its price (the workshop keeps the old rod), so upgrading is a
-// sink, not a re-buy. Host deducts `cost` from its currency on ok.
-export function purchaseFieldTool(state: FieldToolsState, id: string, { currency = 'scrap', balance = 0 }: { currency?: ToolCurrency; balance?: number } = {}) {
+const cleanMultiplier = (value: number) =>
+  (Number.isFinite(value) && value > 0 ? value : 1);
+// Till rounding identical to moralityTillPrice: round(net * multiplier).
+const tillRound = (net: number, multiplier: number) =>
+  Math.max(1, Math.round(net * cleanMultiplier(multiplier)));
+
+// Single quote source for display AND charge. A better rod trades in
+// the best rod already owned for 40% of its catalogue price (floored;
+// in Shards a Reed Rod's credit floors to 0 and the label says so).
+// The credit is taken off the base BEFORE the morality/region till
+// multiplier, then till-rounded once — display price is the debit.
+// In-game currency only, never a paid balance.
+export function fieldToolQuote(state: FieldToolsState, id: string, { currency = 'scrap', priceMultiplier = 1 }: { currency?: ToolCurrency; priceMultiplier?: number } = {}) {
   const tool = fieldToolById(id);
-  if (!tool) return { ok: false, reason: 'unknown-tool', tool: null, cost: 0 };
-  if (state.ownedTools.includes(id)) {
-    return { ok: false, reason: 'already-owned', tool, cost: 0 };
-  }
-  let cost = priceOf(tool, currency);
-  const tradeIn = tool.kind === 'rod' ? bestRod(state) : null;
-  if (tradeIn && RARITY_ORDER[tradeIn.rarity] < RARITY_ORDER[tool.rarity]) {
-    cost = Math.max(1, cost - Math.floor(priceOf(tradeIn, currency) * 0.4));
-  }
-  if (!(Number(balance) >= cost)) {
-    return { ok: false, reason: 'not-enough-currency', tool, cost };
-  }
-  state.ownedTools.push(id);
-  return { ok: true, reason: 'purchased', tool, cost, tradeInId: tradeIn?.id || null };
+  if (!tool) return null;
+  const owned = state.ownedTools.includes(id);
+  const basePrice = priceOf(tool, currency);
+  const best = tool.kind === 'rod' && !owned ? bestRod(state) : null;
+  const tradeIn = best && RARITY_ORDER[best.rarity] < RARITY_ORDER[tool.rarity]
+    ? best : null;
+  const tradeInCredit = tradeIn
+    ? Math.floor(priceOf(tradeIn, currency) * 0.4) : 0;
+  const netBasePrice = Math.max(1, basePrice - tradeInCredit);
+  const price = owned ? 0 : tillRound(netBasePrice, priceMultiplier);
+  const unit = currency === 'shards' ? 'Shards' : 'cash';
+  return Object.freeze({
+    tool, owned, currency, basePrice, tradeIn, tradeInCredit,
+    netBasePrice, priceMultiplier: cleanMultiplier(priceMultiplier), price,
+    paidBalance: false, minTargetPx: 44,
+    label: owned ? `◆ Owned · ${tool.name}`
+      : tradeIn ? `◆ Buy · ${price} ${unit} · trade-in ${tradeIn.name} −${tradeInCredit}`
+        : `◆ Buy · ${price} ${unit}`
+  });
 }
 
-export function purchaseBait(state: FieldToolsState, id: string, { currency = 'scrap', balance = 0 }: { currency?: ToolCurrency; balance?: number } = {}) {
+export function baitQuote(_state: FieldToolsState, id: string, { currency = 'scrap', priceMultiplier = 1 }: { currency?: ToolCurrency; priceMultiplier?: number } = {}) {
   const bait = baitById(id);
-  if (!bait) return { ok: false, reason: 'unknown-bait', bait: null, cost: 0, added: 0 };
-  const cost = priceOf(bait, currency);
+  if (!bait) return null;
+  const basePrice = priceOf(bait, currency);
+  const price = tillRound(basePrice, priceMultiplier);
+  const unit = currency === 'shards' ? 'Shards' : 'cash';
+  return Object.freeze({
+    bait, currency, basePrice, price,
+    priceMultiplier: cleanMultiplier(priceMultiplier),
+    paidBalance: false, minTargetPx: 44,
+    label: `◆ Buy pack · ${price} ${unit}`
+  });
+}
+
+// Shop purchase via fieldToolQuote. On ok the traded-in rod is really
+// removed (the workshop keeps it) and the new rod added, in the same
+// step; host deducts `cost` (== quote.price) from its currency, and
+// must roll both back if that debit somehow fails.
+export function purchaseFieldTool(state: FieldToolsState, id: string, { currency = 'scrap', balance = 0, priceMultiplier = 1 }: { currency?: ToolCurrency; balance?: number; priceMultiplier?: number } = {}) {
+  const quote = fieldToolQuote(state, id, { currency, priceMultiplier });
+  if (!quote) return { ok: false, reason: 'unknown-tool', tool: null, cost: 0 };
+  const { tool } = quote;
+  if (quote.owned) {
+    return { ok: false, reason: 'already-owned', tool, cost: 0, quote };
+  }
+  const cost = quote.price;
+  if (!(Number(balance) >= cost)) {
+    return { ok: false, reason: 'not-enough-currency', tool, cost, quote };
+  }
+  const tradeIn = quote.tradeIn;
+  if (tradeIn) {
+    state.ownedTools = state.ownedTools.filter(row => row !== tradeIn.id);
+  }
+  state.ownedTools.push(id);
+  return {
+    ok: true, reason: 'purchased', tool, cost, quote,
+    tradeInId: quote.tradeIn?.id || null,
+    tradeInCredit: quote.tradeInCredit,
+    basePrice: quote.basePrice, netBasePrice: quote.netBasePrice
+  };
+}
+
+export function purchaseBait(state: FieldToolsState, id: string, { currency = 'scrap', balance = 0, priceMultiplier = 1 }: { currency?: ToolCurrency; balance?: number; priceMultiplier?: number } = {}) {
+  const quote = baitQuote(state, id, { currency, priceMultiplier });
+  if (!quote) return { ok: false, reason: 'unknown-bait', bait: null, cost: 0, added: 0 };
+  const { bait } = quote;
+  const cost = quote.price;
   if ((state.bait[id] || 0) >= MAX_TOOL_COUNT) {
-    return { ok: false, reason: 'carry-full', bait, cost, added: 0 };
+    return { ok: false, reason: 'carry-full', bait, cost, added: 0, quote };
   }
   if (!(Number(balance) >= cost)) {
-    return { ok: false, reason: 'not-enough-currency', bait, cost, added: 0 };
+    return { ok: false, reason: 'not-enough-currency', bait, cost, added: 0, quote };
   }
   const next = Math.min(MAX_TOOL_COUNT, (state.bait[id] || 0) + bait.packCount);
   const added = next - (state.bait[id] || 0);
   state.bait[id] = next;
-  return { ok: true, reason: 'purchased', bait, cost, added };
+  return { ok: true, reason: 'purchased', bait, cost, added, quote };
 }
 
 // Gate check with player-facing messaging, shared by prompts and casts.

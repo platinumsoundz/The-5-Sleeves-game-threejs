@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Camera, Compass, GraduationCap, Home, Play, Settings, Shield, Tablet, Clapperboard, Gamepad2, Keyboard, Smartphone,
 } from 'lucide-react';
@@ -9,8 +9,12 @@ import type { GameMode } from '../types/game';
 import type { TouchControlMode } from '../game/presentation';
 import type { ActiveInputKind } from '../game/inputManager';
 import { ReturnToGuildButton } from './ReturnToGuildButton';
+import { MoralityPanel } from './MoralityPanel';
+import { fullscreenActionEnabled, fullscreenActionLabel } from '../game/universalUi';
+import { buttonPrompt, detectControllerFamily, CONTROLLER_FAMILY_LABELS } from '../game/controllerGlyphs';
+import type { StoryScene as StorySceneDef } from '../game/storyScenes';
 
-type PauseTab = 'actions' | 'controls';
+type PauseTab = 'actions' | 'morality' | 'controls';
 
 interface PauseMenuProps {
   mode: GameMode;
@@ -19,7 +23,7 @@ interface PauseMenuProps {
   onHowToPlay: () => void;
   onQuitToMenu: () => void;
   onQuitToTitle: () => void;
-  /** Save-first Return to Guild (exact-origin bridge; preview otherwise). */
+  /** Save-first Return to Guild (exact-origin bridge; standalone opens canonical guild-world.vercel.app). */
   onReturnToGuild?: () => void;
   /** Unsaved live match/run at risk (exitGuard.ts): exits confirm first.
    *  Defaults to fighting mode; App passes the full run-aware value. */
@@ -30,6 +34,9 @@ interface PauseMenuProps {
   onFieldSystems?: () => void;
   onStoryScene?: () => void;
   onPhoto?: () => void;
+  /** Finale gating + scene playback (Morality tab). */
+  towerStabilized?: boolean;
+  onPlayScene?: (scene: StorySceneDef) => void;
   touchControls?: TouchControlMode;
   onTouchControlsChange?: (next: TouchControlMode) => void;
   activeInput?: ActiveInputKind;
@@ -38,6 +45,7 @@ interface PauseMenuProps {
 export const PauseMenu: React.FC<PauseMenuProps> = ({
   mode, onResume, onSettings, onHowToPlay, onQuitToMenu, onQuitToTitle, onReturnToGuild,
   onSleeveScreen, onArmoury, onFieldSystems, onStoryScene, onPhoto,
+  towerStabilized, onPlayScene,
   touchControls = 'auto', onTouchControlsChange, activeInput = 'keyboard', exitAtRisk,
 }) => {
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -45,6 +53,25 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
   const [confirmQuit, setConfirmQuit] = useState<'menu' | 'title' | 'guild' | null>(null);
   const atRisk = exitAtRisk ?? mode === 'fighting';
   const [tab, setTab] = useState<PauseTab>('actions');
+  const [fullscreen, setFullscreen] = useState(() => Boolean(document.fullscreenElement));
+  useEffect(() => {
+    const sync = () => setFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+  const toggleFullscreen = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch { /* APK/system owns fullscreen */ }
+    setFullscreen(Boolean(document.fullscreenElement));
+  };
+  // Controller glyphs only when a controller is detected.
+  const detectedPad = typeof navigator !== 'undefined'
+    ? Array.from(navigator.getGamepads?.() ?? []).find((p) => p?.connected) : undefined;
+  const glyphFamily = detectedPad ? detectControllerFamily(detectedPad.id) : null;
+  const glyph = (button: number) => (glyphFamily
+    ? `${buttonPrompt(glyphFamily, button).glyph} (${buttonPrompt(glyphFamily, button).name})` : '');
   useFocusTrap(rootRef, { onEscape: onResume, initialFocusRef: resumeRef });
   const { t } = useI18n();
   const modeLabel = mode === 'boss-rush' ? t('mode.bossRush')
@@ -101,6 +128,15 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
             <button
               type="button"
               role="tab"
+              aria-selected={tab === 'morality'}
+              onClick={() => setTab('morality')}
+              className={`sleeves-chip text-xs font-bold ${tab === 'morality' ? 'sleeves-chip-active' : ''}`}
+            >
+              Morality
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={tab === 'controls'}
               onClick={() => setTab('controls')}
               className={`sleeves-chip text-xs font-bold ${tab === 'controls' ? 'sleeves-chip-active' : ''}`}
@@ -131,6 +167,10 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
                 {t('pause.keepPlaying')}
               </button>
             </div>
+          </div>
+        ) : tab === 'morality' ? (
+          <div className="mt-4">
+            <MoralityPanel towerStabilized={towerStabilized} onPlayScene={onPlayScene} />
           </div>
         ) : tab === 'actions' ? (
           <nav className="mt-4 flex flex-col gap-2" aria-label={t('pause.title')}>
@@ -172,6 +212,14 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
               onReturn={atRisk ? () => setConfirmQuit('guild') : onReturnToGuild}
               className="sleeves-title-btn"
             />
+            <button
+              type="button"
+              onClick={() => void toggleFullscreen()}
+              disabled={!fullscreenActionEnabled(fullscreen, document.fullscreenEnabled !== false)}
+              className="sleeves-title-btn sleeves-title-btn-ghost"
+            >
+              ⛶ {fullscreenActionLabel(fullscreen, document.fullscreenEnabled !== false)}
+            </button>
             {/* Exit actions last, full-width 52px. Confirm only where
                 unsaved progress is at risk (exitGuard: live match or
                 unbanked arena/boss/raid run); story/customizer save
@@ -195,7 +243,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
           <div className="mt-4 space-y-3 text-xs text-zinc-200">
             {onTouchControlsChange && (
               <div className="rounded-xl border border-cyan-400/30 bg-zinc-900/70 p-3">
-                <div className="font-bold text-cyan-200">On-Screen Touch Pad</div>
+                <div className="font-bold text-cyan-200">On-Screen Touch Controls</div>
                 <p className="mt-0.5 text-[11px] text-zinc-400">
                   Auto hides touch buttons when Keyboard+Mouse or a Controller is detected.
                 </p>
@@ -220,9 +268,15 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
             )}
 
             <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3 space-y-1.5">
-              <div className="font-bold text-amber-200">Controller &amp; Keyboard Quick Map</div>
-              <p><strong className="text-white">Story:</strong> Left Stick / WASD Move · A / Space Jump · X / J Strike · Y / K Sleeve · RB / L Blaster · B / E Interact · Select / M Map · Start / Esc Pause</p>
-              <p><strong className="text-white">Fighting (6-Button):</strong> X/Y/RB (LP/MP/HP) · A/B/RT (LK/MK/HK) · LB / S Guard · D-Left / U Throw · D-Right / L EX · R3 / H Super</p>
+              <div className="font-bold text-amber-200">{glyphFamily ? `${CONTROLLER_FAMILY_LABELS[glyphFamily]} & Keyboard Quick Map` : 'Keyboard & Touch Quick Map'}</div>
+              {glyphFamily ? (
+                <>
+                  <p><strong className="text-white">Story:</strong> Left Stick / WASD Move · {glyph(0)} / Space Jump · {glyph(2)} / J Strike · {glyph(3)} / K Sleeve · {glyph(5)} / L Blaster · {glyph(1)} / E Interact · {glyph(8)} / M Map · {glyph(9)} / Esc Pause · {glyph(16)} Quick Settings</p>
+                  <p><strong className="text-white">Menus:</strong> {glyph(0)} Confirm · {glyph(1)} Back · D-pad Navigate (spatial focus)</p>
+                </>
+              ) : (
+                <p><strong className="text-white">Story:</strong> WASD Move · Space Jump · J Strike · K Sleeve · L Blaster · E Interact · M Map · Esc Pause · Home Quick Settings · Tap/click buttons. Controller glyphs appear when a controller is detected.</p>
+              )}
             </div>
           </div>
         )}

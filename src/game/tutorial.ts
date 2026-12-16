@@ -19,7 +19,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     id: 'welcome',
     kicker: '2036 · Rebind Sector 01',
     title: 'Welcome, Ajaye',
-    body: 'Five years after the collapse, you carry the green Sleeve on your left forearm. Rebind stabilises the world; it does not fix it. This short briefing covers the modes, controls and your first objective — skip it any time and replay it from the main menu.',
+    body: 'Five years after the collapse, you carry the blue Sleeve on your left forearm. Rebind stabilises the world; it does not fix it. This short briefing covers the modes, controls and your first objective — skip it any time and replay it from the main menu.',
   },
   {
     id: 'modes',

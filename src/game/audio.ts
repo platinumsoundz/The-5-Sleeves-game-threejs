@@ -3,13 +3,15 @@ import { BGM_CUES, type BgmCue } from './presentation';
 import type { AtmospherePlan } from './worldAtmosphere';
 import { playSfx as playCatalogueSfxRecipe } from './animIconsAudio';
 
-// Manual track selection maps onto the same Platinum Assets cues as the
-// per-mode BGM: settlement=Sakura Haze, tower=Darkness Awaits,
-// cipher=Ajaye jingle (one-shot over the synth bed), arena=KungFu
-// (no rendition yet, synth only).
+// Manual track selection (explicit player choice, overrides AUTO) maps
+// onto the Platinum Assets cues: settlement=Sakura Haze, tower=Darkness
+// Awaits (dark-scene cue; AUTO selects it only for Kael/Dark contexts),
+// cipher=synth sting/track, arena=KungFu
+// (real hash-pinned rendition; synth bed until verified load and on
+// load/hash/decode failure). Fighting/boss-rush/raid cues likewise.
 const TRACK_CUE_CONTEXT: Record<Exclude<MusicTrackId, 'off'>, string> = {
   settlement: 'menu',
-  tower: 'story',
+  tower: 'dark',
   cipher: 'cipher',
   arena: 'arena',
 };
@@ -61,6 +63,7 @@ export interface GuildBgmStateSnapshot {
   ducked: boolean;
 }
 
+const bark=(type:string,combat=false)=>{try{window.dispatchEvent(new CustomEvent('sleeves:voice-bark',{detail:{type,combat}}));}catch{/* barks optional */}};
 export class SoundFXManager {
   private ctx: AudioContext | null = null;
   private muted = false;
@@ -246,7 +249,8 @@ export class SoundFXManager {
     } else if (track !== 'off' && !this.muted) {
       this.guildDeferredStart = false;
       // Synth bed starts immediately; the verified real rendition
-      // replaces it once fetched + hash-checked (KungFu stays synth).
+      // replaces it once fetched + hash-checked; if that load fails
+      // (incl. KungFu arena/combat) the synth bed keeps playing.
       this.startMusicLoop();
       void this.startRealTrackFor(this.currentCue);
     }
@@ -482,6 +486,7 @@ export class SoundFXManager {
   /** Two-tone disaster warning siren (watch = soft single, warning = triple). */
   public playDisasterWarning(level: 'watch' | 'warning' = 'warning'): void {
     if (this.muted) return;
+    bark('warning');
     const tones = level === 'watch' ? [660] : [880, 660, 880];
     tones.forEach((freq, i) => {
       window.setTimeout(() => this.playTone(freq, freq, 0.24, 'triangle', 0.09), i * 280);
@@ -591,6 +596,7 @@ export class SoundFXManager {
   }
 
   public playJump(): void {
+    bark('effort', true);
     this.playTone(210, 480, 0.15, 'triangle', 0.12);
   }
 
@@ -607,6 +613,7 @@ export class SoundFXManager {
   }
 
   public playHit(heavy = false): void {
+    if (heavy) bark('hurt', true); // generated bark, cooldown-gated
     this.playTone(heavy ? 140 : 190, 48, heavy ? 0.2 : 0.12, 'square', heavy ? 0.18 : 0.12);
   }
 
@@ -645,22 +652,7 @@ export class SoundFXManager {
   }
 
   public playLevelUp(): void {
-    // Real Ajaye jingle PA-0384 once its verified buffer is cached;
-    // synth arpeggio until then (and preloads the jingle for next time).
-    const jingle = BGM_CUES.find((c) => c.context === 'cipher') ?? null;
-    const cached = jingle?.uri ? this.realBufferCache.get(jingle.uri) : undefined;
-    const ctx = cached ? this.ensureContext() : null;
-    if (cached && ctx) {
-      const source = ctx.createBufferSource();
-      const gain = ctx.createGain();
-      source.buffer = cached;
-      gain.gain.value = Math.max(0.001, 0.9 * this.sfxVolume);
-      source.connect(gain);
-      gain.connect(ctx.destination);
-      source.start();
-      return;
-    }
-    if (jingle) void this.loadVerifiedBuffer(jingle);
+    // Synth arpeggio sting.
     const notes = [440, 554, 659, 880];
     notes.forEach((n, idx) => {
       setTimeout(() => this.playTone(n, n * 1.04, 0.16, 'triangle', 0.13), idx * 85);

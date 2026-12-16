@@ -57,7 +57,11 @@ let intent = null; const dev2 = m.createDevTools({ developer: true, sendDevComma
 check(dev2.run('heal').ok && intent.id === 'heal', 'dev intent routed to server, no local effect');
 check(m.MEDIA_CATALOGUE.some((e) => e.title === 'Sakura Haze' && m.resolveMediaUri(e, 'radio')), 'hash-pinned radio resolves');
 const kungfu = m.MEDIA_CATALOGUE.find((e) => e.title === 'KungFu');
-check(!m.resolveMediaUri(kungfu, 'radio') && m.mediaBlockReason(kungfu, 'radio').includes('runtimeEligible:false'), 'KungFu blocked, fallback only');
+check(kungfu.runtimeEligible === true && kungfu.uri === 'audio/kungfu.mp3'
+  && kungfu.sha256 === '6634d45c914aa1066799f1a5f374d8ec1dcdf25cfb9959f8ec357435774bc0d9' && kungfu.fallbackTrack === 'arena'
+  && m.resolveMediaUri(kungfu, 'radio') === 'audio/kungfu.mp3'
+  && m.mediaBlockReason(kungfu, 'radio') === null,
+  'KungFu catalogue entry real, hash-pinned, radio-resolvable (synth fallbackTrack arena)');
 check(m.mediaBlockReason({ ...kungfu, conceptOnly: true, runtimeEligible: true, uri: 'x.mp3', sha256: 'a'.repeat(64) }, 'transition').includes('concept'), 'concept blocked from transition');
 check(m.transitionPlan('menu->story').durationMs === 700 && m.transitionPlan('menu->story', true).blurPx === 0, 'transition presets + reduced motion');
 check(m.routeForModeChange('menu', 'story') === 'menu->story' && m.routeForModeChange('menu', 'menu') === null, 'route mapping');

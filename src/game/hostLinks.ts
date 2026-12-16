@@ -36,6 +36,16 @@ import type { PresentationSettings } from './presentation';
 
 export const CROSS_GAME_KEY = 'sleeves-threejs.cross-game-progression.v1';
 export const OFFLINE_MOD_GAME_ID = 'the-5-sleeves-threejs';
+// Canonical ecosystem links (2026-12-15 registry): external navigation
+// only; Guild bridge trust stays exact-origin guild-world.
+export const GUILD_HOME_URL = 'https://guild-world.vercel.app';
+export const PLAYFIELD_HOME_URL = 'https://playfield-home.vercel.app';
+export const SMARTHUB_HOME_URL = 'https://smarthub-home.vercel.app';
+export const ECOSYSTEM_LINKS = Object.freeze([
+  Object.freeze({ id: 'guild', label: 'Return to Guild', href: GUILD_HOME_URL }),
+  Object.freeze({ id: 'playfield', label: 'Playfield', href: PLAYFIELD_HOME_URL }),
+  Object.freeze({ id: 'smarthub', label: 'SmartHub', href: SMARTHUB_HOME_URL }),
+]);
 
 export interface HostStorage {
   getItem(key: string): string | null;

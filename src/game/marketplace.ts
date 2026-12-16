@@ -91,7 +91,8 @@ const AFFINITY_BY_ID: Record<string, MarketAffinity> = {
   'module:dynamo-battery': 'fire',
   'module:aero-thruster': 'wind',
   'module:cryo-filter': 'water',
-  // 'module:tactical-scanner' (Cipher Pulse Scanner) stays neutral.
+  // 'module:tactical-scanner' (Field Pulse Scanner, ordinary kit — not
+  // Cipher's Ajaye-granted scanner) stays neutral.
 };
 
 function affinityOf(id: string): MarketAffinity {

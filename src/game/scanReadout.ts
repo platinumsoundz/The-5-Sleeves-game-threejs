@@ -3,15 +3,16 @@
 // donor enforced only in its host. No rendering, no targeting: the
 // host supplies the target snapshot and context, this module judges.
 //
-// Canon guards: the readout is Cipher-exclusive and only after
-// Ajaye's story-earned bond AND Sleeve ownership — both, always
-// (the codex "Cipher Scanner" entry). Cipher is an allied ancient
-// intelligence, never a domain; Dark is a Darkness-spirit identity,
-// not a fifth domain, and no scan field ever reports a domain for
-// either. The readout reveals limited tactical data only — level,
+// Canon guards: Cipher is exclusively bonded to Ajaye (spirit turned AI,
+// reserved for Ajaye only; Dark likewise Kael only). Scanner use requires
+// an Ajaye-granted grant naming the holder (morality.ts) — never a player
+// or operative Cipher bond, which does not exist and is stripped from
+// saves. No scan field ever reports a domain for Dark or Cipher. The readout reveals limited tactical data only — level,
 // vitals, observed capabilities, a physical weakness. It does not
 // reveal story knowledge, intent, memory or future powers, and it
 // grants nothing. Pre-bond target basics stay in the normal HUD.
+
+import { validateAjayeScannerGrant, type AjayeScannerGrant } from './morality';
 
 export const SCAN_RANGE_METRES = 30;
 export const SCAN_COOLDOWN_MS = 4000;
@@ -173,10 +174,9 @@ export function sanitizeScanState(raw: unknown): ScanState {
 }
 
 export interface ScanContext {
-  /** Story bond with Cipher earned (after the first tower). */
-  cipherBonded?: boolean;
-  /** Ajaye owns/wears the Sleeve. Both gates are required. */
-  sleeveOwned?: boolean;
+  /** Ajaye-granted scanner grant naming holderId. The only gate. */
+  scannerGrant?: AjayeScannerGrant | null;
+  holderId?: string | null;
   /** Metres to target; or supply both positions and it is computed. */
   distanceMetres?: number | null;
   playerPosition?: { x: number; z: number } | null;
@@ -188,8 +188,7 @@ export interface ScanContext {
 
 export type ScanRefusal =
   | 'no-target'
-  | 'cipher-bond-required'
-  | 'sleeve-required'
+  | 'ajaye-grant-required'
   | 'out-of-range'
   | 'cooldown';
 
@@ -236,8 +235,8 @@ function resolveDistance(
 }
 
 /**
- * Judged scan: fails closed without the Cipher bond or the Sleeve,
- * beyond range, or inside cooldown. A successful scan returns the
+ * Judged scan: fails closed without an Ajaye-granted scanner grant for
+ * this holder, beyond range, or inside cooldown. A successful scan returns the
  * readout plus the next scan state; refusals change no state (a
  * refused scan never starts the cooldown). Unknown distance is
  * refused as out-of-range rather than assumed close.
@@ -269,16 +268,10 @@ export function evaluateScan(
   if (!enemy || typeof enemy !== 'object') {
     return refuse('no-target', 'No target to scan.');
   }
-  if (context.cipherBonded !== true) {
+  if (!validateAjayeScannerGrant(context.scannerGrant ?? null, context.holderId ?? '')) {
     return refuse(
-      'cipher-bond-required',
-      'Cipher scan locked: it needs Ajaye’s story-earned bond with Cipher first.',
-    );
-  }
-  if (context.sleeveOwned !== true) {
-    return refuse(
-      'sleeve-required',
-      'Cipher scan locked: it needs Sleeve ownership as well as the bond — both, always.',
+      'ajaye-grant-required',
+      'Cipher scan locked: it is Ajaye-granted only. Cipher is bonded to Ajaye alone — no player bond exists.',
     );
   }
   if (distance === null || distance > rangeMetres) {

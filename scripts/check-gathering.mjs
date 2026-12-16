@@ -109,9 +109,16 @@ check(katana.ok && katana.output.id === 'field-katana' && katana.output.attack =
 // Shop: buy/repair/seed/sell in Shards.
 const shop = m.emptyGathering();
 shop.tools.shovel = 0;
-const repair = m.purchaseGatherTool(shop, 'shovel', { currency: 'shards', balance: 10 });
-check(repair.ok && repair.reason === 'repaired' && repair.cost === 2
-  && shop.tools.shovel === 40, 'broken tool repairs for Shards');
+const repairQuote = m.gatherToolQuote(shop, 'shovel',
+  { currency: 'shards', priceMultiplier: 1.12 });
+check(repairQuote.isRepair && repairQuote.basePrice === 2
+  && repairQuote.price === Math.round(2 * 1.12)
+  && /◆ Repair/.test(repairQuote.label) && repairQuote.minTargetPx === 44,
+'repair quote: display = debit, till rounding');
+const repair = m.purchaseGatherTool(shop, 'shovel',
+  { currency: 'shards', balance: 10, priceMultiplier: 1.12 });
+check(repair.ok && repair.reason === 'repaired' && repair.cost === repairQuote.price
+  && shop.tools.shovel === 40, 'broken tool repairs at till price');
 check(m.purchaseSeed(shop, 'root-veg', { currency: 'shards', balance: 5 }).ok
   && shop.materials['root-seed'] === 3, 'seed pack bought');
 check(m.sellGatheringItem(shop, 'root-seed').sellShards === 1, 'material sells');

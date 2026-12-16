@@ -5,6 +5,7 @@ import { useFocusTrap } from './accessibility';
 import { useI18n } from '../i18n/i18n';
 import { ReturnToGuildButton } from './ReturnToGuildButton';
 import { ShowcasePlayer, TitleLogo } from './TitleMedia';
+import { loadMoralityState, moralityUiView } from '../game/morality';
 
 // Title screen (ported from the 3D game's #title): the flow is now
 // startup ident -> title -> main menu (mode select), instead of dropping
@@ -24,7 +25,7 @@ interface TitleScreenProps {
   onResume: () => void;
   onHowToPlay: () => void;
   onSettings: () => void;
-  /** Save-first Return to Guild (exact-origin bridge; preview otherwise). */
+  /** Save-first Return to Guild (exact-origin bridge; standalone opens canonical guild-world.vercel.app). */
   onReturnToGuild?: () => void;
   /** Effective reduced-motion setting: static Logo 1, no showcase autoplay. */
   reducedMotion?: boolean;
@@ -42,6 +43,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   const [logoShowing, setLogoShowing] = useState(true);
   const [showcaseOpen, setShowcaseOpen] = useState(false);
   const onLogoStatus = useCallback((showing: boolean) => setLogoShowing(showing), []);
+  // Read-only morality standing on the title (deeds decide light/dark;
+  // choices/ending stay in Pause -> Morality). No deed is recorded here.
+  const [morality] = useState(() => moralityUiView(
+    loadMoralityState(typeof localStorage !== 'undefined' ? localStorage : null)));
+  const moralityEnding = morality.rows.find((row) => row.id === 'ending')?.value;
+  const showMorality = morality.lightDeeds + morality.darkDeeds > 0;
   return (
     <div
       ref={rootRef}
@@ -95,10 +102,19 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </button>
         </nav>
 
-        {(dailySummary || seasonalSummary) && (
+        {(dailySummary || seasonalSummary || showMorality) && (
           <div className="sleeves-glass sleeves-circuit mx-auto mt-6 grid w-full max-w-sm gap-1 rounded-xl px-4 py-3 text-left text-xs text-zinc-200">
             {dailySummary && <p><span aria-hidden="true">☀ </span>{t('common.daily')}: {dailySummary}</p>}
             {seasonalSummary && <p>{seasonalSummary}</p>}
+            {showMorality && (
+              <p>
+                <span aria-hidden="true">◐ </span>
+                Morality: {morality.bandLabel} ({morality.score > 0 ? '+' : ''}{morality.score})
+                {' · '}{morality.lightDeeds} light / {morality.darkDeeds} dark deeds
+                {moralityEnding ? <> · Ending: {moralityEnding}</> : null}
+                {' — choices in Pause → Morality.'}
+              </p>
+            )}
           </div>
         )}
 

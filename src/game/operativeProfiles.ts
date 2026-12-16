@@ -5,10 +5,12 @@
 // corrupt-save sanitising. Storage keys and profile shape are unchanged
 // from the donor so existing saves keep working.
 //
-// Canon: Wind/Water/Earth/Fire are the four elemental domains. 'dark' is
-// the Darkness-spirit / Cipher-adjacent identity, NOT a fifth domain
-// (option B, platinum 2026-12-12) — its domain is null. Cipher is a
-// distinct identity, never a selectable faction/profile identity.
+// Canon (platinum 2026-12-15, supersedes option B): four selectable
+// elements only — Wind, Water, Earth, Fire. Dark is reserved for Kael only
+// and Cipher for Ajaye only; both are spirits turned artificial
+// intelligence, exclusively bonded to their holder, never selectable.
+// Legacy 'dark' profiles migrate (migrateLegacyDarkProfile): save preserved,
+// operative parked unplayable, player reselects one of the four elements.
 // Ajaye's authored identity is fixed; custom operatives are Next Era only.
 //
 // The donor's campaign-quest and game-save sanitisers belong to later port
@@ -31,15 +33,16 @@ export const CAMPAIGN_IDS = {
 export type CampaignId = typeof CAMPAIGN_IDS[keyof typeof CAMPAIGN_IDS];
 
 export type ElementalDomainId = 'wind' | 'water' | 'earth' | 'fire';
-/** The five playable Sleeve identities: four domains + Dark identity. */
-export type SleeveIdentityId = ElementalDomainId | 'dark';
+/** Selectable identities are the four elements only. 'dark' survives solely
+ * as a legacy save value that migration parks for element reselect. */
+export type SleeveIdentityId = ElementalDomainId;
+export const LEGACY_DARK_IDENTITY = 'dark' as const;
 
 export interface SleeveIdentity {
   id: SleeveIdentityId;
   label: string;
-  kind: 'elemental-domain' | 'darkness-spirit-identity';
-  /** Null for Dark: an identity, never a domain. */
-  domain: ElementalDomainId | null;
+  kind: 'elemental-domain';
+  domain: ElementalDomainId;
 }
 
 export const SLEEVE_IDENTITIES: readonly SleeveIdentity[] = [
@@ -47,10 +50,9 @@ export const SLEEVE_IDENTITIES: readonly SleeveIdentity[] = [
   { id: 'water', label: 'Water', kind: 'elemental-domain', domain: 'water' },
   { id: 'earth', label: 'Earth', kind: 'elemental-domain', domain: 'earth' },
   { id: 'fire', label: 'Fire', kind: 'elemental-domain', domain: 'fire' },
-  { id: 'dark', label: 'Dark', kind: 'darkness-spirit-identity', domain: null },
 ];
 
-export const PLAYABLE_SLEEVE_DOMAINS: readonly SleeveIdentityId[] =
+export const PLAYABLE_SLEEVE_DOMAINS: readonly ElementalDomainId[] =
   SLEEVE_IDENTITIES.map((identity) => identity.id);
 
 export function sleeveIdentity(id: string): SleeveIdentity | null {
@@ -85,8 +87,9 @@ export interface OperativeProfile {
   id: string;
   displayName: string;
   identityType: 'player-operative';
-  /** Donor field name kept for save compatibility; 'dark' is an identity. */
-  sleeveDomain: SleeveIdentityId;
+  /** Donor field name kept for save compatibility. Null only on a migrated
+   * legacy Dark profile awaiting element reselect (unplayable until then). */
+  sleeveDomain: ElementalDomainId | null;
   loadout: {
     preferredWeapon: OperativeWeaponChoice;
     /** Offline Sleeve data-card ids, not weapon attachments. */
@@ -98,8 +101,10 @@ export interface OperativeProfile {
   };
   progression: OperativeProgression;
   sleeveAwarded: boolean;
-  /** Separate story unlock, Dark identity only. */
+  /** Always false: Rare Darkness/Void Siphon is Kael's alone. */
   rareDarknessUnlocked: boolean;
+  elementReselectRequired: boolean;
+  legacyIdentity: 'dark' | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -142,7 +147,7 @@ export function createOperativeProfile({
     throw new TypeError('Operative display name must be 2–24 characters.');
   }
   if (!isSleeveIdentityId(sleeveDomain)) {
-    throw new TypeError('Choose one of the five playable Sleeve identities (the four domains, or Dark, the Darkness-spirit identity).');
+    throw new TypeError('Choose one of the four playable Sleeve domains (Wind, Water, Earth, Fire). Dark is reserved for Kael only; Cipher is reserved for Ajaye only.');
   }
   if (!OPERATIVE_WEAPON_CHOICES.includes(preferredWeapon)) {
     throw new TypeError('Choose a supported starting weapon preference.');
@@ -168,6 +173,8 @@ export function createOperativeProfile({
     progression: Object.freeze({ level: 1, xp: 0, credits: 0 }),
     sleeveAwarded: false,
     rareDarknessUnlocked: false,
+    elementReselectRequired: false,
+    legacyIdentity: null,
     createdAt,
     updatedAt: createdAt,
   });
@@ -181,7 +188,17 @@ export function validateOperativeProfile(profile: unknown): profile is Operative
   if (p.identityType !== 'player-operative' || !validId(p.id)) return false;
   const name = cleanDisplayName(p.displayName);
   if (name.length < 2 || name.length > 24 || name !== p.displayName) return false;
-  if (!isSleeveIdentityId(p.sleeveDomain)) return false;
+  const pendingReselect = p.sleeveDomain === null
+    && p.elementReselectRequired === true
+    && p.legacyIdentity === LEGACY_DARK_IDENTITY;
+  if (!isSleeveIdentityId(p.sleeveDomain) && !pendingReselect) return false;
+  if (p.elementReselectRequired !== undefined
+    && typeof p.elementReselectRequired !== 'boolean') return false;
+  if (p.elementReselectRequired === true && !pendingReselect) return false;
+  if (p.legacyIdentity !== undefined && p.legacyIdentity !== null
+    && p.legacyIdentity !== LEGACY_DARK_IDENTITY) return false;
+  if ('cipherBond' in p || 'cipherBonded' in p
+    || 'playerCipherBond' in p || 'cipherScanner' in p) return false;
   // Older v1 profiles had no loadout/appearance; keep them valid, UI defaults them.
   if (p.loadout != null) {
     const loadout = p.loadout as Record<string, unknown>;
@@ -199,11 +216,10 @@ export function validateOperativeProfile(profile: unknown): profile is Operative
         && !isValidCustomizationLoadout(appearance.customization))) return false;
   }
   if (p.sleeveAwarded !== undefined && typeof p.sleeveAwarded !== 'boolean') return false;
-  // Rare Darkness is a separate story unlock for the Dark identity only; a
-  // forged unlock on any other identity invalidates the profile.
+  // Rare Darkness/Void Siphon is Kael's alone: no operative may hold it.
   if (p.rareDarknessUnlocked !== undefined
     && typeof p.rareDarknessUnlocked !== 'boolean') return false;
-  if (p.rareDarknessUnlocked === true && p.sleeveDomain !== 'dark') return false;
+  if (p.rareDarknessUnlocked === true) return false;
   if (!p.progression || typeof p.progression !== 'object'
     || Array.isArray(p.progression)) return false;
   const { level, xp, credits } = p.progression as Record<string, unknown>;
@@ -231,7 +247,10 @@ export function sanitizeOperativeProfile(input: unknown): OperativeProfile | nul
   if (p.identityType !== 'player-operative' || !validId(p.id)) return null;
   const name = cleanDisplayName(p.displayName);
   if (name.length < 2 || name.length > 24) return null;
-  if (!isSleeveIdentityId(p.sleeveDomain)) return null;
+  // Legacy 'dark' (and already-parked null) migrate instead of dropping.
+  const legacyDark = p.sleeveDomain === LEGACY_DARK_IDENTITY
+    || (p.sleeveDomain === null && p.legacyIdentity === LEGACY_DARK_IDENTITY);
+  if (!isSleeveIdentityId(p.sleeveDomain) && !legacyDark) return null;
 
   const loadout = (p.loadout && typeof p.loadout === 'object' && !Array.isArray(p.loadout))
     ? p.loadout as Record<string, unknown> : {};
@@ -262,7 +281,7 @@ export function sanitizeOperativeProfile(input: unknown): OperativeProfile | nul
     id: p.id,
     displayName: name,
     identityType: 'player-operative',
-    sleeveDomain: p.sleeveDomain,
+    sleeveDomain: legacyDark ? null : p.sleeveDomain as ElementalDomainId,
     loadout: {
       preferredWeapon: OPERATIVE_WEAPON_CHOICES.includes(
         loadout.preferredWeapon as OperativeWeaponChoice)
@@ -275,7 +294,10 @@ export function sanitizeOperativeProfile(input: unknown): OperativeProfile | nul
     },
     progression: { level, xp, credits: clampWhole(rawProgression.credits, 0) },
     sleeveAwarded: p.sleeveAwarded === true,
-    rareDarknessUnlocked: p.rareDarknessUnlocked === true && p.sleeveDomain === 'dark',
+    rareDarknessUnlocked: false,
+    elementReselectRequired: legacyDark,
+    legacyIdentity: legacyDark || p.legacyIdentity === LEGACY_DARK_IDENTITY
+      ? LEGACY_DARK_IDENTITY : null,
     createdAt,
     updatedAt,
   };
@@ -385,21 +407,64 @@ export function setOperativeSleeveModules(
   });
 }
 
-// Grants the rare Darkness unlock. Deliberately not called by profile
-// creation, the first-Sleeve award, or any shop/level path: a future story
-// discovery/attunement event is the only intended caller.
-export function unlockRareDarkness(
-  profile: OperativeProfile,
+// Rare Darkness/Void Siphon belongs to Kael alone; no operative unlock path
+// exists any more. Named refusal so old callers fail loudly.
+export function unlockRareDarkness(): never {
+  throw new TypeError('Dark is reserved for Kael only; no operative can unlock Rare Darkness.');
+}
+
+/**
+ * Migrate a legacy 'dark' operative profile without losing its save:
+ * progression, loadout/modules, appearance, sleeveAwarded and timestamps
+ * preserved; identity parked (sleeveDomain null + elementReselectRequired),
+ * Kael-only / player-bond flags stripped. Idempotent; null if unrecognisable.
+ */
+export function migrateLegacyDarkProfile(profile: unknown): OperativeProfile | null {
+  return sanitizeOperativeProfile(profile);
+}
+
+export function operativeNeedsElementReselect(
+  profile: OperativeProfile | null | undefined,
+): boolean {
+  return !!profile && profile.sleeveDomain === null
+    && profile.elementReselectRequired === true
+    && profile.legacyIdentity === LEGACY_DARK_IDENTITY;
+}
+
+export function isOperativePlayable(
+  profile: OperativeProfile | null | undefined,
+): boolean {
+  return !!profile && validateOperativeProfile(profile)
+    && profile.sleeveDomain !== null
+    && (PLAYABLE_SLEEVE_DOMAINS as readonly string[]).includes(profile.sleeveDomain)
+    && profile.elementReselectRequired !== true;
+}
+
+/** Reselect one of the four elements for a migrated legacy Dark profile. */
+export function reselectOperativeElement(
+  profile: unknown,
+  element: string,
   updatedAt: number = Date.now(),
 ): OperativeProfile {
-  if (!validateOperativeProfile(profile) || profile.sleeveDomain !== 'dark') {
-    throw new TypeError('Rare Darkness can only be unlocked for a valid Dark operative.');
+  const migrated = migrateLegacyDarkProfile(profile);
+  if (!migrated || !operativeNeedsElementReselect(migrated)) {
+    throw new TypeError('Only a migrated legacy Dark operative can reselect an element.');
   }
-  if (!validTimestamp(updatedAt) || updatedAt < profile.createdAt) {
+  if (!isSleeveIdentityId(element)) {
+    throw new TypeError('Choose one of the four playable Sleeve domains (Wind, Water, Earth, Fire). Dark is reserved for Kael only; Cipher is reserved for Ajaye only.');
+  }
+  if (!validTimestamp(updatedAt) || updatedAt < migrated.createdAt) {
     throw new TypeError('Operative update timestamp is invalid.');
   }
-  if (profile.rareDarknessUnlocked === true) return profile;
-  return Object.freeze({ ...profile, rareDarknessUnlocked: true, updatedAt });
+  const next: OperativeProfile = {
+    ...migrated,
+    sleeveDomain: element,
+    elementReselectRequired: false,
+    rareDarknessUnlocked: false,
+    updatedAt,
+  };
+  if (!validateOperativeProfile(next)) throw new TypeError('Reselected operative profile is invalid.');
+  return Object.freeze(next);
 }
 
 export function isAjayeStoryIdentity(identity: unknown): boolean {

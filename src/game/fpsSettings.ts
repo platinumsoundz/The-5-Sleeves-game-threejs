@@ -25,6 +25,13 @@ import {
   type QualityProfileName,
 } from './performanceProfiles';
 
+import { readUnifiedSection, writeUnifiedSection } from './unifiedStore';
+
+/** Legacy key; FPS settings now live in the unified store
+ *  (sections.settings.fps) and migrate from this key once. The
+ *  presentation settings section also carries fpsCap/showFpsCounter/
+ *  renderScale for the settings UI; this section is the standalone
+ *  FPS record the engine-side loader reads. */
 export const FPS_SETTINGS_KEY = 'sleeves-threejs.fps.v1';
 
 export const FPS_CAPS = [30, 60, 90, 120, 'unlimited'] as const;
@@ -66,6 +73,7 @@ export const DEFAULT_FPS_SETTINGS: Readonly<FpsSettings> = Object.freeze({
 export interface FpsSettingsStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?: (key: string) => void;
 }
 
 export function isFpsCap(value: unknown): value is FpsCap {
@@ -99,30 +107,55 @@ export function sanitizeFpsSettings(raw: unknown): FpsSettings {
   };
 }
 
+// Last section revision seen per storage (see presentation.ts).
+const fpsRevisionSeen = new WeakMap<object, number>();
+
 export function loadFpsSettings(
   storage: FpsSettingsStorage | null | undefined,
   hints?: DeviceSpecHints,
 ): FpsSettings {
-  try {
-    const raw = storage?.getItem(FPS_SETTINGS_KEY);
-    if (raw) return sanitizeFpsSettings(JSON.parse(raw));
-  } catch {
-    // Corrupt/blocked storage: fall through to auto-detect/defaults.
+  const read = readUnifiedSection(storage, 'settings.fps');
+  if (read.data !== null && read.data !== undefined
+    && read.status !== 'corrupt' && read.status !== 'future-version') {
+    const settings = sanitizeFpsSettings(read.data);
+    let revision = read.revision;
+    if (read.source === 'legacy') {
+      const migrated = writeUnifiedSection(
+        storage, 'settings.fps', settings, { baseRevision: 0 });
+      if (migrated.ok) revision = migrated.revision;
+    }
+    if (storage) fpsRevisionSeen.set(storage, revision);
+    return settings;
   }
-  // First run (nothing saved): device-spec auto-detect when hints are
-  // supplied, plain defaults otherwise. A saved player choice always wins.
+  // First run (nothing saved) or fail-closed corrupt/future document:
+  // device-spec auto-detect when hints are supplied, plain defaults
+  // otherwise. A saved player choice always wins over auto-detect.
   return hints ? autoDetectFpsSettings(hints) : { ...DEFAULT_FPS_SETTINGS };
 }
 
+/**
+ * Persist FPS settings into the unified store; an older-revision copy
+ * never overwrites a newer write (stored settings returned instead).
+ * Blocked/full storage must never block play.
+ */
 export function saveFpsSettings(
   storage: FpsSettingsStorage | null | undefined,
   settings: unknown,
+  options: { baseRevision?: number } = {},
 ): FpsSettings {
   const safe = sanitizeFpsSettings(settings);
-  try {
-    storage?.setItem(FPS_SETTINGS_KEY, JSON.stringify(safe));
-  } catch {
-    // Blocked/full storage must never block play.
+  const baseRevision = options.baseRevision
+    ?? (storage ? fpsRevisionSeen.get(storage) : undefined);
+  const result = writeUnifiedSection(storage, 'settings.fps', safe, {
+    baseRevision,
+  });
+  if (result.ok) {
+    if (storage) fpsRevisionSeen.set(storage, result.revision);
+    return safe;
+  }
+  if (result.reason === 'stale-revision' || result.reason === 'older-timestamp') {
+    if (storage) fpsRevisionSeen.set(storage, result.revision);
+    return sanitizeFpsSettings(result.data);
   }
   return safe;
 }

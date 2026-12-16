@@ -9,7 +9,7 @@
 //   audio.ts        owns playback; WorldMapModal/Minimap own map chrome
 //   menuNavigation  owns menu keys/gamepad; App owns mode/scene state
 // Canon: Blueprint A disc r4600, 4 domains (Wind/Water/Earth/Fire), Dark is
-// a region/identity NOT a domain, Ajaye's green Sleeve is LEFT forearm only,
+// a region/identity NOT a domain, Ajaye's blue Sleeve is LEFT forearm only,
 // Cipher appears only after the first tower, Rebind stabilises (not fixes).
 // Nothing here teleports, grants, persists, or unlocks: fast-travel/dev
 // execution requires explicit host callbacks (server-authoritative in MP).
@@ -27,7 +27,7 @@ import type { ElementDomain, GameMode, MusicTrackId } from '../types/game';
 export const HANDOVER_GATE = 'local-only; no merge/publish without Ashley + Valerie' as const;
 export const CANON = Object.freeze({
   blueprint: 'A', discRadius: ATLAS_DISC.radius, domains: ['wind', 'water', 'earth', 'fire'] as const,
-  darkIsDomain: false, ajayeSleeveSide: 'left' as const, ajayeSleeveColour: 'green',
+  darkIsDomain: false, ajayeSleeveSide: 'left' as const, ajayeSleeveColour: 'blue',
   cipherAfterFirstTower: true, rebind: 'stabilises, does not fix',
 });
 export const cipherAvailable = (firstTowerStabilised: boolean): boolean => firstTowerStabilised === true;
@@ -279,7 +279,8 @@ export function sleeveApps(developer: boolean): SleeveApp[] {
 }
 /** Theme by the four domains only; Cipher/Dark never select a domain theme. */
 export const sleeveTheme = (domain: ElementDomain): string =>
-  ({ wind: '#7ee787', water: '#58a6ff', earth: '#d29922', fire: '#f85149', cipher: '#7ee787' })[domain];
+  // Platinum 2026-12-16 colours; Cipher white/purple (Ajaye only).
+  ({ wind: '#22c55e', water: '#2563eb', earth: '#b45309', fire: '#dc2626', cipher: '#f8f7ff' })[domain];
 
 // --------------------------------------------------------- Developer Settings
 export type DevRole = 'owner' | 'developer' | 'admin' | 'dev';

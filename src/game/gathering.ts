@@ -489,39 +489,88 @@ function wearTool(state: GatheringState, kind: GatherToolKind) {
 
 const priceOf = (row: GatherToolDef, currency: GatherCurrency) => (currency === 'shards' ? row.priceShards : row.priceScrap);
 
-// Shop purchase. Buying an owned-but-damaged tool repairs it for the
-// missing share of its price; buying at full durability is refused.
-export function purchaseGatherTool(state: GatheringState, id: string, { currency = 'scrap', balance = 0 }: { currency?: GatherCurrency; balance?: number } = {}) {
+const cleanMultiplier = (value: number) =>
+  (Number.isFinite(value) && value > 0 ? value : 1);
+// Till rounding identical to moralityTillPrice: round(base * multiplier).
+const tillRound = (base: number, multiplier: number) =>
+  Math.max(1, Math.round(base * cleanMultiplier(multiplier)));
+
+// Single quote source for display AND charge (repair included): an
+// owned-but-damaged tool repairs for the missing share of its
+// catalogue price, then the morality/region till multiplier applies
+// with till rounding once — display price is the debit. In-game
+// currency only, never a paid balance.
+export function gatherToolQuote(state: GatheringState, id: string, { currency = 'scrap', priceMultiplier = 1 }: { currency?: GatherCurrency; priceMultiplier?: number } = {}) {
   const tool = gatherToolById(id);
-  if (!tool) return { ok: false, reason: 'unknown-tool', tool: null, cost: 0 };
+  if (!tool) return null;
   const owned = id in (state.tools || {});
   const durability = owned ? state.tools[id] : 0;
-  if (owned && durability >= tool.maxDurability) {
-    return { ok: false, reason: 'already-owned', tool, cost: 0 };
-  }
-  const full = priceOf(tool, currency);
-  const cost = owned
-    ? Math.max(1, Math.ceil(full * (1 - durability / tool.maxDurability)))
-    : full;
-  if (!(Number(balance) >= cost)) {
-    return { ok: false, reason: 'not-enough-currency', tool, cost };
-  }
-  state.tools[id] = tool.maxDurability;
-  return { ok: true, reason: owned ? 'repaired' : 'purchased', tool, cost };
+  const fullPrice = priceOf(tool, currency);
+  const isRepair = owned && durability < tool.maxDurability;
+  const basePrice = isRepair
+    ? Math.max(1, Math.ceil(fullPrice * (1 - durability / tool.maxDurability)))
+    : fullPrice;
+  const price = owned && !isRepair ? 0 : tillRound(basePrice, priceMultiplier);
+  const unit = currency === 'shards' ? 'Shards' : 'cash';
+  return Object.freeze({
+    tool, owned, durability, maxDurability: tool.maxDurability,
+    currency, fullPrice, basePrice, isRepair, price,
+    priceMultiplier: cleanMultiplier(priceMultiplier),
+    paidBalance: false, minTargetPx: 44,
+    label: owned && !isRepair ? `◆ Owned · full durability`
+      : isRepair ? `◆ Repair · ${price} ${unit}` : `◆ Buy · ${price} ${unit}`
+  });
 }
 
-export function purchaseSeed(state: GatheringState, cropId: string, { currency = 'scrap', balance = 0 }: { currency?: GatherCurrency; balance?: number } = {}) {
+export function seedQuote(_state: GatheringState, cropId: string, { currency = 'scrap', priceMultiplier = 1 }: { currency?: GatherCurrency; priceMultiplier?: number } = {}) {
   const crop = cropById(cropId);
-  if (!crop) return { ok: false, reason: 'unknown-crop', crop: null, cost: 0, added: 0 };
-  const cost = currency === 'shards' ? crop.seedPriceShards : crop.seedPriceScrap;
+  if (!crop) return null;
+  const basePrice = currency === 'shards' ? crop.seedPriceShards : crop.seedPriceScrap;
+  const price = tillRound(basePrice, priceMultiplier);
+  const unit = currency === 'shards' ? 'Shards' : 'cash';
+  return Object.freeze({
+    crop, currency, basePrice, price,
+    priceMultiplier: cleanMultiplier(priceMultiplier),
+    paidBalance: false, minTargetPx: 44,
+    label: `◆ Buy seed pack · ${price} ${unit}`
+  });
+}
+
+// Shop purchase via gatherToolQuote (repair = re-buy at the missing
+// share). Host deducts `cost` (== quote.price); durability is only
+// restored after the balance gate, and the host must roll it back if
+// that debit somehow fails.
+export function purchaseGatherTool(state: GatheringState, id: string, { currency = 'scrap', balance = 0, priceMultiplier = 1 }: { currency?: GatherCurrency; balance?: number; priceMultiplier?: number } = {}) {
+  const quote = gatherToolQuote(state, id, { currency, priceMultiplier });
+  if (!quote) return { ok: false, reason: 'unknown-tool', tool: null, cost: 0 };
+  const { tool } = quote;
+  if (quote.owned && !quote.isRepair) {
+    return { ok: false, reason: 'already-owned', tool, cost: 0, quote };
+  }
+  const cost = quote.price;
+  if (!(Number(balance) >= cost)) {
+    return { ok: false, reason: 'not-enough-currency', tool, cost, quote };
+  }
+  state.tools[id] = tool.maxDurability;
+  return {
+    ok: true, reason: quote.isRepair ? 'repaired' : 'purchased',
+    tool, cost, quote
+  };
+}
+
+export function purchaseSeed(state: GatheringState, cropId: string, { currency = 'scrap', balance = 0, priceMultiplier = 1 }: { currency?: GatherCurrency; balance?: number; priceMultiplier?: number } = {}) {
+  const quote = seedQuote(state, cropId, { currency, priceMultiplier });
+  if (!quote) return { ok: false, reason: 'unknown-crop', crop: null, cost: 0, added: 0 };
+  const { crop } = quote;
+  const cost = quote.price;
   if ((state.materials[crop.seedId] || 0) >= MAX_GATHER_COUNT) {
-    return { ok: false, reason: 'bag-full', crop, cost, added: 0 };
+    return { ok: false, reason: 'bag-full', crop, cost, added: 0, quote };
   }
   if (!(Number(balance) >= cost)) {
-    return { ok: false, reason: 'not-enough-currency', crop, cost, added: 0 };
+    return { ok: false, reason: 'not-enough-currency', crop, cost, added: 0, quote };
   }
   const added = addGatherMaterial(state, crop.seedId, crop.seedPack);
-  return { ok: true, reason: 'purchased', crop, cost, added };
+  return { ok: true, reason: 'purchased', crop, cost, added, quote };
 }
 
 // Sell one gathered material or garden food back to the shop.

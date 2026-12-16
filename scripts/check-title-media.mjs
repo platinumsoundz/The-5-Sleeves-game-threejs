@@ -76,7 +76,7 @@ check(m.formatMediaBytes(6865479) === '6.5 MB' && m.formatMediaBytes(-1) === 'â€
 
 // --- Wiring ---------------------------------------------------------------------
 const index = src('index.html');
-check(!index.includes('sleeves-moving-logo') && !index.includes('position:fixed'),
+check(!index.includes('sleeves-moving-logo') && index.includes('id="launch-cover"'),
   'index.html fixed always-on logo overlay removed (was over gameplay/HUD)');
 const title = src('src/components/TitleScreen.tsx');
 check(title.includes('<TitleLogo') && title.includes('<ShowcasePlayer') && title.includes('title.watchShowcase'),

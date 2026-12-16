@@ -1,7 +1,14 @@
 import type { GuildBgmStateInput, GuildBgmStateSnapshot } from './audio';
 
 /**
- * guild.game v1 host bridge (BGM + exit only).
+ * guild.game v1 host bridge (BGM, host pause/resume/exit-to-title,
+ * quick-settings request, screen.state, exit).
+ *
+ * Music priority: Guild music KEEPS playing after game launch and
+ * suppresses in-game BGM (pause/duck, incl. launch-preview Darkness);
+ * Guild pause/end/stop/mute resumes/reverts in-game BGM to the
+ * player's own volume/mute. SFX unaffected. Both dialects accepted:
+ * protocol music.state/host.command and channel bgm/command twins.
  *
  * Opt-in and exact-origin: the bridge installs only when the page is framed,
  * `?guildGameId=the-5-sleeves-threejs` is present, and the browser-supplied
@@ -24,8 +31,9 @@ import type { GuildBgmStateInput, GuildBgmStateSnapshot } from './audio';
  *   - `{ type: 'exit' }` from `requestExit()` / `requestGuildExit()`
  * `bgmState` is the audio snapshot `{ mode, factor, duckLevel, paused,
  * ducked }`; `requestId` echoes the host's string/number id (else null).
- * Gameplay pause is not supported (`capabilities.pause: false`): BGM commands
- * never touch gameplay, the player's mute, or their persisted volume.
+ * Host pause/resume/exit-to-title go through the registered handler
+ * (App); BGM commands never touch gameplay, the player's mute, or
+ * their persisted volume.
  */
 
 export const GUILD_GAME_CHANNEL = 'guild.game';
@@ -38,7 +46,9 @@ export const GUILD_CAPABILITIES = Object.freeze({
   bgm: true,
   bgmDuck: true,
   exit: true,
-  pause: false,
+  pause: true,
+  quickSettings: true,
+  screenState: true,
   keyboard: false,
   pointer: false,
   activity: false,
@@ -46,14 +56,23 @@ export const GUILD_CAPABILITIES = Object.freeze({
   metrics: false,
 });
 
-export type GuildCommand = 'bgm-pause' | 'bgm-duck' | 'bgm-resume' | 'exit';
+export type GuildCommand = 'bgm-pause' | 'bgm-duck' | 'bgm-resume' | 'exit'
+  | 'pause' | 'resume' | 'exit-to-title';
+export type GuildHostCommand = 'pause' | 'resume' | 'exit-to-title';
+export type GuildScreenState = 'title' | 'playing' | 'paused';
 
 const GUILD_COMMANDS: ReadonlySet<string> = new Set([
   'bgm-pause',
   'bgm-duck',
   'bgm-resume',
   'exit',
+  'pause',
+  'resume',
+  'exit-to-title',
 ]);
+const MUSIC_ACTIONS: Record<string, 'paused' | 'ducked' | 'playing'> = {
+  'pause-bgm': 'paused', 'duck-bgm': 'ducked', 'resume-bgm': 'playing',
+};
 
 /** The slice of SoundFXManager the bridge drives (the `soundFX` singleton). */
 export interface GuildBgmController {
@@ -66,6 +85,8 @@ export interface GuildBridgeHandle {
   readonly parentOrigin: string;
   /** Ask the Guild host to close/return. Returns false once destroyed. */
   requestExit(): boolean;
+  requestQuickSettings(): boolean;
+  reportScreenState(screen: GuildScreenState): boolean;
   getBgmState(): GuildBgmStateSnapshot | null;
   destroy(): void;
 }
@@ -113,6 +134,7 @@ export function createGuildBridge(options: {
   audio: GuildBgmController;
   windowRef?: GuildBridgeWindow | null;
   documentRef?: GuildBridgeDocument | null;
+  onHostCommand?: (command: GuildHostCommand) => void;
 }): GuildBridgeHandle | null {
   const windowRef = options.windowRef
     ?? (typeof window !== 'undefined' ? (window as unknown as GuildBridgeWindow) : null);
@@ -135,6 +157,7 @@ export function createGuildBridge(options: {
 
   const parent = windowRef.parent as GuildParentWindow;
   let destroyed = false;
+  let lastScreen: GuildScreenState | null = null;
 
   const send = (payload: Record<string, unknown>): boolean => {
     if (destroyed) return false;
@@ -154,17 +177,62 @@ export function createGuildBridge(options: {
     }
   };
 
+  const sendProtocol = (payload: Record<string, unknown>): boolean => {
+    if (destroyed) return false;
+    try {
+      parent.postMessage(
+        { protocol: GUILD_GAME_CHANNEL, version: GUILD_GAME_VERSION,
+          gameId: GUILD_GAME_ID, ...payload },
+        parentOrigin,
+      );
+      return true;
+    } catch { return false; }
+  };
   const currentBgmState = (): GuildBgmStateSnapshot | null =>
     options.audio.getGuildBgmState?.() ?? null;
 
+  const applyBgm = (mode: 'paused' | 'ducked' | 'playing', duckLevel: unknown,
+    command: string, requestId: string | number | null): void => {
+    const bgmState = options.audio.setGuildBgmState(
+      mode === 'ducked'
+        ? { mode, duckLevel: normalizeGuildDuckLevel(duckLevel) }
+        : { mode });
+    // Launch-preview Darkness follows the same factor.
+    try {
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('sleeves:guild-bgm', {
+        detail: { state: mode, duckLevel: normalizeGuildDuckLevel(duckLevel) },
+      }));
+    } catch { /* preview already gone */ }
+    sendProtocol({ type: 'bgm.state', state: mode,
+      volumeFactor: bgmState?.factor ?? (mode === 'paused' ? 0 : mode === 'ducked' ? normalizeGuildDuckLevel(duckLevel) : 1),
+      requestId });
+    send({ type: 'ack', command, bgmState, requestId });
+  };
   const handleMessage = (event: GuildMessageEvent): void => {
     if (destroyed) return;
     if (event.origin !== parentOrigin || event.source !== windowRef.parent) return;
     const message = event.data;
-    if (!isRecord(message)) return;
+    if (!isRecord(message) || message.version !== GUILD_GAME_VERSION) return;
+    const requestId = normalizeRequestId(message.requestId);
+    if (message.protocol === GUILD_GAME_CHANNEL) {
+      if (message.type === 'music.state' && typeof message.action === 'string') {
+        const mode = MUSIC_ACTIONS[message.action];
+        if (!mode) return;
+        // State/action must agree; contradictory pairs fail closed.
+        if (message.state !== undefined
+          && message.state !== (message.action === 'resume-bgm' ? 'paused' : 'playing')) return;
+        applyBgm(mode, message.duckLevel, message.action, requestId);
+      } else if (message.type === 'host.command'
+        && (message.command === 'pause' || message.command === 'resume'
+          || message.command === 'exit-to-title')) {
+        (options.onHostCommand ?? hostCommandHandler)?.(message.command);
+        send({ type: 'ack', command: message.command,
+          bgmState: currentBgmState(), requestId });
+      }
+      return;
+    }
     if (
       message.channel !== GUILD_GAME_CHANNEL
-      || message.version !== GUILD_GAME_VERSION
       || message.gameId !== GUILD_GAME_ID
       || message.type !== 'command'
       || typeof message.command !== 'string'
@@ -173,23 +241,16 @@ export function createGuildBridge(options: {
       return;
     }
     const command = message.command as GuildCommand;
-    const requestId = normalizeRequestId(message.requestId);
-    let bgmState: GuildBgmStateSnapshot | null;
-    if (command === 'bgm-pause') {
-      bgmState = options.audio.setGuildBgmState({ mode: 'paused' });
-    } else if (command === 'bgm-duck') {
-      bgmState = options.audio.setGuildBgmState({
-        mode: 'ducked',
-        duckLevel: normalizeGuildDuckLevel(message.duckLevel),
-      });
-    } else if (command === 'bgm-resume') {
-      bgmState = options.audio.setGuildBgmState({ mode: 'playing' });
+    if (command === 'bgm-pause') applyBgm('paused', message.duckLevel, command, requestId);
+    else if (command === 'bgm-duck') applyBgm('ducked', message.duckLevel, command, requestId);
+    else if (command === 'bgm-resume') applyBgm('playing', message.duckLevel, command, requestId);
+    else if (command === 'pause' || command === 'resume' || command === 'exit-to-title') {
+      (options.onHostCommand ?? hostCommandHandler)?.(command);
+      send({ type: 'ack', command, bgmState: currentBgmState(), requestId });
     } else {
-      // Host-requested exit: BGM state is unchanged; ack, then ask to exit.
-      bgmState = currentBgmState();
+      send({ type: 'ack', command, bgmState: currentBgmState(), requestId });
+      send({ type: 'exit' });
     }
-    send({ type: 'ack', command, bgmState, requestId });
-    if (command === 'exit') send({ type: 'exit' });
   };
 
   windowRef.addEventListener('message', handleMessage);
@@ -199,6 +260,14 @@ export function createGuildBridge(options: {
     gameId: GUILD_GAME_ID,
     parentOrigin,
     requestExit: () => send({ type: 'exit' }),
+    requestQuickSettings: () => send({ type: 'quick-settings' })
+      && sendProtocol({ type: 'quick-settings' }),
+    reportScreenState: (screen) => {
+      if (screen === lastScreen) return false;
+      lastScreen = screen;
+      return send({ type: 'screen.state', screen })
+        && sendProtocol({ type: 'screen.state', screen });
+    },
     getBgmState: currentBgmState,
     destroy() {
       if (destroyed) return;
@@ -211,6 +280,14 @@ export function createGuildBridge(options: {
 }
 
 let activeBridge: GuildBridgeHandle | null = null;
+let hostCommandHandler: ((command: GuildHostCommand) => void) | null = null;
+
+/** App registers host pause/resume/exit-to-title handling here. */
+export function setGuildHostCommandHandler(
+  handler: ((command: GuildHostCommand) => void) | null,
+): void {
+  hostCommandHandler = handler;
+}
 
 /**
  * Install the bridge once (idempotent, e.g. under StrictMode/HMR) against the
@@ -234,4 +311,13 @@ export function requestGuildExit(): boolean {
 /** True only when framed by the exact Guild origin (bridge installed). */
 export function isGuildBridgeActive(): boolean {
   return activeBridge !== null;
+}
+
+/** Home/guide embedded: request the Guild host Quick Settings overlay. */
+export function requestGuildQuickSettings(): boolean {
+  return activeBridge?.requestQuickSettings() ?? false;
+}
+
+export function reportGuildScreenState(screen: GuildScreenState): boolean {
+  return activeBridge?.reportScreenState(screen) ?? false;
 }

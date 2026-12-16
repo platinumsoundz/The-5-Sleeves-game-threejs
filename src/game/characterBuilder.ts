@@ -92,7 +92,7 @@ export function createAjayeRig(domain: ElementDomain, outfitHex = 0x27272a, skin
   });
 
   const domainInfo = DOMAINS[domain];
-  // CANON: Green Sleeve (or active domain) on LEFT FOREARM ONLY!
+  // CANON: Blue Sleeve (or active domain) on LEFT FOREARM ONLY!
   const sleeveMat = new THREE.MeshStandardMaterial({
     color: domainInfo.hex,
     emissive: domainInfo.emissiveHex,

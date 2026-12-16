@@ -24,7 +24,9 @@ export const StoryScene: React.FC<{
   reducedMotion: boolean;
   onShotChange: (shot: StoryCameraShot) => void;
   onClose: (result: SceneResult) => void;
-}> = ({ scene, reducedMotion, onShotChange, onClose }) => {
+  /** Fired when a dialogue reply is chosen (finale resolution). */
+  onChoice?: (choiceId: string) => void;
+}> = ({ scene, reducedMotion, onShotChange, onClose, onChoice }) => {
   const [index, setIndex] = useState(0);
   const [typed, setTyped] = useState(0);
   const [auto, setAuto] = useState(false);
@@ -84,7 +86,8 @@ export const StoryScene: React.FC<{
     if (!choice) return;
     recordSeen(line);
     setResponse({ speakerId: choice.responseSpeakerId, text: choice.responseText, shot: 'close-up' });
-  }, [line, recordSeen]);
+    onChoice?.(choice.id);
+  }, [line, onChoice, recordSeen]);
 
   // Autoplay: advance 2.4s after a line completes; never auto-chooses.
   useEffect(() => {

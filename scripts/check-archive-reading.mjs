@@ -53,9 +53,9 @@ check(station.grants === false && station.promptWired === true
   'reading grants nothing, reuses CODEX; stations kind-exclusive');
 check(m.validateBlueprintWorld(world).length === 0,
   'validateBlueprintWorld clean incl. archive doorway/shelter/marker');
-check(m.CODEX.length === 8
+check(m.CODEX.length === 9
   && m.CODEX.every((e) => e.id && e.title && e.body),
-  'existing Codex has 8 complete entries');
+  'existing Codex has 9 complete entries');
 
 // Proximity: inside near the reading desk only.
 check(m.usableReadingStation(world.enterableBuildings,
@@ -91,7 +91,7 @@ check(m.usableCookingStation(world.enterableBuildings,
 
 // View/use: in-order Codex copy, wraps, grants nothing, no mutation.
 const view0 = m.archiveView(archive, 0);
-check(view0.entry === m.CODEX[0] && view0.index === 0 && view0.total === 8
+check(view0.entry === m.CODEX[0] && view0.index === 0 && view0.total === 9
   && view0.grants === false && /Codex/.test(view0.label)
   && view0.label.includes(m.CODEX[0].title),
   'first view reads Codex entry 1, grants false');
@@ -112,6 +112,9 @@ check(m.archiveCodexIndex(NaN) === 0 && m.archiveCodexIndex(Infinity) === 0
 // Canon in the copy the desk surfaces: four domains, Dark not a domain.
 const domains = m.CODEX.find((e) => e.id === 'domains');
 const dark = m.CODEX.find((e) => e.id === 'dark');
+const mark = m.CODEX.find((e) => e.id === 'consent-mark');
+check(/asked, never ordered/.test(mark.body) && !/Mediator|severed|enforcement/.test(mark.body),
+  'consent-mark rumour early, Mediator truth not spoiled');
 check(/Wind, Water, Earth and Fire/.test(domains.body)
   && /no fifth domain/.test(domains.body)
   && /Not a domain/.test(dark.body),

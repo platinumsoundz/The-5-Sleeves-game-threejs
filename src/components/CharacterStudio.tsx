@@ -5,7 +5,8 @@ import { AJAYE_CANON_CONFIG, DOMAIN_LIST, MODEL_CATALOG } from '../game/canon';
 import {
   MAX_OPERATIVE_PROFILES, OPERATIVE_WEAPON_CHOICES, SLEEVE_IDENTITIES,
   createOperativeProfile, deleteOperativeProfile, loadActiveOperativeProfile,
-  loadOperativeProfiles, saveOperativeProfile, selectOperativeProfile,
+  loadOperativeProfiles, operativeNeedsElementReselect, reselectOperativeElement,
+  saveOperativeProfile, selectOperativeProfile,
   type OperativeProfile, type OperativeWeaponChoice, type SleeveIdentityId,
 } from '../game/operativeProfiles';
 import {
@@ -74,9 +75,9 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
     setPreset(profile.appearance.preset);
     update({
       name: profile.displayName,
-      // Dark is an identity, not a domain: preview keeps a domain Sleeve.
-      sleeveDomain: (profile.sleeveDomain === 'dark'
-        ? config.sleeveDomain : profile.sleeveDomain) as ElementDomain,
+      // Migrated legacy Dark profile has no element yet (Dark is Kael's
+      // alone): preview keeps the current domain until reselect.
+      sleeveDomain: (profile.sleeveDomain ?? config.sleeveDomain) as ElementDomain,
       outfitColor: hex(
         CHARACTER_CUSTOMIZATION_PALETTES[profile.appearance.customization.palette].primary),
     });
@@ -223,15 +224,16 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
             <div className="space-y-3">
               <p className="text-xs text-zinc-300">
                 Next Era operatives ({profiles.length} / {MAX_OPERATIVE_PROFILES}) — each keeps
-                their own campaign, outfit and progression on this device. Ajaye&apos;s story
-                identity stays authored and separate; Dark is a Darkness-spirit identity, not a domain.
+                their own campaign, outfit and progression on this device. Four elements only:
+                Wind, Water, Earth, Fire. Dark is Kael&apos;s alone and Cipher is Ajaye&apos;s alone
+                (spirits turned AI, never selectable).
               </p>
               <ul className="space-y-2">
                 {profiles.map((profile) => (
                   <li key={profile.id} className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs text-zinc-200">
                     <span className="min-w-0 flex-1">
                       <strong className="text-white">{profile.displayName}</strong>
-                      {' '}· {profile.sleeveDomain} identity · {profile.loadout.preferredWeapon}
+                      {' '}· {profile.sleeveDomain ?? 'legacy Dark — reselect an element'} · {profile.loadout.preferredWeapon}
                       {' '}· Level {profile.progression.level}
                       {' '}· Sleeve {profile.sleeveAwarded ? 'issued' : 'not issued'}
                       {activeProfile?.id === profile.id ? ' · ✓ active' : ''}
@@ -249,6 +251,27 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
                     >
                       Select {profile.displayName}
                     </button>
+                    {operativeNeedsElementReselect(profile) && SLEEVE_IDENTITIES.map((identity) => (
+                      <button
+                        key={identity.id}
+                        type="button" className="sleeves-chip sleeves-chip-active"
+                        style={{ minHeight: 44 }}
+                        onClick={() => {
+                          try {
+                            const reselected = reselectOperativeElement(profile, identity.id);
+                            saveOperativeProfile(storage, reselected);
+                            selectOperativeProfile(storage, reselected.id);
+                            setProfiles(loadOperativeProfiles(storage));
+                            applyProfileToStudio(reselected);
+                            setProfileNotice(`${reselected.displayName} is now ${identity.label}. Save, progression and outfit preserved.`);
+                          } catch (error) {
+                            setProfileNotice(error instanceof Error ? error.message : 'Reselect failed.');
+                          }
+                        }}
+                      >
+                        Reselect {identity.label}
+                      </button>
+                    ))}
                     <button
                       type="button" className="sleeves-chip"
                       onClick={() => {
@@ -271,15 +294,15 @@ export const CharacterStudio: React.FC<CharacterStudioProps> = ({
               </ul>
               <div className="flex flex-wrap items-end gap-2">
                 <label className="text-xs text-zinc-300">
-                  Sleeve identity
+                  Element (Wind, Water, Earth or Fire)
                   <select
                     value={identityChoice}
                     onChange={(e) => setIdentityChoice(e.target.value as SleeveIdentityId)}
-                    className="sleeves-select mt-1 block" aria-label="Sleeve identity for new operative"
+                    className="sleeves-select mt-1 block" aria-label="Element for new operative: Wind, Water, Earth or Fire"
                   >
                     {SLEEVE_IDENTITIES.map((identity) => (
                       <option key={identity.id} value={identity.id}>
-                        {identity.label}{identity.domain ? '' : ' (identity, not a domain)'}
+                        {identity.label}
                       </option>
                     ))}
                   </select>

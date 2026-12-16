@@ -243,7 +243,8 @@ export function issueFirstSleeve<T extends { createdAt: number }>(
 export const COMMON_NEXT_ERA_SLEEVE_DOMAINS: readonly ElementalDomainId[] =
   Object.freeze(['wind', 'water', 'earth', 'fire']);
 /** Dark identity id — a Darkness-spirit identity, never a domain. */
-export const RARE_DARKNESS_IDENTITY = 'dark' as const;
+export const RARE_DARKNESS_IDENTITY = null;
+export const KAEL_DARK_HOLDER = 'kael' as const;
 
 const isReady = ({ cooldownRemaining = 0, isDown = false }: {
   cooldownRemaining?: number; isDown?: boolean;
@@ -262,13 +263,13 @@ export function canUseCommonNextEraSleeve({
 }
 
 export function canUseRareDarknessAbility({
-  identityDomain, rareDarknessUnlocked = false, cooldownRemaining = 0, isDown = false,
+  holderId = null, cooldownRemaining = 0, isDown = false,
 }: {
-  identityDomain?: string | null; rareDarknessUnlocked?: boolean;
-  cooldownRemaining?: number; isDown?: boolean;
+  holderId?: string | null; identityDomain?: string | null;
+  rareDarknessUnlocked?: boolean; cooldownRemaining?: number; isDown?: boolean;
 } = {}): boolean {
-  return identityDomain === RARE_DARKNESS_IDENTITY
-    && rareDarknessUnlocked === true
+  // Kael only. Operative identity/unlock fields are deliberately ignored.
+  return holderId === KAEL_DARK_HOLDER
     && isReady({ cooldownRemaining, isDown });
 }
 
@@ -286,9 +287,7 @@ export function resolveNextEraAbilityAccess(profile: {
     commonSleeveAvailable: canUseCommonNextEraSleeve({
       identityDomain, sleeveAwarded: profile?.sleeveAwarded === true,
     }),
-    rareDarknessAvailable: canUseRareDarknessAbility({
-      identityDomain, rareDarknessUnlocked: profile?.rareDarknessUnlocked === true,
-    }),
+    rareDarknessAvailable: false, // Kael's alone; never an operative
   });
 }
 
@@ -318,10 +317,10 @@ export const NEXT_ERA_SLEEVE_ABILITIES: Readonly<Record<ElementalDomainId, NextE
     }),
   });
 
-// Rare Darkness (Darkness-spirit identity, not a fifth domain) is a
-// separate story unlock, not common issue. `domain` stays null on purpose.
+// Void Siphon is Kael's alone (Dark reserved for Kael only) — not a player
+// unlock and not borrowable. `domain` stays null on purpose.
 export const RARE_DARKNESS_ABILITY = Object.freeze({
-  identity: 'dark' as const, domain: null,
+  holderId: 'kael' as const, spiritId: 'dark' as const, domain: null, selectable: false,
   id: 'void-siphon', name: 'Void Siphon',
   cooldown: 7, range: 7, damage: 12, heal: 9,
   delivery: 'drain', rarity: 'unique',
@@ -333,6 +332,9 @@ export function nextEraSleeveAbility(domain: unknown): NextEraSleeveAbility | nu
     : null;
 }
 
-export function rareDarknessAbility(identity: unknown): typeof RARE_DARKNESS_ABILITY | null {
-  return identity === 'dark' ? RARE_DARKNESS_ABILITY : null;
+export function rareDarknessAbility(holderId: unknown): typeof RARE_DARKNESS_ABILITY | null {
+  return holderId === 'kael' ? RARE_DARKNESS_ABILITY : null;
+}
+export function kaelDarkAbility(holderId: unknown): typeof RARE_DARKNESS_ABILITY | null {
+  return rareDarknessAbility(holderId);
 }

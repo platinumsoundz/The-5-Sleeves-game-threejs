@@ -25,7 +25,7 @@
 // is a region and a Darkness-spirit identity, never a domain; Cipher is
 // a distinct ally, never a domain and never selectable (she is not in
 // DOMAIN_LIST and has no dialogue tree as a "domain" — her terminal
-// keeps its existing comms). Ajaye's green Sleeve is on his LEFT
+// keeps its existing comms). Ajaye's blue Sleeve is on his LEFT
 // forearm. Sensei's bouts are first-to-3 clean touches and nonlethal.
 // Rebind stabilises the world; it does not fix it. Setting ~2036.
 //
@@ -265,7 +265,7 @@ const choice = (
 export const DIALOGUE_NODES: readonly DialogueNode[] = [
   // --- Settlement Scout -------------------------------------------------
   node('scout-root', 'scout',
-    'Ajaye. Green Sleeve on your left forearm, eyes on the corridor — good. What do you need: the route, the domains, or the tower?',
+    'Ajaye. Blue Sleeve on your left forearm, eyes on the corridor — good. What do you need: the route, the domains, or the tower?',
     [
       choice('scout-ask-route', 'The route north', 'scout-route'),
       choice('scout-ask-domains', 'Remind me about the domains', 'scout-domains'),
@@ -384,7 +384,7 @@ export const DIALOGUE_NODES: readonly DialogueNode[] = [
 
   // --- Sensei (Training Yard) ---------------------------------------------
   node('sensei-root', 'sensei',
-    'Ajaye. Left forearm up — green Sleeve where I can see it, right arm quiet. In my yard we spar first-to-3 clean touches, and every bout is nonlethal: we stop at the yield, always. What are you here to learn?',
+    'Ajaye. Left forearm up — blue Sleeve where I can see it, right arm quiet. In my yard we spar first-to-3 clean touches, and every bout is nonlethal: we stop at the yield, always. What are you here to learn?',
     [
       choice('sensei-ask-rules', 'The rules of the bout', 'sensei-rules'),
       choice('sensei-ask-domains', 'The four domains', 'sensei-domains'),
@@ -515,7 +515,7 @@ export const REGION_CHAPTERS: readonly RegionChapter[] = [
     title: 'Prologue · The Training Yard',
     summary: 'The centre of the disc, where every road begins. Sensei teaches control before power: first-to-3 clean touches, nonlethal, stop at the yield.',
     beats: [
-      'Ajaye, 16, green Sleeve on his LEFT forearm, learns the yard rules.',
+      'Ajaye, 16, blue Sleeve on his LEFT forearm, learns the yard rules.',
       'Sensei: first-to-3, nonlethal — control first, power second.',
       'Four roads leave the centre: Wind, Water, Earth, Fire — and the Dark road, which is a region, not a domain.',
     ],
@@ -580,7 +580,7 @@ export const REGION_CHAPTERS: readonly RegionChapter[] = [
     summary: 'South-west along the 216° spoke: reach the Fire Settlement where Reegan, the Fire ally, debuts in-world; solve the Embervein Dungeon, recover Fire caches and ride the line onward. Playable after the Basalt Road.',
     beats: [
       'Reegan debuts at the Fire Settlement — trust earned on the road, damage nonlethal.',
-      'Ajaye’s green Sleeve stays on his left forearm in every sector.',
+      'Ajaye’s blue Sleeve stays on his left forearm in every sector.',
       'Stabilise, do not fix: a banked fire, not a burned-out one.',
     ],
     questIds: ['fire-arrive', 'fire-dungeon', 'fire-caches', 'fire-return'],

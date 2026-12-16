@@ -53,7 +53,7 @@ terminal keeps its own interact point.
   a Darkness-spirit identity (`domain: null`), never a domain.
   Cipher is an ally, never a domain, never selectable — unchanged
   `DOMAIN_LIST`, and she has no "domain" dialogue tree.
-- Ajaye's green Sleeve is on his **left** forearm in every line.
+- Ajaye's blue Sleeve is on his **left** forearm in every line.
 - Sensei's bouts are **first-to-3 clean touches, nonlethal**, stop
   at the yield.
 - Rebind **stabilises** the world; it does not fix it.

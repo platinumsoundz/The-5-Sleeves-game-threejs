@@ -38,7 +38,8 @@ catalogues for **es, fr, de, pt, ja**.
   accessibility requirement: screen readers pick voice/pronunciation from
   `lang`. `index.html` ships `lang="en-GB"` for first paint.
 - **Persistence & first run.** The choice is stored inside the existing
-  settings object (`sleeves-threejs.presentation.v1`), so it travels with
+  settings object (unified store `settings.presentation` section,
+  migrated from `sleeves-threejs.presentation.v1`), so it travels with
   save export/import. On first run (or a pre-i18n save with no `locale`
   field) the starting locale is detected from `navigator.languages` via
   `resolveLocale()` (`fr-CA` → `fr`, `PT_br` → `pt`, any `en-*` → `en-GB`,

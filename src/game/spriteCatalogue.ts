@@ -12,7 +12,7 @@ export interface SpriteCatalogueEntry {
   spriteUri: string | null; runtimeEligible: boolean;
 }
 export const SPRITE_CATALOGUE: readonly SpriteCatalogueEntry[] = [
-  { id: 'npc-ajaye', aliases: [], kind: 'npc', name: 'Ajaye', role: 'hero', domain: null, affinity: null, monogram: 'A', palette: '#22c55e', spriteUri: 'assets/sprites25d/npc-ajaye.png', runtimeEligible: true },
+  { id: 'npc-ajaye', aliases: [], kind: 'npc', name: 'Ajaye', role: 'hero', domain: null, affinity: null, monogram: 'A', palette: '#2563eb', spriteUri: 'assets/sprites25d/npc-ajaye.png', runtimeEligible: true },
   { id: 'npc-sensei', aliases: ['sensei'], kind: 'npc', name: 'Sensei', role: 'mentor', domain: null, affinity: null, monogram: 'S', palette: '#e8c66f', spriteUri: 'assets/sprites25d/npc-sensei.png', runtimeEligible: true },
   { id: 'npc-merchant', aliases: ['merchant'], kind: 'npc', name: 'Merchant', role: 'merchant', domain: null, affinity: null, monogram: 'M', palette: '#f59e0b', spriteUri: 'assets/sprites25d/npc-merchant.png', runtimeEligible: true },
   { id: 'npc-villager-wind', aliases: ['villager-wind'], kind: 'npc', name: 'Wind Villager', role: 'villager', domain: 'wind', affinity: null, monogram: 'W', palette: '#4ade80', spriteUri: 'assets/sprites25d/npc-villager-wind.png', runtimeEligible: true },

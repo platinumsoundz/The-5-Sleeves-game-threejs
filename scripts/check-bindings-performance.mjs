@@ -97,10 +97,13 @@ const storage = {
 };
 check(eq(m.loadBindings(storage), defaults), 'empty storage loads defaults');
 m.saveBindings(storage, swapped);
-check(store.has(m.BINDINGS_KEY) && eq(m.loadBindings(storage), swapped),
-  'bindings persist and reload');
-store.set(m.BINDINGS_KEY, '{not json');
-check(eq(m.loadBindings(storage), defaults), 'corrupt stored JSON loads defaults');
+check(store.has('five-sleeves.unified-store.v1') && !store.has(m.BINDINGS_KEY)
+  && eq(m.loadBindings(storage), swapped),
+  'bindings persist in unified store and reload');
+store.set('five-sleeves.unified-store.v1', '{not json');
+check(eq(m.loadBindings(storage), defaults)
+  && store.get('five-sleeves.unified-store.v1') === '{not json',
+'corrupt unified store loads defaults, untouched (fail-closed)');
 const throwing = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('full'); } };
 check(eq(m.loadBindings(throwing), defaults) && eq(m.saveBindings(throwing, swapped), swapped),
   'blocked storage never throws');

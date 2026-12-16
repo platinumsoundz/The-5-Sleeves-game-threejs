@@ -27,9 +27,9 @@ World Atmosphere + Disasters (`src/game/worldAtmosphere.ts`, checks in `scripts/
 
 ## Canon (essentials)
 
-- Ajaye, 16, 5'6" / 168 cm, slim and athletic, blue eyes, tight curls that drop down, layered dark charcoal outfit, green Sleeve on the LEFT FOREARM only.
+- Ajaye, 16, 5'6" / 168 cm, slim and athletic, blue eyes, tight curls that drop down, layered dark charcoal outfit, blue Sleeve on the LEFT FOREARM only.
 - Cipher: holographic blue, long braids, gold hoops, purple orb. Objects she plays with are holographic purple. Text in her space is matrix green. "Not Valerie. Not a copy. Cipher."
-- Four elemental domains: Wind, Water, Earth, Fire. Dark is a Darkness-spirit identity/region, not a fifth domain. Cipher is a distinct, non-playable ally (AI sparring hologram only in fighting modes) who appears only after the first tower is stabilised.
+- Four elemental domains: Wind, Water, Earth, Fire. Dark is reserved for Kael only and Cipher is reserved for Ajaye only — the two spirits turned into artificial intelligence, exclusively bonded; the Dark region is a region, not a fifth domain, and neither identity is selectable by any other character/player. Cipher (non-playable; AI sparring hologram only in fighting modes) appears only after the first tower is stabilised.
 - Rebind stabilises the world; it does not fix it. Setting is about 2036, five years after collapse. Towers stabilise local conditions, never a planetary reset.
 - Sensei bouts are first to 3 clean touches and nonlethal — stop at the yield. Spirits are intelligent agents: power needs willing cooperation, finite Sleeve energy and host stamina (charging a Sleeve does not rest the host). Blueprint A: disc r4600, settlements r2300, towers r3700. Canon regression checks: `node scripts/check-canon.mjs`.
 - The full canon lives in the Canon Bible (Google Drive). Proposed changes go in `Canon-Bible-v2.1-proposed-changes.md`, never by editing the Bible directly.
@@ -63,8 +63,8 @@ Android: Capacitor wrapper config in `capacitor.config.json`; owner build/signin
 
 ## Local build status 2026-12-14 (final polish)
 Local-only work, no push from this account; other account pushes. Branches-only for Blueprint A handover work — no merge/publish without Ashley approval + Valerie go-ahead. Syntax/test-checked is not playtested.
-Includes: real BGM (Sakura Haze/Darkness Awaits/Ajaye jingle, hash-pinned; KungFu synth pending source), Unity menu backgrounds, Platinum Studioz startup video, Blueprint A mega-map (disc r4600, centre+Training Yard, settlements r2300, towers r3700, Dark region not domain), shared world design/sprites, menus/pause/skill/cash over Unity artwork with touch/mouse/arrows/WASD/D-pad, boss rush, NG+, companions+difficulty, replay/ghost, story, cosmetics, i18n/a11y, photo/daily, guild social, raids, marketplace, housing, mounts, minigames, season pass, region dressing, NPC dialogue/story, scenes/walk-ins/win-draw-lose where applicable.
-Owner steps: push, deploy, APK signing/appId freeze, Roblox Studio scan/DataStore/asset uploads+IDs, KungFu source, Guild canonical origin, device/phone playtest.
+Includes: real BGM (Sakura Haze/Darkness Awaits/KungFu combat-arena-boss-raid, hash-pinned; synth only on load failure; KungFu rights platinum-confirmed, not independently verified), Unity menu backgrounds, Platinum Studioz startup video, Blueprint A mega-map (disc r4600, centre+Training Yard, settlements r2300, towers r3700, Dark region not domain), shared world design/sprites, menus/pause/skill/cash over Unity artwork with touch/mouse/arrows/WASD/D-pad, boss rush, NG+, companions+difficulty, replay/ghost, story, cosmetics, i18n/a11y, photo/daily, guild social, raids, marketplace, housing, mounts, minigames, season pass, region dressing, NPC dialogue/story, scenes/walk-ins/win-draw-lose where applicable.
+Owner steps: push, deploy, APK signing/appId freeze, Roblox Studio scan/DataStore/asset uploads+IDs, Guild canonical origin, device/phone playtest.
 
 Expedition Stamp Card (`src/game/expeditionStamps.ts`, checks in `scripts/check-expedition-stamps.mjs`) — shared with the 3D game: eleven stamps over the locked Blueprint A map (centre, five settlements r2300, five towers r3700; Dark a region, domain null), visits judged by recomputed distance within 120 units, display-only tiers up to Full Circuit (1300 pts), seeded daily featured stamp, nearest-unstamped guidance, forged-safe local store. Stamp-card panel wired into the Minigames hub (display-only; world-host visit recording still pending); test-checked, not playtested.
 

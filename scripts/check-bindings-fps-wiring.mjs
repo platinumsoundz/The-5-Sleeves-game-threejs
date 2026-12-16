@@ -97,21 +97,21 @@ const enemy = {
   state: { hp: 40, maxHp: 80, isDown: false }, ai: { alert: 'spotted' },
   position: { x: 3, z: 4 },
 };
-const locked = m.evaluateScan(enemy, { cipherBonded: false, sleeveOwned: true, playerPosition: { x: 0, z: 0 } });
-check(!locked.ok && locked.reason === 'cipher-bond-required',
-  'scan locked before first-tower Cipher bond');
+const locked = m.evaluateScan(enemy, { playerPosition: { x: 0, z: 0 } });
+check(!locked.ok && locked.reason === 'ajaye-grant-required',
+  'scan locked without Ajaye grant (no player Cipher bond)');
 const scan = m.evaluateScan(enemy, {
-  cipherBonded: true, sleeveOwned: true, playerPosition: { x: 0, z: 0 }, nowMs: 10000,
+  scannerGrant: { kind: 'ajaye-scanner-grant', grantedBy: 'ajaye', grantedToId: 'ajaye', storyBeat: 'first-tower', at: 0, cipherBond: false }, holderId: 'ajaye', playerPosition: { x: 0, z: 0 }, nowMs: 10000,
 });
 check(scan.ok && scan.readout.distanceMetres === 5 && scan.readout.revealsIntent === false
   && scan.readout.grants === false, 'scan readout: tactical only, grants nothing');
 const cooling = m.evaluateScan(enemy, {
-  cipherBonded: true, sleeveOwned: true, playerPosition: { x: 0, z: 0 },
+  scannerGrant: { kind: 'ajaye-scanner-grant', grantedBy: 'ajaye', grantedToId: 'ajaye', storyBeat: 'first-tower', at: 0, cipherBond: false }, holderId: 'ajaye', playerPosition: { x: 0, z: 0 },
   nowMs: 11000, scanState: scan.state,
 });
 check(!cooling.ok && cooling.reason === 'cooldown', 'scan cooldown enforced from persisted state');
 const far = m.evaluateScan(enemy, {
-  cipherBonded: true, sleeveOwned: true, playerPosition: { x: 100, z: 0 }, nowMs: 99999,
+  scannerGrant: { kind: 'ajaye-scanner-grant', grantedBy: 'ajaye', grantedToId: 'ajaye', storyBeat: 'first-tower', at: 0, cipherBond: false }, holderId: 'ajaye', playerPosition: { x: 100, z: 0 }, nowMs: 99999,
 });
 check(!far.ok && far.reason === 'out-of-range', 'scan range enforced (30m)');
 
@@ -186,16 +186,23 @@ check(firstRun.fpsCap === detected.fpsCap
   && firstRun.renderScale === detected.renderScale
   && firstRun.quality === detected.quality,
   'first-run loadSettings auto-detects cap/quality/render scale for this device');
+// Legacy presentation key (migrates into the unified store on load).
 globalThis.localStorage = {
-  getItem: () => JSON.stringify({ fpsCap: 30, quality: 'sharp', renderScale: 0.7, locale: 'en' }),
+  getItem: (k) => (k === 'sleeves-threejs.presentation.v1'
+    ? JSON.stringify({ fpsCap: 30, quality: 'sharp', renderScale: 0.7, locale: 'en' })
+    : null),
   setItem: () => {},
+  removeItem: () => {},
 };
 const saved = m.loadSettings();
 check(saved.fpsCap === 30 && saved.quality === 'sharp' && saved.renderScale === 0.7,
   'saved FPS choices are never overridden by auto-detect');
 globalThis.localStorage = {
-  getItem: () => JSON.stringify({ quality: 'sharp', locale: 'en' }),
+  getItem: (k) => (k === 'sleeves-threejs.presentation.v1'
+    ? JSON.stringify({ quality: 'sharp', locale: 'en' })
+    : null),
   setItem: () => {},
+  removeItem: () => {},
 };
 const migrated = m.loadSettings();
 check(migrated.quality === 'sharp' && migrated.fpsCap === detected.fpsCap,

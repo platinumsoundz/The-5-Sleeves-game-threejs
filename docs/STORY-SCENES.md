@@ -44,7 +44,7 @@ Four domains only: Wind, Water, Earth, Fire. Cipher is a distinct ally
 — not a domain, not selectable, and she speaks only in the post-tower
 Chapter VI scene (`scene-holding`); the validator rejects Cipher lines
 in any earlier scene. Dark is a Darkness-spirit /
-Cipher-adjacent identity — not a domain, not selectable. Ajaye's green
+Cipher-adjacent identity — not a domain, not selectable. Ajaye's blue
 Sleeve is on his left forearm. Rebind stabilises the world; it does not
 fix it. Setting ~2036. `validateStoryScenes()` in the model enforces
 these plus skippable/known-speaker/known-shot checks.

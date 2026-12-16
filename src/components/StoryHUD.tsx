@@ -103,6 +103,12 @@ interface StoryHUDProps {
   onFastTravel?: (destinationId: string) => { ok: boolean; message: string };
   onToggleSkills: () => void;
   onBuyItem: (itemId: string) => void;
+  priceFor?: (basePrice: number, side: 'buy' | 'sell') => number;
+  tillLabel?: string;
+  seamFence?: import('../game/seamFence').SeamFenceView;
+  premiumGate?: { allowed: boolean; reason: string };
+  onFenceBuy?: () => void;
+  onFenceSell?: (id: string) => void;
   onCraftItem: (recipeId: string) => void;
   onFieldToolAction: (action: 'buy-tool' | 'buy-bait' | 'cook' | 'eat' | 'sell', id: string) => void;
   onGatheringAction: (action: 'buy-tool' | 'buy-seed' | 'craft' | 'eat' | 'sell', id: string) => void;
@@ -196,6 +202,12 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
   onFastTravel,
   onToggleSkills,
   onBuyItem,
+  priceFor,
+  tillLabel,
+  seamFence,
+  premiumGate,
+  onFenceBuy,
+  onFenceSell,
   onCraftItem,
   onFieldToolAction,
   onGatheringAction,
@@ -937,6 +949,12 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
           <ShopInventoryModal
             stats={stats}
             onBuyItem={onBuyItem}
+            priceFor={priceFor}
+            tillLabel={tillLabel}
+            seamFence={seamFence}
+            premiumGate={premiumGate}
+            onFenceBuy={onFenceBuy}
+            onFenceSell={onFenceSell}
             onCraftItem={onCraftItem}
             onFieldToolAction={onFieldToolAction}
             onGatheringAction={onGatheringAction}
@@ -1244,7 +1262,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
             {!dockCollapsed && (
               <div className="flex max-h-[42dvh] w-full max-w-6xl flex-wrap items-center justify-center gap-1.5 overflow-y-auto rounded-xl border sleeves-hud-panel px-2.5 py-2 shadow-2xl sm:max-h-none sm:px-3">
                 {/* Domains */}
-                <div className="flex flex-wrap items-center gap-1 border-zinc-800 pr-2 sm:border-r" role="group" aria-label="Sleeve domain (Wind, Water, Earth or Fire)">
+                <div className="flex flex-wrap items-center gap-1 border-zinc-800 pr-2 sm:border-r" role="group" aria-label="Swap element module (Wind green, Water blue, Earth amber/brown or Fire red). Dark is Kael-only and Cipher is Ajaye-only.">
                   {DOMAIN_LIST.map((d) => {
                     const active = stats.activeDomain === d.id;
                     return (
@@ -1252,10 +1270,10 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                         key={d.id}
                         type="button"
                         aria-pressed={active}
-                        aria-label={`${d.name} domain (${d.keyHint}) — ${d.abilityName}${active ? ' (active)' : ''}`}
+                        aria-label={`◆ Swap to ${d.name} module (${{ wind: 'green', water: 'blue', earth: 'amber/brown', fire: 'red' }[d.id as 'wind' | 'water' | 'earth' | 'fire']}) (${d.keyHint}) — ${d.abilityName}; a piece of Cipher’s spirit lives in your Sleeve${active ? ' (active)' : ''}`}
                         onClick={() => onSelectDomain(d.id)}
-                        title={`${d.name} (${d.keyHint}) — ${d.abilityName}`}
-                        className={`flex min-h-9 items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-semibold transition ${
+                        title={`◆ ${d.name} module (${d.keyHint}) — ${d.abilityName}`}
+                        className={`flex min-h-11 items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-semibold transition ${
                           active
                             ? 'border-white/70 bg-zinc-800 text-white'
                             : 'border-zinc-800 bg-zinc-900/70 text-zinc-400 hover:text-zinc-200'

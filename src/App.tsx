@@ -31,7 +31,8 @@ import { soundFX } from './game/audio';
 type FiveSleevesEngine = import('./game/FiveSleevesEngine').FiveSleevesEngine;
 import { MainMenu } from './components/MainMenu';
 import { TitleScreen } from './components/TitleScreen';
-import { GUILD_PARENT_ORIGIN, requestGuildExit } from './game/guildBridge';
+import { GUILD_PARENT_ORIGIN, isGuildBridgeActive, reportGuildScreenState, requestGuildExit, requestGuildQuickSettings, setGuildHostCommandHandler } from './game/guildBridge';
+import { homeGuideDestination } from './game/universalUi';
 import { PauseMenu } from './components/PauseMenu';
 import { TouchControls, type TouchAction } from './components/TouchControls';
 import { type ActiveInputKind } from './game/inputManager';
@@ -84,19 +85,21 @@ import {
 import { createParty, type PartyState } from './game/party';
 import { DEFAULT_PHOTO, PHOTO_FILTER_CSS, loadBests, saveBests, updateBests, type PersonalBests, type PhotoState } from './game/style-bests-photo';
 import {
-  bgmCueForMode, effectiveReducedMotion, effectiveScreenShake, effectiveTouchUi, loadSettings, saveSettings,
-  modeTransitionKind, startupOverlayModel, startupVideoUri, STARTUP_SESSION_KEY,
+  bgmCueForMode, effectiveReducedMotion, effectiveScreenShake, effectiveTouchUi,
+  loadSettingsWithRevision, saveSettingsWithRevision,
+  modeTransitionKind, launchSequenceModel, LAUNCH_SESSION_KEY, consumeLaunchTitleReturn,
   TRANSITION_FADE_MS, unlockedAchievements, type PresentationSettings,
 } from './game/presentation';
 import {
-  loadPrestige, mergeAchievementIds, mergeBests, prestigeEligibility, STORY_SAVE_STORAGE_KEY,
+  loadPrestige, mergeAchievementIds, mergeBests, prestigeEligibility,
   prestigeSummary as prestigeSummaryText, prestigeTitle, recordPrestige,
   savePrestige, type PrestigeState,
 } from './game/prestige';
-import { StartupOverlay } from './components/StartupOverlay';
+import { LaunchSequence } from './components/StartupOverlay';
 import { cipherAvailable, routeForModeChange, transitionPlan } from './game/handoverSystems';
 import { unsavedExitRisk } from './game/exitGuard';
 import { signatureFor } from './game/combatDepth';
+import { hasStorySave } from './game/unifiedStore';
 import { I18nProvider, useI18n } from './i18n/i18n';
 import { formatNumber, translate, type LocaleCode, type MessageKey } from './i18n/locales';
 import { AnnouncerProvider, useAnnounce } from './components/accessibility';
@@ -171,6 +174,16 @@ import {
   claimBattlePassTier, loadBattlePass, saveBattlePass, totalBattlePassClaims,
   type BattlePassRecords, type BattlePassState,
 } from './game/battlePass';
+
+// Title-return marker: consumed exactly once per page load. Cached at
+// module scope so StrictMode's double-invoked state initializer cannot
+// consume it on the discarded pass and then replay on a title return;
+// a plain reload re-evaluates the module and replays the sequence.
+let bootTitleReturn: boolean | null = null;
+function consumeBootTitleReturn(): boolean {
+  if (bootTitleReturn === null) bootTitleReturn = consumeLaunchTitleReturn();
+  return bootTitleReturn;
+}
 
 const INITIAL_STATS: PlayerStats = {
   hp: 100,
@@ -347,7 +360,9 @@ export function App() {
   const [pauseOpen, setPauseOpen] = useState(false);
   const pauseStartedRef = useRef<number | null>(null);
   const [canResumeStory, setCanResumeStory] = useState(false);
-  const [settings, setSettings] = useState<PresentationSettings>(() => loadSettings());
+  const [initialSettings] = useState(() => loadSettingsWithRevision());
+  const [settings, setSettings] = useState<PresentationSettings>(initialSettings.settings);
+  const settingsRevisionRef = useRef(initialSettings.revision);
   // Latest settings for the async engine bootstrap (difficulty etc. may
   // change in the menu before the Three.js chunk finishes loading).
   const settingsRef = useRef(settings);
@@ -393,7 +408,10 @@ export function App() {
   const gamepadUiHandlerRef = useRef<(action: 'pause' | 'map') => void>(() => {});
   useEffect(() => {
     if (!titleOpen) return;
-    try { setCanResumeStory(localStorage.getItem(STORY_SAVE_STORAGE_KEY) !== null); }
+    try {
+      setCanResumeStory(hasStorySave(
+        typeof localStorage !== 'undefined' ? localStorage : null));
+    }
     catch { setCanResumeStory(false); }
   }, [titleOpen, mode]);
   const [assetsReady, setAssetsReady] = useState(false);
@@ -403,27 +421,74 @@ export function App() {
   const [loadingFadingOut, setLoadingFadingOut] = useState(false);
   const muted = settings.muted;
   const cameraSensitivity = settings.cameraSensitivity;
-  // Platinum Studioz launch overlay: once per session, skipped for
-  // reduced motion / data-saver; video only if the startup slot is
-  // runtimeEligible + hash-pinned (currently fallback logo/text).
-  const [startup] = useState(() => {
-    let alreadySeen = false;
-    try { alreadySeen = sessionStorage.getItem(STARTUP_SESSION_KEY) === '1'; } catch { /* private mode */ }
+  // Launch sequence (platinum 2026-12-16): Studioz ident FIRST on cold
+  // launch, then 30s Logo 1 showcase, then title. No menu/loading
+  // before the ident; settings/saves already loaded above, engine chunk
+  // preloads behind the videos, engine construction (heavy WebGL/world
+  // build) waits until the ident ends. Plays every cold launch incl.
+  // same-session reload; only a settings opt-out or the explicit
+  // title-return marker (set before a reload-style exit-to-title,
+  // consumed once) suppresses it. In-app exit-to-title never replays
+  // and sets no marker. Replay intro forces it.
+  const [launchModel, setLaunchModel] = useState(() => {
+    const titleReturn = consumeBootTitleReturn();
     const connection = (navigator as Navigator & {
       connection?: { saveData?: boolean; effectiveType?: string };
     }).connection;
-    return startupOverlayModel({
+    return launchSequenceModel({
+      titleReturn,
+      launchIntro: settings.launchIntro, launchShowcase: settings.launchShowcase,
       reducedMotion: effectiveReducedMotion(settings),
-      saveData: connection?.saveData === true,
+      saveData: connection?.saveData === true
+        || window.matchMedia?.('(prefers-reduced-data: reduce)').matches === true,
       effectiveType: connection?.effectiveType ?? '',
-      alreadySeen,
     });
   });
-  const [startupDone, setStartupDone] = useState(false);
+  const [launchDone, setLaunchDone] = useState(!launchModel.show);
+  const [launchNonce, setLaunchNonce] = useState(0);
+  const identDoneRef = useRef<{ promise: Promise<void>; resolve: () => void } | null>(null);
+  if (!identDoneRef.current) {
+    let resolve!: () => void;
+    const promise = new Promise<void>((r) => { resolve = r; });
+    identDoneRef.current = { promise, resolve };
+    if (!launchModel.show || launchModel.mode === 'static') resolve();
+  }
   useEffect(() => {
-    try { sessionStorage.setItem(STARTUP_SESSION_KEY, '1'); } catch { /* once-per-load still holds */ }
+    if (launchModel.show) {
+      try { sessionStorage.setItem(LAUNCH_SESSION_KEY, '1'); } catch { /* completion marker only, never a suppressor */ }
+    }
+    document.getElementById('launch-cover')?.remove();
+    const w = window as unknown as { __bootTiming?: Record<string, unknown> };
+    w.__bootTiming = { ...(w.__bootTiming || {}), identMountedAt: performance.now(), sequenceShown: launchModel.show };
+    // Preload title art behind the ident (settings/saves already local).
+    const img = new Image(); img.decoding = 'async';
+    img.src = `${import.meta.env.BASE_URL}backgrounds/title-menu-bg.jpg`;
   }, []);
-  const startupUri = startupVideoUri();
+  // Sakura Haze title BGM starts exactly once per launch/replay, only
+  // after Darkness Awaits preview audio has faded/stopped (LaunchSequence
+  // onDone) and only when sound was enabled + settings allow it.
+  const [musicTrack, setMusicTrack] = useState<MusicTrackId>('off');
+  const titleBgmStartedRef = useRef(false);
+  const replayIntro = useCallback(() => {
+    // Replay over the title: stop whatever BGM is playing first so it
+    // never doubles with the ident / Darkness Awaits preview track;
+    // Sakura Haze restarts once via onDone below.
+    titleBgmStartedRef.current = false;
+    soundFX.setMusicTrack('off');
+    setMusicTrack('off');
+    const connection = (navigator as Navigator & {
+      connection?: { saveData?: boolean; effectiveType?: string };
+    }).connection;
+    setLaunchModel(launchSequenceModel({
+      force: true,
+      launchIntro: true, launchShowcase: true,
+      reducedMotion: effectiveReducedMotion(settingsRef.current),
+      saveData: connection?.saveData === true,
+      effectiveType: connection?.effectiveType ?? '',
+    }));
+    setLaunchDone(false);
+    setLaunchNonce((n) => n + 1);
+  }, []);
   // Menu<->game fade veil (skipped under reduced motion).
   const [veilKind, setVeilKind] = useState<'menu-to-game' | 'game-to-menu' | null>(null);
   const [veilRoute, setVeilRoute] = useState<string | null>(null);
@@ -444,7 +509,6 @@ export function App() {
   const [rainEnabled, setRainEnabled] = useState(false);
   const [weather, setWeather] = useState<WeatherKind>('clear');
   const [autoWeather, setAutoWeather] = useState(true);
-  const [musicTrack, setMusicTrack] = useState<MusicTrackId>('off');
   const [panelTab, setPanelTab] = useState<PanelTab | null>(null);
   const [fieldOpen, setFieldOpen] = useState(false);
   // Achievement-unlocked cheats (ranksCheats.ts, mirrored with the 3D
@@ -859,8 +923,22 @@ export function App() {
 
     let engine: FiveSleevesEngine | null = null;
     let cancelled = false;
-    void import('./game/FiveSleevesEngine').then(({ FiveSleevesEngine: Engine }) => {
+    // Preload the engine chunk behind the ident (idle-scheduled), but
+    // defer construction (WebGL/world build) until the ident ends so
+    // video decode is not main-thread blocked.
+    const idle = () => new Promise<void>((r) => {
+      const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: object) => void }).requestIdleCallback;
+      if (ric) ric(() => r(), { timeout: 800 }); else window.setTimeout(r, 30);
+    });
+    void (async () => {
+      await idle();
+      const { FiveSleevesEngine: Engine } = await import('./game/FiveSleevesEngine');
+      const w = window as unknown as { __bootTiming?: Record<string, unknown> };
+      w.__bootTiming = { ...(w.__bootTiming || {}), engineChunkPreloadedAt: performance.now() };
+      await identDoneRef.current!.promise;
+      await idle();
       if (cancelled) return;
+      w.__bootTiming = { ...(w.__bootTiming || {}), engineConstructStartedAt: performance.now() };
       engine = new Engine(mount, {
       onStatsChange: (next) => setStats(next),
       onMissionsChange: (next) => setMissions(next),
@@ -919,7 +997,7 @@ export function App() {
       engine.setWardrobeVisual(wardrobeVisualRef.current);
       engine.setSelectedMount(selectedMountRef.current, effectiveReducedMotion(settingsRef.current));
       engine.setArmourState(armouryRef.current);
-    });
+    })();
 
     return () => {
       cancelled = true;
@@ -929,7 +1007,7 @@ export function App() {
   }, [appendCipherLog, pushDamageNumber]);
 
   useEffect(() => {
-    if (!loadingVisible) return;
+    if (!loadingVisible || !launchDone) return; // finishing-loading gate starts after intro
     if (assetsReady) {
       setLoadingFadingOut(true);
       const t = window.setTimeout(() => setLoadingVisible(false), 380);
@@ -940,7 +1018,7 @@ export function App() {
       window.setTimeout(() => setLoadingVisible(false), 380);
     }, 12000);
     return () => window.clearTimeout(safety);
-  }, [assetsReady, loadingVisible]);
+  }, [assetsReady, loadingVisible, launchDone]);
 
   const openPause = useCallback(() => {
     if (pauseStartedRef.current === null) pauseStartedRef.current = Date.now();
@@ -996,6 +1074,13 @@ export function App() {
       if (e.code === 'Home' && !(e.target instanceof HTMLElement
         && e.target.closest('[role="tablist"]'))) {
         e.preventDefault();
+        // Home/guide embedded: Guild host overlay (music controls
+        // there; host pauses a playing game behind it). Standalone:
+        // local Quick Settings below.
+        if (homeGuideDestination(isGuildBridgeActive()) === 'guild-overlay') {
+          requestGuildQuickSettings();
+          return;
+        }
         if (panelTab === 'settings') { setPanelTab(null); return; }
         if (mode === 'story' || mode === 'fighting' || mode === 'customizer') openPause();
         setPanelTab('settings');
@@ -1111,7 +1196,11 @@ export function App() {
   }, [stats, missions, fightState, feedDailyQuest]);
 
   useEffect(() => {
-    saveSettings(settings);
+    const savedSettings = saveSettingsWithRevision(settings, {
+      baseRevision: settingsRevisionRef.current,
+    });
+    settingsRevisionRef.current = savedSettings.revision;
+    if (savedSettings.stale) setSettings(savedSettings.settings);
     soundFX.setMusicVolume(settings.musicVolume);
     soundFX.setSfxVolume(settings.sfxVolume);
     soundFX.setMuted(settings.muted);
@@ -1208,6 +1297,33 @@ export function App() {
     bossRunActive: Boolean(bossRun && !bossRun.results),
     raidRunActive: Boolean(raidRun && !raidRun.results),
   });
+
+  // Guild host commands + screen.state (exact-origin bridge only).
+  const hostPausedRef = useRef(false);
+  useEffect(() => {
+    setGuildHostCommandHandler((command) => {
+      if (command === 'pause') {
+        if ((mode === 'story' || mode === 'fighting' || mode === 'customizer') && !pauseOpen) {
+          hostPausedRef.current = true;
+          openPause();
+        }
+      } else if (command === 'resume') {
+        if (hostPausedRef.current) { hostPausedRef.current = false; closePause(); }
+      } else if (command === 'exit-to-title') {
+        hostPausedRef.current = false;
+        if (titleOpen) return;
+        if (exitAtRisk) openPause(); // confirm in pause, save-first there
+        else exitToTitle();
+      }
+    });
+    return () => setGuildHostCommandHandler(null);
+  }, [mode, pauseOpen, titleOpen, exitAtRisk, openPause, closePause, exitToTitle]);
+  useEffect(() => {
+    reportGuildScreenState(titleOpen ? 'title'
+      : pauseOpen || panelTab ? 'paused'
+      : mode === 'story' || mode === 'fighting' || mode === 'customizer'
+        ? 'playing' : 'paused');
+  }, [titleOpen, pauseOpen, panelTab, mode]);
 
   const handleToggleMute = () => {
     setSettings((prev) => ({ ...prev, muted: !prev.muted }));
@@ -1949,14 +2065,34 @@ export function App() {
       <MountAnnouncer mountedId={stats.mountedId} mountName={stats.mountName} />
       <a href="#game-main" className="sleeves-skip-link">{t('app.skip')}</a>
       {veilKind && <div className="sleeves-transition-veil" data-kind={veilKind} data-route={veilRoute ?? undefined} aria-hidden="true" />}
-      {startup.show && startup.mode && !startupDone && (
-        <StartupOverlay
-          mode={startup.mode}
-          videoUri={startupUri ? `${import.meta.env.BASE_URL}${startupUri}` : null}
-          onDone={() => setStartupDone(true)}
+      {launchModel.show && !launchDone && (
+        <LaunchSequence
+          key={launchNonce}
+          model={launchModel}
+          baseUri={import.meta.env.BASE_URL}
+          musicVolume={settings.musicVolume}
+          muted={settings.muted}
+          launchPreviewMusic={settings.launchPreviewMusic}
+          onStage={(stageId) => { if (stageId === 'showcase') identDoneRef.current?.resolve(); }}
+          onDone={(reason, info) => {
+            identDoneRef.current?.resolve();
+            const w = window as unknown as { __bootTiming?: Record<string, unknown> };
+            w.__bootTiming = { ...(w.__bootTiming || {}), sequenceDoneAt: performance.now(), sequenceReason: reason };
+            setLaunchDone(true);
+            // Darkness Awaits has faded/stopped by now: Sakura Haze
+            // title BGM, exactly once, no overlap / no double start.
+            const current = settingsRef.current;
+            if (info.soundEnabled && current.autoBgm && !current.muted
+              && !titleBgmStartedRef.current) {
+              titleBgmStartedRef.current = true;
+              const cue = bgmCueForMode('menu'); // Sakura Haze PA-0397
+              setMusicTrack(cue.fallbackTrack);
+              soundFX.setBgmCue(cue);
+            }
+          }}
         />
       )}
-      {(!startup.show || startupDone) && (
+      {launchDone && (
         <LoadingScreen
           progress={loadProgress}
           stage={loadStage}
@@ -1968,7 +2104,7 @@ export function App() {
       <main id="game-main" aria-label={t('app.mainLabel')} tabIndex={-1}>
       <Suspense fallback={<LoadingScreen progress={45} stage={t('app.loading')} visible fadingOut={false} />}>
 
-      {mode === 'menu' && titleOpen && !tutorialOpen && !panelTab && (!startup.show || startupDone) && !loadingVisible && (
+      {mode === 'menu' && titleOpen && !tutorialOpen && !panelTab && launchDone && !loadingVisible && (
         <TitleScreen
           assetsReady={assetsReady}
           canResume={canResumeStory}
@@ -2245,6 +2381,10 @@ export function App() {
           state={armoury}
           level={stats.level}
           balance={stats.coins}
+          priceFor={(basePrice, side) => engineRef.current
+            ? engineRef.current.shopTill(basePrice, side).price : basePrice}
+          tillLabel={engineRef.current?.shopTill(100, 'buy').label}
+          premiumGate={engineRef.current?.spiritConsentGate('shop-premium')}
           onChange={(next, balance) => {
             const delta = balance - stats.coins;
             if (delta !== 0 && !(engineRef.current?.adjustShards(delta) ?? false)) return;
@@ -2375,6 +2515,18 @@ export function App() {
             setActiveStoryScene(sceneForQuest(missions.find((m) => m.status === 'active')?.id ?? null));
           } : undefined}
           onPhoto={(mode === 'story' || mode === 'fighting') ? () => { closePause(); setPhoto((v) => ({ ...v, open: true })); } : undefined}
+          towerStabilized={mode === 'story' && stats.towerStabilized}
+          onPlayScene={mode === 'story' ? (scene) => {
+            closePause();
+            setActiveStoryScene(scene);
+            // Kael scenes are dark scenes: Darkness Awaits under AUTO
+            // BGM (2026-12-16); generic story stays synth explore.
+            if (settings.autoBgm && /kael/i.test(scene.id)) {
+              const cue = bgmCueForMode('story', { kael: true });
+              setMusicTrack(cue.fallbackTrack);
+              soundFX.setBgmCue(cue);
+            }
+          } : undefined}
           touchControls={settings.touchControls}
           onTouchControlsChange={(tc) => setSettings((prev) => ({ ...prev, touchControls: tc }))}
           activeInput={activeInput}
@@ -2402,6 +2554,7 @@ export function App() {
           onExitGame={exitToTitle}
           onReturnToGuild={returnToGuild}
           exitAtRisk={exitAtRisk}
+          onReplayIntro={() => { setPanelTab(null); replayIntro(); }}
         />
       )}
 
@@ -2476,6 +2629,13 @@ export function App() {
             setMapOpen(false);
           }}
           onBuyItem={(itemId) => engineRef.current?.buyShopItem(itemId)}
+          priceFor={(basePrice, side) => engineRef.current
+            ? engineRef.current.shopTill(basePrice, side).price : basePrice}
+          tillLabel={engineRef.current?.shopTill(100, 'buy').label}
+          seamFence={engineRef.current?.seamFencePanelView() ?? null}
+          premiumGate={engineRef.current?.spiritConsentGate('shop-premium')}
+          onFenceBuy={() => engineRef.current?.buyFromSeamFence()}
+          onFenceSell={(id) => engineRef.current?.sellToSeamFence(id)}
           onCraftItem={(recipeId) => engineRef.current?.craftItem(recipeId)}
           onFieldToolAction={(action, id) => engineRef.current?.fieldToolAction(action, id)}
           onGatheringAction={(action, id) => engineRef.current?.gatheringAction(action, id)}
@@ -2568,7 +2728,20 @@ export function App() {
       )}
       {mode === 'story' && activeStoryScene && (
         <StoryScene
+          key={activeStoryScene.id}
           scene={activeStoryScene}
+          onChoice={(choiceId) => {
+            // Finale: choosing in Kael's final-offer scene resolves the
+            // ending (deed applied once) and plays its final scene.
+            if (activeStoryScene.id !== 'scene-finale-kael-offer') return;
+            if (choiceId !== 'accept-kael' && choiceId !== 'refuse-kael') return;
+            const result = engineRef.current?.moralityEnding(choiceId);
+            if (result?.ok && result.scene) {
+              appendCipherLog('REBIND',
+                `Ending recorded: ${result.ending?.label ?? result.scene.title}.`);
+              setActiveStoryScene(result.scene);
+            }
+          }}
           reducedMotion={effectiveReducedMotion(settings)}
           onShotChange={(shot) => engineRef.current?.setStorySceneCamera(shot, effectiveReducedMotion(settings))}
           onClose={(result) => {
@@ -2577,6 +2750,11 @@ export function App() {
               ? `Story scene skipped: ${activeStoryScene.title}. Objective unchanged.`
               : `Story scene complete: ${activeStoryScene.title}.`);
             setActiveStoryScene(null);
+            if (settings.autoBgm) { // back to generic story synth bed
+              const cue = bgmCueForMode('story');
+              setMusicTrack(cue.fallbackTrack);
+              soundFX.setBgmCue(cue);
+            }
           }}
         />
       )}

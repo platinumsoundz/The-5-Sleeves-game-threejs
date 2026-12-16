@@ -22,8 +22,11 @@
 import type { CharacterConfig, ElementDomain, PlayerStats } from '../types/game';
 import { ACHIEVEMENTS } from './presentation';
 import { EMPTY_BESTS, sanitizeBests, type PersonalBests } from './style-bests-photo';
+import { loadStorySave } from './unifiedStore';
 
 export const PRESTIGE_KEY = 'sleeves-threejs.prestige.v1';
+/** Legacy story-save key; the save now lives in the unified store
+ *  (unifiedStore.ts sections.save) and migrates from this key once. */
 export const STORY_SAVE_STORAGE_KEY = 'five_sleeves_story_save_v2';
 export const MAX_PRESTIGE_TIER = 10;
 
@@ -219,6 +222,7 @@ export function migratePrestigeTier(rawStorySave: unknown, rawPrestige: unknown)
 export interface PrestigeStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?: (key: string) => void;
 }
 
 function readJson(storage: PrestigeStorage, key: string): unknown {
@@ -233,7 +237,7 @@ function readJson(storage: PrestigeStorage, key: string): unknown {
 export function loadPrestige(storage: PrestigeStorage = localStorage): PrestigeState {
   const rawPrestige = readJson(storage, PRESTIGE_KEY);
   const state = sanitizePrestige(rawPrestige);
-  const tier = migratePrestigeTier(readJson(storage, STORY_SAVE_STORAGE_KEY), rawPrestige);
+  const tier = migratePrestigeTier(loadStorySave(storage), rawPrestige);
   if (tier === state.tier) return state;
   return {
     ...state,

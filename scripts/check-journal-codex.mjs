@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Slice 3 port checks: field journal / codex tracker / dev codes /
-// scan readout / daily tracker / onboarding cards (3D -> Three.js).
+// scan readout (Ajaye-granted only) / daily tracker / onboarding cards.
 // Donor parity where the donor defines behaviour, redeem-once +
 // cheat-assisted latch, scan bond/range/cooldown gates, daily
 // reconciliation (DailyLogin + socialDaily own their rewards — no
@@ -97,10 +97,10 @@ check(m.loadFieldJournal(journalStore, { date: DATE }).entries.length === 18,
 
 // ---- Codex tracker ---------------------------------------------------
 const codex = m.presentation.CODEX;
-check(codex.length === 8, 'existing CODEX catalogue is the single source (8 entries)');
+check(codex.length === 9, 'existing CODEX catalogue is the single source (9 entries)');
 const categories = m.codexCategories();
 check(JSON.stringify(categories.map((c) => [c.id, c.total]))
-  === JSON.stringify([['People', 3], ['Domains', 2], ['World', 3]]),
+  === JSON.stringify([['People', 3], ['Domains', 2], ['World', 4]]),
 'codex categories derived from catalogue with counts');
 check(m.filterCodexEntries({ query: 'cipher' }).some((e) => e.id === 'cipher')
   && m.filterCodexEntries({ category: 'Domains' }).length === 2
@@ -108,12 +108,12 @@ check(m.filterCodexEntries({ query: 'cipher' }).some((e) => e.id === 'cipher')
   && m.filterCodexEntries({ query: 'left forearm' }).length === 1,
 'codex search + category filter; unknown category matches nothing');
 const tracker = m.createCodexTracker(null);
-check(tracker.progress().unread === 8 && tracker.markRead('cipher', DAY)
+check(tracker.progress().unread === 9 && tracker.markRead('cipher', DAY)
   && !tracker.markRead('cipher', DAY + 1) && !tracker.markRead('bogus', DAY),
 'codex markRead true only first time, unknown id rejected');
 check(tracker.progress().read === 1 && tracker.categoryProgress('People').read === 1
-  && tracker.filter({ unreadOnly: true }).length === 7
-  && tracker.unreadIds().length === 7,
+  && tracker.filter({ unreadOnly: true }).length === 8
+  && tracker.unreadIds().length === 8,
 'codex progress / category progress / unread filter');
 check(Object.keys(m.sanitizeCodexState({
   read: { cipher: DAY, forged: DAY, ajaye: 'x' },
@@ -197,19 +197,19 @@ check(readout.hp === 30 && readout.maxHp === 60 && readout.healthPercent === 50
 check(m.scanEnemyReadout(null) === null
   && m.scanEnemyReadout({ state: { hp: 0, maxHp: 10 }, ai: {} }).state === 'DOWN',
 'scan readout null target / DOWN state');
-const bonded = { cipherBonded: true, sleeveOwned: true, distanceMetres: 10, nowMs: DAY };
-check(m.evaluateScan(enemy, { ...bonded, cipherBonded: false }).reason
-  === 'cipher-bond-required', 'scan refused before Cipher bond');
-check(m.evaluateScan(enemy, { ...bonded, sleeveOwned: false }).reason
-  === 'sleeve-required', 'scan refused without Sleeve ownership (both, always)');
+const bonded = { scannerGrant: { kind: 'ajaye-scanner-grant', grantedBy: 'ajaye', grantedToId: 'ajaye', storyBeat: 'first-tower', at: 0, cipherBond: false }, holderId: 'ajaye', distanceMetres: 10, nowMs: DAY };
+check(m.evaluateScan(enemy, { ...bonded, scannerGrant: null }).reason
+  === 'ajaye-grant-required', 'scan refused without Ajaye grant (no player bond)');
+check(m.evaluateScan(enemy, { ...bonded, holderId: 'operative-1' }).reason
+  === 'ajaye-grant-required', 'scan refused for a holder Ajaye did not grant');
 check(m.evaluateScan(enemy, { ...bonded, distanceMetres: m.SCAN_RANGE_METRES + 1 }).reason
   === 'out-of-range', 'scan refused beyond range');
-check(m.evaluateScan(enemy, { cipherBonded: true, sleeveOwned: true, nowMs: DAY }).reason
+check(m.evaluateScan(enemy, { ...bonded, distanceMetres: undefined, nowMs: DAY }).reason
   === 'out-of-range', 'scan refused when distance unknown (fail closed)');
 const scanned = m.evaluateScan(enemy, bonded);
 check(scanned.ok && scanned.readout.confidence === 'LIVE'
   && scanned.cooldownUntilMs === DAY + m.SCAN_COOLDOWN_MS,
-'bonded in-range scan succeeds with cooldown window');
+'Ajaye-granted in-range scan succeeds with cooldown window');
 const cooling = m.evaluateScan(enemy, {
   ...bonded, nowMs: DAY + 1000, scanState: scanned.state,
 });

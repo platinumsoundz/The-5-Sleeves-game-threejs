@@ -97,7 +97,6 @@ import {
   type AtmospherePlan, type DisasterKind, type DisasterState,
 } from './worldAtmosphere';
 import {
-  STORY_SAVE_STORAGE_KEY,
   clampPrestigeTier,
   loadPrestige,
   prestigeEligibility,
@@ -120,8 +119,9 @@ import {
   tickSurvival, windAt, type SurvivalState,
 } from './survival';
 import {
-  bestRod, castFishing, cookFish, eatFish, emptyFieldTools, fieldToolsSnapshot,
-  purchaseBait, purchaseFieldTool, sanitizeFieldTools, sellFish, tickFieldTools,
+  baitById, bestRod, castFishing, cookFish, eatFish, emptyFieldTools,
+  fieldToolById, fieldToolsSnapshot, purchaseBait, purchaseFieldTool,
+  sanitizeFieldTools, sellFish, tickFieldTools,
 } from './fieldTools';
 import {
   hearthView, isInsideEnterableBuilding, usableCookingStation, useHearth,
@@ -153,7 +153,9 @@ import {
 import { loadHomeBase } from './homeBase';
 import {
   GATHER_NODES, craftGathering, eatGatheredFood, emptyGathering,
-  gatheringSnapshot, mapGatherNode, nearestGatherNode, purchaseGatherTool,
+  gatherToolById, gatheringSnapshot, mapGatherNode, nearestGatherNode,
+  purchaseGatherTool,
+  gatherFoodById, gatherMaterialById,
   purchaseSeed, sanitizeGathering, sellGatheringItem, tickGathering,
   useGatherNode,
 } from './gathering';
@@ -179,8 +181,13 @@ import {
 import {
   claimStationCache, discoverSettlement, loadLiveStations, nearestStation,
   pressDungeonSwitch, safeZoneHeal, saveLiveStations, shopKeeperOffer,
-  stationProgress, type LiveStationsState, type StationAction,
+  shopOpenAtHour, stationProgress, STATION_INTERACT_RADIUS,
+  type LiveStationsState, type StationAction, type StationShop,
 } from './liveStations';
+import {
+  isSeamFenceShop, seamFenceOffer, seamFenceSellQuote, seamFenceView,
+  shopNpcKind, type SeamFenceContext, type SeamFenceView,
+} from './seamFence';
 import { evaluateFastTravel } from './handoverSystems';
 import { ATLAS_SETTLEMENTS, atlasToDiorama } from './atlasMirror';
 import {
@@ -203,6 +210,23 @@ import {
 } from './fpsSettings';
 import { createFrameGovernor, qualityProfile } from './performanceProfiles';
 import { evaluateScan, sanitizeScanState, type ScanResult } from './scanReadout';
+import {
+  applyMoralityAction, applyMoralityChoice, consentSurfaceForShopItem,
+  consentSurfaceForSkill, createAjayeScannerGrant,
+  kaelTemptationOffer, loadMoralityState, moralityRegionForPosition,
+  moralityTillPrice, moralityUiView,
+  requestSpiritConsent, resolveElementModuleSwap, resolveKaelTemptation,
+  saveMoralityState,
+  spiritConsentGate, spiritConsentStatus, type MoralityState,
+} from './morality';
+import {
+  caravanDeedScope, recordWorldDeed, worldDeedDayScope,
+} from './moralityWorldEvents';
+import { resolveFinalEnding, type FinalChoice } from './endingScenes';
+import {
+  clearStorySave, loadStorySave, storySaveVersion,
+  MAX_READABLE_STORY_SAVE_VERSION, writeStorySave,
+} from './unifiedStore';
 import type { DevCodeEffect } from './devcodes';
 import {
   COMBAT_TUNING, applyBurn, applySlow, applyStagger, canCastSignature,
@@ -540,6 +564,10 @@ export class FiveSleevesEngine {
   private lastPointerY = 0;
 
   // Player Stats & Missions
+  // Morality (morality.ts; identical contract in 3D). Persisted under its
+  // own key so deeds survive across modes; score re-derives from the log.
+  private morality: MoralityState = loadMoralityState(
+    typeof localStorage !== 'undefined' ? localStorage : null);
   private stats: PlayerStats = {
     hp: 100,
     maxHp: 100,
@@ -831,10 +859,10 @@ export class FiveSleevesEngine {
     if (!this.world) return;
     const spokeColors: Record<CaravanSpoke, number> = {
       wind: 0x22c55e,
-      water: 0x0ea5e9,
-      earth: 0xf59e0b,
-      fire: 0xef4444,
-      dark: 0x818cf8, // Region identity only (domain null)
+      water: 0x2563eb,
+      earth: 0xb45309,
+      fire: 0xdc2626,
+      dark: 0x450a0a, // Black/red region identity only (domain null)
     };
     const woodMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.88, metalness: 0.08 });
     const trimMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6, metalness: 0.35 });
@@ -1458,12 +1486,17 @@ export class FiveSleevesEngine {
   }
 
   public async deployCharacterToStory(config: CharacterConfig): Promise<void> {
-    this.stats.activeDomain = config.sleeveDomain;
-    await this.rebuildPlayerRig(config);
+    // Fail-closed module canon: a forged/legacy 'dark'/'cipher'/unknown
+    // sleeveDomain deploys attuned to Wind — Dark is Kael-only, Cipher
+    // Ajaye-only, neither is a module a player can hold.
+    const swap = resolveElementModuleSwap(null, config.sleeveDomain);
+    const domain = swap.element ?? 'wind';
+    this.stats.activeDomain = domain;
+    await this.rebuildPlayerRig({ ...config, sleeveDomain: domain });
     this.setMode('story');
     this.callbacks.onCipherComms(
       'CIPHER',
-      `Identity loaded: ${config.name}. Sleeve frequency tuned to ${DOMAINS[config.sleeveDomain].name}.`,
+      `Identity loaded: ${config.name}. ◆ ${DOMAINS[domain].name} module seated — a piece of Cipher’s spirit lives in your Sleeve.`,
     );
   }
 
@@ -1512,11 +1545,79 @@ export class FiveSleevesEngine {
     if (this.screenShakeEnabled) this.screenShake = Math.max(this.screenShake, amount);
   }
 
+  // Region till (morality.ts): Blueprint A sector from player position,
+  // home element from the active domain claim. The controller stands
+  // in diorama units (disc r150), so the sector resolver converts to
+  // atlas space (r4600) before nearest-anchor resolution — feeding
+  // scene units in as atlas units pinned every position to centre.
+  // Cipher is Ajaye's story domain (home = none); a forged operative
+  // Dark/Cipher claim is rejected inside the till and trade still
+  // proceeds — willTrade always, Shards in-game only, client-side
+  // (not server-authoritative, unlike 2D). Single quote source for
+  // display and debit.
+  private moralityClaim() {
+    const domain = this.stats.activeDomain;
+    return {
+      element: domain,
+      holderId: domain === 'cipher' ? 'ajaye' : 'operative',
+    };
+  }
+
+  public shopTill(
+    basePrice: number, side: 'buy' | 'sell' = 'buy', npcKind = 'settlement',
+    regionOverride?: string,
+  ) {
+    this.morality = loadMoralityState(
+      typeof localStorage !== 'undefined' ? localStorage : null);
+    return moralityTillPrice(basePrice, this.morality, {
+      region: regionOverride ?? moralityRegionForPosition(
+        this.controller?.position?.x, this.controller?.position?.z,
+        { units: 'diorama' }),
+      claim: this.moralityClaim(),
+      side, npcKind,
+    });
+  }
+
+  public npcBuyPrice(basePrice: number, npcKind = 'settlement'): number {
+    return this.shopTill(basePrice, 'buy', npcKind).price;
+  }
+
+  public npcSellPrice(basePrice: number, npcKind = 'settlement'): number {
+    return this.shopTill(basePrice, 'sell', npcKind).price;
+  }
+
   public buyShopItem(itemId: string): boolean {
+    return this.buyShopItemAtTill(itemId, 'settlement');
+  }
+
+  /** Buy through a named till. Private: the only black-market caller
+   *  is buyFromSeamFence, which derives the kind from the canonical
+   *  world shop handle + proximity + hours — a caller payload can
+   *  never select the fence till or its price. */
+  private buyShopItemAtTill(
+    itemId: string, npcKind: 'settlement' | 'black-market',
+  ): boolean {
     const item = SHOP_ITEMS.find((i) => i.id === itemId);
     if (!item) return false;
-    if (this.stats.coins < item.cost) {
-      this.callbacks.onCipherComms('REBIND', `Not enough Shards for ${item.name} (need ${item.cost}).`);
+    // Spirit consent gates premium settlement stock only (rare+);
+    // essential stock trades whatever the standing. The Seam Fence
+    // black-market till is exempt: its will-trade contract (quote =
+    // debit, dreaded-friendly) is the temptation, and it never asks
+    // a spirit's leave. Refused before any debit; Shards in-game only.
+    if (npcKind === 'settlement') {
+      const gate = this.spiritConsentGate(consentSurfaceForShopItem(item));
+      if (!gate.allowed) {
+        this.callbacks.onCipherComms('REBIND',
+          `${item.name} waits — ${gate.reason}`);
+        return false;
+      }
+    }
+    const till = npcKind === 'black-market'
+      ? this.shopTill(item.cost, 'buy', 'black-market', 'dark-region')
+      : this.shopTill(item.cost, 'buy');
+    const price = till.price;
+    if (this.stats.coins < price) {
+      this.callbacks.onCipherComms('REBIND', `Not enough Shards for ${item.name} (need ${price}).`);
       return false;
     }
     if (item.kind === 'upgrade' && this.stats.ownedUpgrades.includes(item.id)) {
@@ -1527,10 +1628,131 @@ export class FiveSleevesEngine {
       return false;
     }
 
-    this.stats.coins -= item.cost;
-    this.applyShopItem(item);
+    // Atomic till: every gate above validated before debit; if the
+    // grant throws, the debit is refunded in full.
+    this.stats.coins -= price;
+    try {
+      this.applyShopItem(item);
+    } catch {
+      this.stats.coins += price;
+      return false;
+    }
     soundFX.playCoin();
-    this.callbacks.onCipherComms('REBIND', `Acquired ${lootName(item)} (${item.statEffect}).`);
+    this.callbacks.onCipherComms('REBIND',
+      npcKind === 'black-market'
+        ? `◆ Seam Fence: acquired ${lootName(item)} (${item.statEffect}) `
+          + `for ${price} Shards · Dark region · will trade.`
+        : `Acquired ${lootName(item)} (${item.statEffect}) for ${price} Shards · ${till.regionLabel}.`);
+    this.callbacks.onStatsChange({ ...this.stats });
+    return true;
+  }
+
+  // --- Seam Fence (seamFence.ts): live black-market caller -------------
+  // Nocturne at the Dark-region shop trades through the black-market
+  // till. The shop handle is re-read from the built world (never a
+  // caller object), proximity + hours are revalidated at trade time,
+  // and the debited/credited price is the seamFence quote re-derived
+  // from the same moralityTillPrice shape. willTrade always; Shards
+  // in-game only; no deed, identity or power is granted.
+
+  private canonicalSeamFence(): StationShop | null {
+    const shop = this.world?.blueprint.shops.find((row) => isSeamFenceShop(row));
+    return shop ?? null;
+  }
+
+  private seamFenceContext(): SeamFenceContext {
+    this.morality = loadMoralityState(
+      typeof localStorage !== 'undefined' ? localStorage : null);
+    return {
+      hour: this.atmospherePlan?.hour ?? 12,
+      shards: this.stats.coins,
+      ownedUpgradeIds: this.stats.ownedUpgrades,
+      morality: this.morality,
+      claim: this.moralityClaim(),
+    };
+  }
+
+  /** Fence handle only while the player stands at the keeper. */
+  private seamFenceHere(): StationShop | null {
+    const shop = this.canonicalSeamFence();
+    if (!shop || !this.controller) return null;
+    const pos = this.controller.position;
+    return Math.hypot(pos.x - shop.position.x, pos.z - shop.position.z)
+      <= STATION_INTERACT_RADIUS ? shop : null;
+  }
+
+  /** Shop-modal fence panel view; null away from the keeper. */
+  public seamFencePanelView(): SeamFenceView {
+    const shop = this.seamFenceHere();
+    if (!shop) return null;
+    const gathering = this.stats.gathering;
+    const sellRows = [
+      ...Object.entries(gathering.materials).map(([id, count]) => {
+        const row = gatherMaterialById(id);
+        return row ? { id, name: row.name, count, baseSellPrice: row.sellShards } : null;
+      }),
+      ...Object.entries(gathering.foods).map(([id, count]) => {
+        const row = gatherFoodById(id);
+        return row ? { id, name: row.name, count, baseSellPrice: row.sellShards } : null;
+      }),
+    ].filter((row): row is NonNullable<typeof row> => Boolean(row));
+    return seamFenceView(shop, SHOP_ITEMS, this.seamFenceContext(), sellRows);
+  }
+
+  /** Buy the fence's current offer. Revalidates place/hours/quote. */
+  public buyFromSeamFence(): boolean {
+    const shop = this.seamFenceHere();
+    if (!shop) {
+      this.callbacks.onCipherComms('REBIND',
+        '◆ Seam Fence trades in person — stand at Nocturne in the Dark region.');
+      return false;
+    }
+    const offer = seamFenceOffer(shop, SHOP_ITEMS, this.seamFenceContext());
+    if (!offer.ok) {
+      this.callbacks.onCipherComms('REBIND', offer.label);
+      return false;
+    }
+    // buyShopItemAtTill re-derives the identical till; its debit is
+    // the quoted price unless morality changed in between.
+    return this.buyShopItemAtTill(offer.item.id, shopNpcKind(shop));
+  }
+
+  /** Sell one carried gathering item to the fence at its quote. */
+  public sellToSeamFence(id: string): boolean {
+    const shop = this.seamFenceHere();
+    if (!shop) {
+      this.callbacks.onCipherComms('REBIND',
+        '◆ Seam Fence trades in person — stand at Nocturne in the Dark region.');
+      return false;
+    }
+    if (!shopOpenAtHour(this.atmospherePlan?.hour ?? 12, shop.hours)) {
+      this.callbacks.onCipherComms('REBIND',
+        `◆ Seam Fence shut — ${shop.keeperName} trades `
+        + `${shop.hours.opens}:00–${shop.hours.closes}:00.`);
+      return false;
+    }
+    const row = gatherMaterialById(id) ?? gatherFoodById(id);
+    const state = this.stats.gathering;
+    const carried = row
+      ? (gatherMaterialById(id) ? state.materials[id] : state.foods[id]) ?? 0
+      : 0;
+    if (!row || carried <= 0) {
+      this.callbacks.onCipherComms('REBIND',
+        row ? `No ${row.name} carried to sell.` : 'Nothing to sell.');
+      return false;
+    }
+    const quote = seamFenceSellQuote(
+      shop, row.sellShards, this.seamFenceContext());
+    if (!quote) return false;
+    // Atomic: quote judged before the bag changes; credit is the
+    // quoted price exactly, in Shards only.
+    const result = sellGatheringItem(state, id);
+    if (!result.ok) return false;
+    this.stats.coins += quote.price;
+    this.stats.gathering = { ...state };
+    soundFX.playCoin();
+    this.callbacks.onCipherComms('REBIND',
+      `◆ Seam Fence bought ${row.name} · +${quote.price} Shards · will trade.`);
     this.callbacks.onStatsChange({ ...this.stats });
     return true;
   }
@@ -1842,6 +2064,23 @@ export class FiveSleevesEngine {
     return true;
   }
 
+  /** Premium sub-shop refusal: rare+ field/gathering stock waits while
+   *  shop-premium consent is withheld (Supply Shop + Armoury parity).
+   *  Essential common/uncommon stock, seeds (all common), selling and
+   *  repair of an already-owned tool always trade — no soft-lock, owned
+   *  gear is never revoked, and a light deed restores consent. Refused
+   *  before any debit; Shards are in-game only, never a paid balance.
+   *  Returns true when the purchase must not proceed. */
+  private premiumSubShopRefusal(
+    item: { name: string; rarity?: string | null } | null,
+  ): boolean {
+    if (!item) return false;
+    const gate = this.spiritConsentGate(consentSurfaceForShopItem(item));
+    if (gate.allowed) return false;
+    this.callbacks.onCipherComms('REBIND', `${item.name} waits — ${gate.reason}`);
+    return true;
+  }
+
   // ---- Field tools & fishing (fieldTools.ts, shared with 3D) ----
   // Rods/bait/cook kit bought with Shards in the shop; fish feed hunger,
   // cook with the kit, or sell for Shards. Starter reed rod included.
@@ -1850,8 +2089,13 @@ export class FiveSleevesEngine {
   ): boolean {
     const state = this.stats.fieldTools;
     if (action === 'buy-tool') {
+      // Already-owned premium gear is never revoked (purchase refuses
+      // as already-owned below); only a new premium acquisition waits.
+      if (!state.ownedTools.includes(id)
+        && this.premiumSubShopRefusal(fieldToolById(id))) return false;
       const result = purchaseFieldTool(state, id, {
         currency: 'shards', balance: this.stats.coins,
+        priceMultiplier: this.shopTill(100, 'buy').multiplier,
       });
       if (!result.ok || !result.tool) {
         this.callbacks.onCipherComms('REBIND', result.reason === 'already-owned'
@@ -1862,10 +2106,15 @@ export class FiveSleevesEngine {
       this.stats.coins -= result.cost;
       soundFX.playCoin();
       this.callbacks.onCipherComms('REBIND',
-        `Acquired ${lootName(result.tool)} for ${result.cost} Shards.`);
+        `Acquired ${lootName(result.tool)} for ${result.cost} Shards.`
+        + (result.tradeInId
+          ? ` Traded in ${result.quote.tradeIn?.name} (−${result.tradeInCredit}).`
+          : ''));
     } else if (action === 'buy-bait') {
+      if (this.premiumSubShopRefusal(baitById(id))) return false;
       const result = purchaseBait(state, id, {
         currency: 'shards', balance: this.stats.coins,
+        priceMultiplier: this.shopTill(100, 'buy').multiplier,
       });
       if (!result.ok || !result.bait) {
         this.callbacks.onCipherComms('REBIND',
@@ -1895,10 +2144,11 @@ export class FiveSleevesEngine {
         this.callbacks.onCipherComms('REBIND', result.message ?? 'Nothing to sell.');
         return false;
       }
-      this.stats.coins += result.sellShards;
+      const value = this.npcSellPrice(result.sellShards);
+      this.stats.coins += value;
       soundFX.playCoin();
       this.callbacks.onCipherComms('REBIND',
-        `${result.message} +${result.sellShards} Shards.`);
+        `${result.message} +${value} Shards.`);
     }
     this.stats.fieldTools = { ...state };
     this.callbacks.onStatsChange({ ...this.stats });
@@ -1916,8 +2166,13 @@ export class FiveSleevesEngine {
   ): boolean {
     const state = this.stats.gathering;
     if (action === 'buy-tool') {
+      // Repair of an owned tool is essential maintenance and always
+      // trades; only first acquiring a rare+ tool waits on consent.
+      if (state.tools[id] === undefined
+        && this.premiumSubShopRefusal(gatherToolById(id))) return false;
       const result = purchaseGatherTool(state, id, {
         currency: 'shards', balance: this.stats.coins,
+        priceMultiplier: this.shopTill(100, 'buy').multiplier,
       });
       if (!result.ok || !result.tool) {
         this.callbacks.onCipherComms('REBIND', result.reason === 'already-owned'
@@ -1932,6 +2187,7 @@ export class FiveSleevesEngine {
     } else if (action === 'buy-seed') {
       const result = purchaseSeed(state, id, {
         currency: 'shards', balance: this.stats.coins,
+        priceMultiplier: this.shopTill(100, 'buy').multiplier,
       });
       if (!result.ok || !result.crop) {
         this.callbacks.onCipherComms('REBIND',
@@ -1970,10 +2226,11 @@ export class FiveSleevesEngine {
           result.item ? `No ${result.item.name} carried to sell.` : 'Nothing to sell.');
         return false;
       }
-      this.stats.coins += result.sellShards;
+      const value = this.npcSellPrice(result.sellShards);
+      this.stats.coins += value;
       soundFX.playCoin();
       this.callbacks.onCipherComms('REBIND',
-        `${result.message} +${result.sellShards} Shards.`);
+        `${result.message} +${value} Shards.`);
     }
     this.stats.gathering = { ...state };
     this.callbacks.onStatsChange({ ...this.stats });
@@ -2204,6 +2461,15 @@ export class FiveSleevesEngine {
     const node = SKILL_TREE.find((s) => s.id === skillId);
     if (!node) return false;
     if (this.stats.unlockedSkills.includes(skillId)) return false;
+    // Spirit consent gates NEW advanced unlocks only (nodes with a
+    // prerequisite, 3D skills.js parity); root skills and already-
+    // unlocked forms stay open, so a light deed is always reachable.
+    const consentGate = this.spiritConsentGate(consentSurfaceForSkill(node));
+    if (!consentGate.allowed) {
+      this.callbacks.onCipherComms('REBIND',
+        `${node.name} waits — ${consentGate.reason}`);
+      return false;
+    }
     if (node.requires && !this.stats.unlockedSkills.includes(node.requires)) {
       this.callbacks.onCipherComms('REBIND', `Unlock prerequisite skill first to learn ${node.name}.`);
       return false;
@@ -2286,9 +2552,113 @@ export class FiveSleevesEngine {
     return parts.join(' · ') || 'Nothing granted.';
   }
 
-  /** Cipher scan of the nearest live enemy (scanReadout.ts): judged by
-   * bond (first tower stabilised) + Sleeve, range and cooldown; state
-   * persists so cooldown/CACHED confidence stay honest across sessions. */
+  // --- Morality (morality.ts; identical contract in 3D) -------------------
+  public moralityState(): MoralityState { return this.morality; }
+
+  // Spirit-consent reader for optional surfaces (3D game.js parity).
+  // Refreshes from storage first so pause-panel deeds count, and asks
+  // as the active domain: Cipher resolves to no operative element
+  // inside the gate (Ajaye-only; Dark Kael-only, never an element).
+  // Essentials always stay open — no soft-lock, willTrade always.
+  // Live callers: unlockSkill (ability-advanced), the settlement
+  // till and the Armoury shop stock (shop-premium, via App). No
+  // quest-bonus payout exists in this game
+  // (quest chain is derived completion), so that surface is readable
+  // here but nothing pays it yet.
+  public spiritConsentGate(surface = 'ability-advanced') {
+    this.morality = loadMoralityState(
+      typeof localStorage !== 'undefined' ? localStorage : null);
+    return spiritConsentGate(this.morality, surface, {
+      element: this.stats.activeDomain,
+    });
+  }
+  public moralityView() {
+    const till = this.shopTill(100, 'buy');
+    return moralityUiView(this.morality, {
+      region: till.region,
+      claim: { element: this.stats.activeDomain,
+        holderId: this.stats.activeDomain === 'cipher' ? 'ajaye' : 'operative' },
+    });
+  }
+
+  private persistMorality(): void {
+    this.morality = saveMoralityState(
+      typeof localStorage !== 'undefined' ? localStorage : null, this.morality);
+  }
+
+  public recordMoralityAction(actionId: string, instanceId: string) {
+    const result = applyMoralityAction(this.morality, actionId, { instanceId, at: Date.now() });
+    if (result.ok) { this.morality = result.state; this.persistMorality(); }
+    return result;
+  }
+
+  public recordMoralityChoice(choiceId: string, optionId: string, instanceId: string) {
+    const result = applyMoralityChoice(this.morality, choiceId, optionId, { instanceId, at: Date.now() });
+    if (result.ok) { this.morality = result.state; this.persistMorality(); }
+    return result;
+  }
+
+  public requestSpiritConsent(spiritId: string, holderId = 'ajaye', purpose = 'sleeve-use') {
+    const result = requestSpiritConsent(this.morality, {
+      spiritId, holderId, purpose, at: Date.now(),
+    });
+    this.morality = result.state;
+    this.persistMorality();
+    return result;
+  }
+
+  public kaelTemptation(beatId: string) {
+    return kaelTemptationOffer(this.morality, beatId);
+  }
+
+  public resolveKaelTemptation(beatId: string, accept: boolean) {
+    const result = resolveKaelTemptation(this.morality, beatId, accept === true, { at: Date.now() });
+    if (result.ok) { this.morality = result.state; this.persistMorality(); }
+    return result;
+  }
+
+  /**
+   * Auto-record a deed from a real world occurrence
+   * (moralityWorldEvents.ts catalogue; idempotent instance ids, so
+   * replays/reloads never double-count). Refreshes from storage first
+   * so pause-panel deeds are never clobbered, persists merged, and
+   * surfaces a REBIND notice only when a deed is newly recorded.
+   */
+  private autoRecordDeed(eventId: string, scope: string): void {
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null;
+    this.morality = loadMoralityState(storage);
+    const result = recordWorldDeed(this.morality, eventId, scope, { at: Date.now() });
+    this.morality = result.state;
+    if (result.ok) {
+      this.persistMorality();
+      if (result.notice) this.callbacks.onCipherComms('REBIND', result.notice);
+    }
+  }
+
+  /**
+   * Finale resolver (endingScenes.ts): gated on Tower 01 stabilised,
+   * applies Kael's final-offer deed once, records the ending (first
+   * recorded ending wins) and returns the final scene to play.
+   */
+  public moralityEnding(finalChoice: FinalChoice | null = null) {
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null;
+    this.morality = loadMoralityState(storage);
+    const result = resolveFinalEnding(this.morality, {
+      finalChoice,
+      towerStabilized: this.stats.towerStabilized,
+      at: Date.now(),
+    });
+    if (result.ok) {
+      this.morality = result.state;
+      this.persistMorality();
+    }
+    return result;
+  }
+
+  /** Cipher scan of the nearest live enemy (scanReadout.ts): Ajaye-granted
+   * only — Ajaye (the player in story) grants use once the first tower is
+   * stabilised; no player Cipher bond exists. Range/cooldown judged in
+   * scanReadout; state persists so CACHED confidence stays honest. */
   public scanNearestEnemy(): ScanResult {
     const key = 'sleeves-threejs.scan.v1';
     let prior: unknown = null;
@@ -2303,8 +2673,10 @@ export class FiveSleevesEngine {
       ai: { alert: enemy.attackCooldown > 0 ? 'spotted' : 'suspicious' },
       position: { x: enemy.position.x, z: enemy.position.z },
     } : null, {
-      cipherBonded: this.stats.towerStabilized,
-      sleeveOwned: true, // Ajaye wears the green Sleeve (left forearm) from the story start
+      scannerGrant: this.stats.towerStabilized
+        ? createAjayeScannerGrant({ grantedToId: 'ajaye', storyBeat: 'first-tower' })
+        : null,
+      holderId: 'ajaye',
       playerPosition: { x: this.controller.position.x, z: this.controller.position.z },
       scanState: sanitizeScanState(prior),
     });
@@ -2394,9 +2766,11 @@ export class FiveSleevesEngine {
     this.controller.accelDamp = 0;
   }
 
-  public saveStoryProgress(): void {
+  public saveStoryProgress(options: { announce?: boolean } = {}): boolean {
     try {
       const save: StorySaveData = {
+        version: MAX_READABLE_STORY_SAVE_VERSION,
+        savedAt: Date.now(),
         level: this.stats.level,
         xp: this.stats.xp,
         nextLevelXp: this.stats.nextLevelXp,
@@ -2444,19 +2818,42 @@ export class FiveSleevesEngine {
         fieldTools: fieldToolsSnapshot(this.stats.fieldTools),
         gathering: gatheringSnapshot(this.stats.gathering),
       };
-      localStorage.setItem(STORY_SAVE_STORAGE_KEY, JSON.stringify(save));
-      soundFX.playCoin();
-      this.callbacks.onCipherComms('REBIND', 'Story checkpoint saved to local storage.');
+      // Unified store save section: older checkpoints never overwrite
+      // newer ones, and a newer-schema save is fail-closed.
+      const written = writeStorySave(
+        typeof localStorage !== 'undefined' ? localStorage : null,
+        save as unknown as Record<string, unknown>);
+      if (!written.ok) {
+        this.callbacks.onCipherComms('REBIND', written.futureSave
+          ? 'Checkpoint not saved — the stored save is from a newer version and was kept untouched.'
+          : 'Checkpoint not saved — a newer checkpoint is already stored and was kept.');
+        return false;
+      }
+      if (options.announce !== false) {
+        soundFX.playCoin();
+        this.callbacks.onCipherComms('REBIND', 'Story checkpoint saved to local storage.');
+      }
+      return true;
     } catch {
-      // Ignore
+      return false;
     }
   }
 
   public loadStoryProgress(silent = false): boolean {
     try {
-      const raw = localStorage.getItem(STORY_SAVE_STORAGE_KEY);
-      if (!raw) return false;
-      const save = JSON.parse(raw) as Partial<StorySaveData>;
+      // Unified store save section (legacy key migrates on read).
+      const stored = loadStorySave(
+        typeof localStorage !== 'undefined' ? localStorage : null);
+      if (!stored) return false;
+      if (storySaveVersion(stored) > MAX_READABLE_STORY_SAVE_VERSION) {
+        // Fail-closed: a newer-schema save is neither loaded nor touched.
+        if (!silent) {
+          this.callbacks.onCipherComms('REBIND',
+            'Stored checkpoint is from a newer version — kept untouched, not loaded.');
+        }
+        return false;
+      }
+      const save = stored as Partial<StorySaveData>;
       if (typeof save.level !== 'number' || !Number.isFinite(save.level)) return false;
       // Corrupt-safe field guards: unknown ids / non-finite numbers in a
       // hand-edited or truncated save are dropped, never trusted.
@@ -2535,9 +2932,14 @@ export class FiveSleevesEngine {
         }
       }
 
-      if (save.activeDomain && DOMAINS[save.activeDomain]) {
-        this.stats.activeDomain = save.activeDomain;
-        if (this.playerRig) setRigDomainColor(this.playerRig, save.activeDomain);
+      // Module canon on load: only Wind/Water/Earth/Fire restore. A forged
+      // or legacy 'cipher'/'dark' activeDomain (DOMAINS carries Cipher's
+      // identity record, so membership alone would restore her) is dropped
+      // and the current module stands — progress is never reset.
+      const restored = resolveElementModuleSwap(null, save.activeDomain);
+      if (restored.ok && restored.element) {
+        this.stats.activeDomain = restored.element;
+        if (this.playerRig) setRigDomainColor(this.playerRig, restored.element);
       }
       if (
         save.position
@@ -2564,11 +2966,10 @@ export class FiveSleevesEngine {
   }
 
   public resetStoryProgress(): void {
-    try {
-      localStorage.removeItem(STORY_SAVE_STORAGE_KEY);
-    } catch {
-      // Ignore
-    }
+    // Tombstone in the unified store: an older copy/import cannot
+    // resurrect the reset checkpoint. Morality/settings sections are
+    // untouched — deeds and settings survive a story reset.
+    clearStorySave(typeof localStorage !== 'undefined' ? localStorage : null);
     this.exitVehicle();
     // Banked mount unlocks/selection live in their own slot and are NOT
     // cleared by a story reset; only the live ride ends.
@@ -2793,9 +3194,10 @@ export class FiveSleevesEngine {
     this.controller.reset(0, 0, 16, Math.PI);
 
     if (config) {
-      // Canon guard: a legacy 'cipher' sleeve deploys attuned to Wind;
-      // Cipher is a distinct ally, not a selectable domain.
-      const domain: ElementDomain = config.sleeveDomain === 'cipher' ? 'wind' : config.sleeveDomain;
+      // Canon guard: a legacy/forged 'cipher'/'dark' sleeve deploys
+      // attuned to Wind; neither reserved spirit-AI is selectable.
+      const domain: ElementDomain =
+        resolveElementModuleSwap(null, config.sleeveDomain).element ?? 'wind';
       this.stats.activeDomain = domain;
       void this.rebuildPlayerRig({ ...config, sleeveDomain: domain });
     } else if (this.playerRig) {
@@ -2942,17 +3344,30 @@ export class FiveSleevesEngine {
     }
   }
 
-  public setDomain(domain: ElementDomain): void {
-    // Canon guard: Wind/Water/Earth/Fire are the selectable domains. Cipher
-    // is a distinct ally, not a domain, so she can never be selected as one
-    // (her DOMAINS entry is only her identity/palette record).
-    if (domain === 'cipher') return;
-    this.stats.activeDomain = domain;
+  /**
+   * Swap the seated element module (HUD buttons + keys 1-4; 2D/Playfield
+   * parity). Elements live in swappable modules and each selected Sleeve
+   * carries a piece of Cipher's spirit. Fail-closed via
+   * resolveElementModuleSwap: Dark (Kael-only), Cipher (Ajaye-only) and
+   * forged ids change nothing; re-selecting the held module is an
+   * idempotent no-op (no re-save, no re-announce). A real swap persists
+   * immediately through the quiet checkpoint write, moves no credits
+   * (never a paid balance) and never closes trade.
+   */
+  public setDomain(domain: ElementDomain) {
+    const swap = resolveElementModuleSwap(this.stats.activeDomain, domain);
+    if (!swap.ok || !swap.changed || !swap.element) return swap;
+    this.stats.activeDomain = swap.element;
     if (this.playerRig) {
-      setRigDomainColor(this.playerRig, domain);
+      setRigDomainColor(this.playerRig, swap.element);
     }
     soundFX.playCipherBlip();
+    const persisted = this.saveStoryProgress({ announce: false });
     this.callbacks.onStatsChange({ ...this.stats });
+    this.callbacks.onCipherComms('REBIND', persisted
+      ? swap.notice!
+      : `${swap.notice} (Checkpoint save failed — the swap holds this session.)`);
+    return swap;
   }
 
   public toggleCameraPerspective(): void {
@@ -3760,6 +4175,14 @@ export class FiveSleevesEngine {
       return;
     }
     const sig = check.signature;
+    // Spirit consent is real: casting after the active element's spirit
+    // withdrew consent is coercion, recorded once per element per day.
+    // (Dark/Cipher have no castable signature — Kael's/Ajaye's alone.)
+    this.morality = loadMoralityState(
+      typeof localStorage !== 'undefined' ? localStorage : null);
+    if (spiritConsentStatus(this.morality, sig.domain) === 'withdrawn') {
+      this.autoRecordDeed('spirit-coerced-cast', worldDeedDayScope(sig.domain));
+    }
     this.autoDismountForCombat();
     this.castCooldown = sig.cooldownSec;
     this.stats.signatureCooldown = sig.cooldownSec;
@@ -4188,11 +4611,14 @@ export class FiveSleevesEngine {
       hostilesInCamp: (camp) => this.world!.enemies.some((e) => e.alive
         && Math.hypot(e.position.x - camp.centre.x, e.position.z - camp.centre.z)
           <= camp.radius),
-      shopLabel: (shop) => shopKeeperOffer(shop, SHOP_ITEMS, {
-        hour: this.atmospherePlan?.hour ?? 12,
-        shards: this.stats.coins,
-        ownedUpgradeIds: this.stats.ownedUpgrades,
-      }).label,
+      shopLabel: (shop) => isSeamFenceShop(shop)
+        ? seamFenceOffer(shop, SHOP_ITEMS, this.seamFenceContext()).label
+        : shopKeeperOffer(shop, SHOP_ITEMS, {
+            hour: this.atmospherePlan?.hour ?? 12,
+            shards: this.stats.coins,
+            ownedUpgradeIds: this.stats.ownedUpgrades,
+            priceFor: (item) => this.shopTill(item.cost, 'buy').price,
+          }).label,
     });
   }
 
@@ -4243,12 +4669,21 @@ export class FiveSleevesEngine {
       this.emitMissions();
       return true;
     }
-    // Shop keeper: offer judged by liveStations, purchase executed by the
-    // existing buyShopItem (Shard deduction + inventory, never credits).
+    // Seam Fence: the Dark-region keeper trades through the
+    // black-market till (seamFence.ts); kind/region derived from the
+    // canonical shop handle, quote = debit, willTrade always.
+    if (isSeamFenceShop(action.shop)) {
+      this.buyFromSeamFence();
+      return true;
+    }
+    // Shop keeper: offer judged by liveStations at the till quote,
+    // purchase executed by the existing buyShopItem (Shard deduction
+    // + inventory, never credits).
     const offer = shopKeeperOffer(action.shop, SHOP_ITEMS, {
       hour: this.atmospherePlan?.hour ?? 12,
       shards: this.stats.coins,
       ownedUpgradeIds: this.stats.ownedUpgrades,
+      priceFor: (item) => this.shopTill(item.cost, 'buy').price,
     });
     if (!offer.ok) {
       this.callbacks.onCipherComms('REBIND', offer.label);
@@ -4860,6 +5295,8 @@ export class FiveSleevesEngine {
         soundFX.playHeal();
         this.callbacks.onCipherComms('REBIND',
           `${downedCompanion.name} is back on their feet — nonlethal as always. Orders in Field Systems.`);
+        this.autoRecordDeed('companion-revived',
+          worldDeedDayScope(downedCompanion.id));
       }
       return;
     }
@@ -5032,8 +5469,11 @@ export class FiveSleevesEngine {
           mode: 'story',
           storage: localStorage,
         });
-        if (res.ok) soundFX.playLevelUp();
-        else soundFX.playCipherBlip();
+        if (res.ok) {
+          soundFX.playLevelUp();
+          this.autoRecordDeed('caravan-delivery',
+            caravanDeedScope(nearbyCaravan.spoke, caravanDayIndex()));
+        } else soundFX.playCipherBlip();
         this.callbacks.onCipherComms('REBIND', res.message);
         if (res.ok) {
           const cy = groundHeightAt(nearbyCaravan.x, nearbyCaravan.z);
@@ -5094,6 +5534,9 @@ export class FiveSleevesEngine {
             'REBIND',
             `${DOMAINS[pylon.domain].name} Pylon aligned! (+2 Shards, +60 XP, +1 Skill Point)`,
           );
+          if (new Set(this.stats.pylonsActivated).size >= 4) {
+            this.autoRecordDeed('four-pylons-aligned', 'four-pylons');
+          }
           this.emitMissions();
           this.callbacks.onStatsChange({ ...this.stats });
         } else {
@@ -5115,6 +5558,10 @@ export class FiveSleevesEngine {
           'CIPHER',
           'Tower harmonic locked. Remember: Rebind stabilises the world; it does not fix it.',
         );
+        this.autoRecordDeed('tower-stabilised', 'tower-01');
+        if (this.stats.defeatedCount >= 8) {
+          this.autoRecordDeed('holding-patrol-complete', 'holding-patrol');
+        }
         this.emitMissions();
         this.callbacks.onStatsChange({ ...this.stats });
       } else {
@@ -5203,6 +5650,12 @@ export class FiveSleevesEngine {
       enemy.mesh.rotation.z = 0;
       enemy.respawnTimer = enemy.isBoss ? 30 : 14;
       this.stats.defeatedCount += 1;
+      if (this.stats.defeatedCount === 3) {
+        this.autoRecordDeed('settlement-threats-cleared', 'first-three');
+      }
+      if (this.stats.defeatedCount === 8 && this.stats.towerStabilized) {
+        this.autoRecordDeed('holding-patrol-complete', 'holding-patrol');
+      }
       recordPortedEvent(browserStorage(), 'enemy-down', { boss: enemy.isBoss });
       if (this.stats.towerStabilized) {
         const prog = { ...this.korbStore.progression };
@@ -5644,6 +6097,7 @@ export class FiveSleevesEngine {
         this.fightState.winner = winner;
         this.sealRecorder(winner);
         if (isSenseiBout) {
+          if (winner === 'p1') this.autoRecordDeed('sensei-yield-honoured', 'sensei-first');
           const winnerName = winner === 'p1' ? this.fightState.p1Name : this.fightState.p2Name;
           this.fightState.bannerText = `${winnerName.toUpperCase()} WINS THE BOUT ${Math.max(this.fightState.p1Wins, this.fightState.p2Wins)}–${Math.min(this.fightState.p1Wins, this.fightState.p2Wins)} · FIRST TO 3, NONLETHAL`;
         } else if (this.fightState.vsMode === 'arcade' && winner === 'p1') {

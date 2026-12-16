@@ -40,7 +40,7 @@ import { loadAchievements } from '../game/achievementsTracker';
 import { browserStorage, reconcilePortedFromStats } from '../game/portedWiring';
 import {
   ACTION_LABELS, BINDING_ACTIONS, BINDINGS_CHANGED_EVENT, defaultBindings,
-  formatBindingValue, loadBindings, rebind, saveBindings,
+  formatBindingValue, loadBindingsWithRevision, rebind, saveBindings,
   type BindingAction, type BindingDevice, type Bindings,
 } from '../game/bindings';
 import {
@@ -52,8 +52,10 @@ import { autoDetectFpsSettings, collectDeviceSpecHints } from '../game/fpsSettin
  * new key/button. Conflicts swap instead of stealing. Every prompt shows
  * glyph + button name + action label, never glyph-only. */
 const BindingsSection: React.FC = () => {
-  const [bindings, setBindings] = useState<Bindings>(() => loadBindings(
+  const [initialBindings] = useState(() => loadBindingsWithRevision(
     typeof localStorage !== 'undefined' ? localStorage : null));
+  const [bindings, setBindings] = useState<Bindings>(initialBindings.bindings);
+  const bindingsRevisionRef = useRef(initialBindings.revision);
   const [listening, setListening] = useState<
     { device: BindingDevice; action: BindingAction } | null>(null);
   const [padId, setPadId] = useState('');
@@ -74,8 +76,11 @@ const BindingsSection: React.FC = () => {
   }, []);
 
   const apply = (next: Bindings, message: string) => {
-    const saved = saveBindings(
-      typeof localStorage !== 'undefined' ? localStorage : null, next);
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null;
+    const saved = saveBindings(storage, next, {
+      baseRevision: bindingsRevisionRef.current,
+    });
+    bindingsRevisionRef.current = loadBindingsWithRevision(storage).revision;
     setBindings(saved);
     setListening(null);
     setNotice(message);
@@ -177,6 +182,7 @@ interface Props {
   onClose: () => void;
   settings: PresentationSettings;
   onSettingsChange: (s: PresentationSettings) => void;
+  onReplayIntro?: () => void;
   stats: PlayerStats;
   fightState: FightingState;
   /** Achievement ids carried across New Game+ resets (display-only). */
@@ -212,7 +218,7 @@ const TABS: { id: PanelTab; labelKey: MessageKey }[] = [
 ];
 
 export const PresentationPanel: React.FC<Props> = ({
-  tab, onTabChange, onClose, settings, onSettingsChange, stats, fightState,
+  tab, onTabChange, onClose, settings, onSettingsChange, onReplayIntro, stats, fightState,
   carriedAchievementIds = [], dailyLogin, onClaimDailyLogin, dailyLoginNotice,
   activeCheatIds = [], cheatAssisted = false, onToggleCheat, frozenAchievementIds = null, mode = 'menu',
   onExitGame, onReturnToGuild, exitAtRisk = false,
@@ -398,6 +404,22 @@ export const PresentationPanel: React.FC<Props> = ({
                 <option value="off">{t('common.off')}</option>
               </select>
             </label>
+            <h2 className="sleeves-heading">Launch intro</h2>
+            <label htmlFor="sleeves-launch-intro" className="flex items-center justify-between gap-3">
+              <span>Play Platinum Studioz startup on launch</span>
+              <input id="sleeves-launch-intro" type="checkbox" checked={settings.launchIntro} onChange={(e) => set({ launchIntro: e.target.checked })} aria-label="Play Platinum Studioz startup on launch" />
+            </label>
+            <label htmlFor="sleeves-launch-showcase" className="flex items-center justify-between gap-3">
+              <span>Play 30s showcase after startup</span>
+              <input id="sleeves-launch-showcase" type="checkbox" checked={settings.launchShowcase} onChange={(e) => set({ launchShowcase: e.target.checked })} aria-label="Play 30s showcase after startup" />
+            </label>
+            <label htmlFor="sleeves-launch-preview-music" className="flex items-center justify-between gap-3">
+              <span>Darkness Awaits under the 30s showcase (tap for sound)</span>
+              <input id="sleeves-launch-preview-music" type="checkbox" checked={settings.launchPreviewMusic} onChange={(e) => set({ launchPreviewMusic: e.target.checked })} aria-label="Play Darkness Awaits under the 30s showcase" />
+            </label>
+            {onReplayIntro && (
+              <button type="button" className="sleeves-chip" onClick={onReplayIntro}>Replay intro</button>
+            )}
             <label htmlFor="sleeves-music-volume" className="flex items-center justify-between gap-3">
               <span>{t('settings.musicVolume')} <output htmlFor="sleeves-music-volume">{formatPercent(settings.musicVolume)}</output></span>
               <input id="sleeves-music-volume"
@@ -558,7 +580,7 @@ export const PresentationPanel: React.FC<Props> = ({
             )}
             <div className="sleeves-note">
               BGM cues: {BGM_CUES.map((c) => `${c.context} — ${c.title} (${c.assetId})`).join(' · ')}.
-              Sakura Haze, Darkness Awaits and the Ajaye jingle are live hash-pinned renditions; KungFu keeps the synth fallback until its rendition exists.
+              Sakura Haze, Darkness Awaits and KungFu (fighting/arena/boss-rush/raid) are live hash-pinned renditions; the synth bed plays only until verified load or if loading fails.
             </div>
           </div>
         )}

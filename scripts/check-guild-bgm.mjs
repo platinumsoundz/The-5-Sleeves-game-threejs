@@ -65,6 +65,34 @@ const approx = (a, b) => Math.abs(a - b) < 1e-9;
 const flush = async () => { for (let i = 0; i < 5; i += 1) await new Promise((r) => setImmediate(r)); };
 const tick = () => { for (const cb of [...timers.values()]) cb(); };
 const src = (p) => readFileSync(join(root, p), 'utf8');
+// KungFu: fighting/arena/boss-rush/raid are the real hash-pinned
+// rendition with the arena synth pattern as load-failure fallback.
+for (const context of ['fighting', 'arena', 'boss-rush', 'raid']) {
+  const cue = presentation.BGM_CUES.find((c) => c.context === context);
+  check(cue && cue.title === 'KungFu' && cue.runtimeEligible === true
+    && cue.uri === 'audio/kungfu.mp3' && cue.sha256 === '6634d45c914aa1066799f1a5f374d8ec1dcdf25cfb9959f8ec357435774bc0d9'
+    && cue.fallbackTrack === 'arena' && cue.loop === true,
+    `KungFu ${context} cue real + hash-pinned, synth fallback arena`);
+}
+// BGM policy 2026-12-16: Darkness dark/Kael/preview only, never generic AUTO.
+check(presentation.BGM_POLICY.menu.title === 'Sakura Haze'
+  && presentation.BGM_POLICY.combat.title === 'KungFu'
+  && presentation.BGM_POLICY.dark.title === 'Darkness Awaits'
+  && presentation.BGM_POLICY.confirm.title === 'Synth confirm sting', 'BGM_POLICY descriptor titles');
+check(presentation.bgmCueForMode('menu').title === 'Sakura Haze', 'AUTO menu = Sakura Haze');
+check(presentation.bgmCueForMode('story').title !== 'Darkness Awaits'
+  && presentation.bgmCueForMode('story').uri === null, 'AUTO generic story = synth, never Darkness');
+for (const mode of ['fighting', 'arena', 'boss-rush', 'raid'])
+  check(presentation.bgmCueForMode(mode).title === 'KungFu', `AUTO ${mode} = KungFu`);
+for (const dark of [{ kael: true }, { region: 'region-dark' }, { evil: true },
+  { darkMorality: true }, { horror: true }, { disasterNight: true }, { preview: true }])
+  check(presentation.bgmCueForMode('story', dark).title === 'Darkness Awaits',
+    `dark context ${JSON.stringify(dark)} = Darkness Awaits`);
+check(presentation.bgmCueForMode('menu', { region: 'dark' }).title === 'Sakura Haze', 'menus keep Sakura');
+check(presentation.isDarkBgmContext({}) === false, 'empty context is not dark');
+check(readFileSync(join(root, 'public/audio/kungfu.mp3')).length === 2881872,
+  'KungFu rendition on disk is 2,881,872 B');
+
 
 function freshManager() {
   timers.clear();
@@ -148,7 +176,8 @@ for (const referrer of [
   check(ready.channel === 'guild.game' && ready.version === 1
     && ready.gameId === 'the-5-sleeves-threejs' && ready.type === 'ready', 'ready envelope is guild.game v1');
   check(ready.capabilities.bgm === true && ready.capabilities.exit === true
-    && ready.capabilities.pause === false, 'ready capabilities {bgm:true, exit:true, pause:false}');
+    && ready.capabilities.pause === true && ready.capabilities.quickSettings === true
+    && ready.capabilities.screenState === true, 'ready capabilities {bgm,exit,pause,quickSettings,screenState}');
 
   // Forged / malformed messages are ignored.
   h.deliver(h.cmd('bgm-pause'), { origin: 'https://evil.example' });
@@ -156,9 +185,8 @@ for (const referrer of [
   h.deliver({ ...h.cmd('bgm-pause'), channel: 'other' });
   h.deliver({ ...h.cmd('bgm-pause'), version: 2 });
   h.deliver({ ...h.cmd('bgm-pause'), gameId: 'fighting' });
-  h.deliver(h.cmd('pause')); // gameplay pause is not a command here
   h.deliver(null);
-  check(h.calls.length === 0 && h.sent.length === 1, 'wrong origin/source/channel/version/gameId/command ignored');
+  check(h.calls.length === 0 && h.sent.length === 1, 'wrong origin/source/channel/version/gameId ignored');
 
   h.deliver(h.cmd('bgm-duck', { requestId: 'req-1' }));
   let ack = h.sent.at(-1);
@@ -201,7 +229,7 @@ check(bridge.normalizeGuildDuckLevel(undefined) === 0.25
 {
   const mgr = freshManager();
   mgr.setMusicVolume(0.8);
-  mgr.setMusicTrack('arena'); // KungFu: synth only
+  mgr.setMusicTrack('arena'); // KungFu real rendition; fetch throws in checks, so synth load-failure fallback
   check(timers.size === 1, 'synth loop running');
   let peaks = synthPeaks(mgr, tick);
   check(approx(peaks[0], 0.045 * 0.8) && approx(peaks[1], 0.024 * 0.8), 'synth gains at player volume');
@@ -351,5 +379,36 @@ check(bridgeSrc.includes('export function isGuildBridgeActive')
   'Return to Guild always visible; exact-origin bridge embedded, canonical navigation standalone');
 check(JSON.parse(src('package.json')).scripts['check:guild-bgm'] === 'node scripts/check-guild-bgm.mjs',
   'package.json check:guild-bgm script');
+
+
+// --- Protocol dialect + host commands + quick-settings/screen.state --------
+{
+  const h = fakeHost();
+  const commands = [];
+  const handle = bridge.createGuildBridge({ audio: h.fakeAudio, windowRef: h.windowRef,
+    documentRef: h.documentRef, onHostCommand: (c) => commands.push(c) });
+  // Guild music playing suppresses; Guild pause/end/stop/mute reverts.
+  h.deliver({ protocol: 'guild.game', version: 1, type: 'music.state', state: 'playing', action: 'pause-bgm' });
+  h.deliver({ protocol: 'guild.game', version: 1, type: 'music.state', state: 'paused', action: 'resume-bgm' });
+  h.deliver({ protocol: 'guild.game', version: 1, type: 'music.state', state: 'paused', action: 'pause-bgm' });
+  check(h.calls.map((c) => c.mode).join(',') === 'paused,playing',
+    'protocol music.state agreement; contradictory pair ignored');
+  h.deliver({ protocol: 'guild.game', version: 1, type: 'host.command', command: 'pause' });
+  h.deliver(h.cmd('exit-to-title'));
+  check(commands.join(',') === 'pause,exit-to-title', 'host pause/exit-to-title both dialects');
+  h.sent.length = 0;
+  check(handle.requestQuickSettings() === true
+    && h.sent.every((m) => m.msg.type === 'quick-settings'
+      && m.origin === 'https://guild-world.vercel.app'),
+  'quick-settings request both dialects exact origin');
+  check(handle.reportScreenState('paused') === true
+    && handle.reportScreenState('paused') === false, 'screen.state deduped');
+  handle.destroy();
+}
+check(src('src/App.tsx').includes('requestGuildQuickSettings()')
+  && src('src/App.tsx').includes('setGuildHostCommandHandler')
+  && src('src/components/PauseMenu.tsx').includes('fullscreenActionLabel')
+  && src('src/components/StartupOverlay.tsx').includes('guildBgmFactorRef'),
+  'App home/guide overlay, host handler, pause fullscreen, preview factor wired');
 
 console.log(`\n${n} guild BGM checks passed`);

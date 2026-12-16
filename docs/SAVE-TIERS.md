@@ -65,7 +65,7 @@ none is invented here.
   and email-claim paths, and merging can only set it, never clear it.
 - Canon holds: Dark is a Darkness-spirit identity / region, not a
   domain; Cipher is never selectable (and only appears after the first
-  tower in story); Ajaye's green Sleeve is on his left forearm only.
+  tower in story); Ajaye's blue Sleeve is on his left forearm only.
   Canon-forbidden ids are dropped during sanitisation.
 
 ## Envelope

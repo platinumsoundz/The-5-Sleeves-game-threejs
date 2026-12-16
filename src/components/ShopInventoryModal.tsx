@@ -5,7 +5,8 @@ import { SHOP_ITEMS } from '../game/canon';
 import { CRAFT_RECIPES, MATERIALS, canCraft, missingMaterials } from '../game/crafting';
 import { SURVIVAL_ITEMS } from '../game/survival';
 import {
-  BAIT_ITEMS, COOKED_FISH, FIELD_TOOLS, bestRod, fishCodexView, hasCookKit,
+  BAIT_ITEMS, COOKED_FISH, FIELD_TOOLS, bestRod, fieldToolQuote,
+  fishCodexView, hasCookKit,
 } from '../game/fieldTools';
 import {
   CROPS, GATHER_FOODS, GATHER_MATERIALS, GATHER_RECIPES, GATHER_TOOLS,
@@ -17,6 +18,8 @@ import { UnityBackground } from './UnityBackground';
 import { ItemsConceptSheet } from './HandoverMedia';
 import { RarityTag, rarityFrameStyle } from './RarityTag';
 import { RARITY_LIST } from '../game/rarity';
+import type { SeamFenceView } from '../game/seamFence';
+import { consentSurfaceForShopItem } from '../game/morality';
 
 type ShopTab = 'catalog' | 'belt' | 'fishing' | 'gathering' | 'achievements';
 
@@ -29,6 +32,18 @@ interface ShopInventoryModalProps {
   onUseConsumable: (kind: 'med' | 'cell' | 'antidote' | 'trauma' | 'stamina' | 'battery' | 'food' | 'drink' | 'mask') => void;
   /** Opens the display-only marketplace/inventory shell over this modal. */
   onOpenMarketplace?: () => void;
+  /** Region/morality till quote (engine.shopTill) — display = debit. */
+  priceFor?: (basePrice: number, side: 'buy' | 'sell') => number;
+  tillLabel?: string;
+  /** Seam Fence panel (engine.seamFencePanelView); null away from
+   *  the Dark-region keeper. Prices are the fence till quotes. */
+  seamFence?: SeamFenceView;
+  /** Spirit-consent gate for premium (rare+) stock
+   *  (engine.spiritConsentGate('shop-premium')). Essential stock,
+   *  seeds, selling and repair of owned tools always trade. */
+  premiumGate?: { allowed: boolean; reason: string };
+  onFenceBuy?: () => void;
+  onFenceSell?: (id: string) => void;
   onClose: () => void;
 }
 
@@ -40,9 +55,20 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
   onGatheringAction,
   onUseConsumable,
   onOpenMarketplace,
+  priceFor,
+  tillLabel,
+  seamFence,
+  premiumGate,
+  onFenceBuy,
+  onFenceSell,
   onClose,
 }) => {
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const till = (basePrice: number, side: 'buy' | 'sell' = 'buy') =>
+    priceFor ? priceFor(basePrice, side) : basePrice;
+  const premiumWithheld = (item: { rarity?: string | null }) =>
+    consentSurfaceForShopItem(item) === 'shop-premium'
+    && premiumGate !== undefined && !premiumGate.allowed;
   const [tab, setTab] = useState<ShopTab>('catalog');
   useFocusTrap(panelRef, { onEscape: onClose });
   // Derived from existing save counters; display-only, no rewards.
@@ -84,7 +110,7 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
               <button
                 type="button"
                 onClick={onOpenMarketplace}
-                className="flex min-h-10 items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-950/40 px-2.5 py-1 text-xs font-semibold text-amber-200 hover:border-amber-400"
+                className="flex min-h-11 items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-950/40 px-2.5 py-1 text-xs font-semibold text-amber-200 hover:border-amber-400"
                 title="Full inventory catalogue, watchlist and unpublished barter drafts (display-only, this device only)"
               >
                 <Store className="h-3.5 w-3.5" aria-hidden="true" /> Marketplace
@@ -110,7 +136,7 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
               role="tab"
               aria-selected={tab === entry.id}
               onClick={() => setTab(entry.id)}
-              className={`min-h-10 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+              className={`min-h-11 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
                 tab === entry.id
                   ? 'border-emerald-400 bg-emerald-950/60 text-emerald-200'
                   : 'border-zinc-800 bg-zinc-900/75 text-zinc-400 hover:text-zinc-200'
@@ -128,6 +154,50 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                 Shards are in-game only, earned in play and spent only in this shop. Every item shows its
                 full Shard price. Shards never convert to credits, real money or any paid balance, and cannot be bought.
               </p>
+              {tillLabel && (
+                <p data-shop-till className="text-[11px] font-semibold text-emerald-300">
+                  {tillLabel} · prices follow your standing and region; the till always trades.
+                </p>
+              )}
+              {seamFence && (
+                <section
+                  data-seam-fence
+                  aria-label="Seam Fence black-market till"
+                  className="rounded-xl border border-violet-500/40 bg-violet-950/30 p-3"
+                >
+                  <h4 className="text-xs font-bold text-violet-200">
+                    {seamFence.title} · {seamFence.keeperName} · {seamFence.hoursLabel}
+                    {seamFence.open ? '' : ' · shut'}
+                  </h4>
+                  <p className="mt-1 text-[11px] text-zinc-300">{seamFence.note}</p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      disabled={!seamFence.open || !seamFence.buy.itemId}
+                      onClick={() => onFenceBuy?.()}
+                      className="min-h-11 min-w-11 rounded-lg border border-violet-400/50 bg-violet-900/50 px-3 py-1.5 text-xs font-bold text-violet-100 hover:border-violet-300 disabled:opacity-40"
+                    >
+                      {seamFence.buy.label}
+                    </button>
+                    {seamFence.sellRows.map((row) => (
+                      <button
+                        key={row.id}
+                        type="button"
+                        disabled={!seamFence.open}
+                        onClick={() => onFenceSell?.(row.id)}
+                        className="min-h-11 min-w-11 rounded-lg border border-zinc-700 bg-zinc-900/80 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-violet-300 disabled:opacity-40"
+                      >
+                        {row.label}
+                      </button>
+                    ))}
+                  </div>
+                  {seamFence.sellRows.length === 0 && (
+                    <p className="mt-1.5 text-[11px] text-zinc-400">
+                      ◆ Nothing carried the fence buys — gather materials or garden food first.
+                    </p>
+                  )}
+                </section>
+              )}
               <ItemsConceptSheet />
               {/* Rarity legend: tier word + colour, lowest to highest. */}
               <div className="flex flex-wrap items-center gap-1.5" aria-label="Rarity tiers, lowest to highest">
@@ -182,7 +252,9 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
               <div className="space-y-2">
                 {SHOP_ITEMS.map((item) => {
                   const owned = item.kind === 'upgrade' && stats.ownedUpgrades.includes(item.id);
-                  const canAfford = stats.coins >= item.cost;
+                  const waits = !owned && premiumWithheld(item);
+                  const price = till(item.cost);
+                  const canAfford = stats.coins >= price;
                   return (
                     <div
                       key={item.id}
@@ -201,9 +273,10 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                       </div>
                       <button
                         type="button"
-                        disabled={owned || !canAfford}
+                        disabled={owned || waits || !canAfford}
+                        aria-label={waits ? `Buy ${item.name} waits — ${premiumGate?.reason}` : undefined}
                         onClick={() => onBuyItem(item.id)}
-                        className={`min-h-10 shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                        className={`min-h-11 shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                           owned
                             ? 'border border-emerald-500/40 bg-emerald-950/40 text-emerald-400'
                             : canAfford
@@ -211,7 +284,7 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                               : 'border border-zinc-800 bg-zinc-950 text-zinc-500'
                         }`}
                       >
-                        {owned ? 'Equipped' : canAfford ? `Buy · ${item.cost} Shards` : `Need ${item.cost - stats.coins} · ${item.cost}`}
+                        {owned ? '◆ Equipped' : waits ? '◆ Premium waits — consent withheld' : canAfford ? `◆ Buy · ${price} Shards` : `◆ Need ${price - stats.coins} more · ${price}`}
                       </button>
                     </div>
                   );
@@ -380,6 +453,14 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {FIELD_TOOLS.map((tool) => {
                   const owned = stats.fieldTools.ownedTools.includes(tool.id);
+                  // Rod trade-in is real (old rod removed, credit off
+                  // the base before the till): display the net till
+                  // price the engine will debit, never the full price.
+                  const quote = fieldToolQuote(stats.fieldTools, tool.id, {
+                    currency: 'shards', priceMultiplier: 1,
+                  });
+                  const netPrice = quote ? till(quote.netBasePrice) : till(tool.priceShards);
+                  const waits = !owned && premiumWithheld(tool);
                   return (
                     <div key={tool.id} className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2" style={rarityFrameStyle(tool.rarity)}>
                       <div className="min-w-0">
@@ -392,15 +473,20 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                             : 'Cook raw fish anywhere'}
                         </div>
                       </div>
-                      <button type="button" disabled={owned || stats.coins < tool.priceShards}
+                      <button type="button" disabled={owned || waits || stats.coins < netPrice}
+                        aria-label={waits ? `Buy ${tool.name} waits — ${premiumGate?.reason}` : undefined}
                         onClick={() => onFieldToolAction('buy-tool', tool.id)}
-                        className="min-h-9 shrink-0 rounded-lg border border-sky-500/40 bg-sky-950/50 px-2.5 py-1 text-xs font-semibold text-sky-300 hover:border-sky-400 disabled:opacity-40">
-                        {owned ? 'Owned' : `Buy · ${tool.priceShards} Shards`}
+                        className="min-h-11 shrink-0 rounded-lg border border-sky-500/40 bg-sky-950/50 px-2.5 py-1 text-xs font-semibold text-sky-300 hover:border-sky-400 disabled:opacity-40">
+                        {owned ? '◆ Owned'
+                          : waits ? '◆ Premium waits — consent withheld'
+                          : quote?.tradeIn
+                            ? `◆ Buy · ${netPrice} Shards · trade-in ${quote.tradeIn.name} −${quote.tradeInCredit}`
+                            : `◆ Buy · ${netPrice} Shards`}
                       </button>
                     </div>
                   );
                 })}
-                {BAIT_ITEMS.map((bait) => (
+                {BAIT_ITEMS.map((bait) => { const waits = premiumWithheld(bait); return (
                   <div key={bait.id} className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2" style={rarityFrameStyle(bait.rarity)}>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-white">
@@ -410,13 +496,14 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                         Pack of {bait.packCount} · carried {stats.fieldTools.bait[bait.id] || 0} · +{Math.round(bait.catchBonus * 100)}% catch
                       </div>
                     </div>
-                    <button type="button" disabled={stats.coins < bait.priceShards}
+                    <button type="button" disabled={waits || stats.coins < till(bait.priceShards)}
+                      aria-label={waits ? `Buy ${bait.name} waits — ${premiumGate?.reason}` : undefined}
                       onClick={() => onFieldToolAction('buy-bait', bait.id)}
-                      className="min-h-9 shrink-0 rounded-lg border border-sky-500/40 bg-sky-950/50 px-2.5 py-1 text-xs font-semibold text-sky-300 hover:border-sky-400 disabled:opacity-40">
-                      Buy pack · {bait.priceShards} Shards
+                      className="min-h-11 shrink-0 rounded-lg border border-sky-500/40 bg-sky-950/50 px-2.5 py-1 text-xs font-semibold text-sky-300 hover:border-sky-400 disabled:opacity-40">
+                      {waits ? '◆ Premium waits — consent withheld' : `◆ Buy pack · ${till(bait.priceShards)} Shards`}
                     </button>
                   </div>
-                ))}
+                ); })}
               </div>
               <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {fishCodexView(stats.fieldTools).map((fish) => (
@@ -425,7 +512,7 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                       {fish.glyph} {fish.caught ? fish.name : `??? (${fish.rarity.toUpperCase()} fish)`} <RarityTag rarity={fish.rarity} />
                     </div>
                     <div className="text-[10px] text-zinc-400">
-                      Carried {fish.carried} · raw +{fish.hunger} hunger · sell {fish.sellShards} Shards
+                      Carried {fish.carried} · raw +{fish.hunger} hunger · sell {till(fish.sellShards, 'sell')} Shards
                     </div>
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
                       <button type="button" disabled={fish.carried <= 0} onClick={() => onFieldToolAction('eat', fish.id)}
@@ -435,20 +522,20 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                         {hasCookKit(stats.fieldTools) ? 'Cook' : 'Cook (needs kit)'}
                       </button>
                       <button type="button" disabled={fish.carried <= 0} onClick={() => onFieldToolAction('sell', fish.id)}
-                        className="min-h-8 rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 disabled:opacity-40">Sell · {fish.sellShards}</button>
+                        className="min-h-11 rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 disabled:opacity-40">◆ Sell · {till(fish.sellShards, 'sell')}</button>
                     </div>
                   </div>
                 ))}
                 <div className="rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2">
                   <div className="text-xs font-bold text-white">{COOKED_FISH.glyph} {COOKED_FISH.name}</div>
                   <div className="text-[10px] text-zinc-400">
-                    Carried {stats.fieldTools.cookedFish} · +{COOKED_FISH.hunger} hunger · sell {COOKED_FISH.sellShards} Shards
+                    Carried {stats.fieldTools.cookedFish} · +{COOKED_FISH.hunger} hunger · sell {till(COOKED_FISH.sellShards, 'sell')} Shards
                   </div>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     <button type="button" disabled={stats.fieldTools.cookedFish <= 0} onClick={() => onFieldToolAction('eat', COOKED_FISH.id)}
                       className="min-h-8 rounded-lg border border-orange-500/40 bg-orange-950/50 px-2 py-0.5 text-[11px] font-semibold text-orange-300 disabled:opacity-40">Eat</button>
                     <button type="button" disabled={stats.fieldTools.cookedFish <= 0} onClick={() => onFieldToolAction('sell', COOKED_FISH.id)}
-                      className="min-h-8 rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 disabled:opacity-40">Sell · {COOKED_FISH.sellShards}</button>
+                      className="min-h-11 rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 disabled:opacity-40">◆ Sell · {till(COOKED_FISH.sellShards, 'sell')}</button>
                   </div>
                 </div>
               </div>
@@ -479,8 +566,8 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                       <RarityTag rarity={material.rarity} />
                       {(stats.gathering.materials[material.id] || 0) > 0 && (
                         <button type="button" onClick={() => onGatheringAction('sell', material.id)}
-                          className="rounded border border-emerald-500/40 bg-emerald-950/50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
-                          Sell · {material.sellShards}
+                          className="min-h-11 rounded border border-emerald-500/40 bg-emerald-950/50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                          ◆ Sell · {till(material.sellShards, 'sell')}
                         </button>
                       )}
                     </span>
@@ -493,6 +580,7 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                     const repairCost = owned
                       ? Math.max(1, Math.ceil(tool.priceShards * (1 - durability / tool.maxDurability)))
                       : tool.priceShards;
+                    const waits = !owned && premiumWithheld(tool);
                     return (
                       <div key={tool.id} className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2"
                         style={rarityFrameStyle(tool.rarity)}>
@@ -506,11 +594,13 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                           </div>
                         </div>
                         <button type="button"
-                          disabled={(owned && durability >= tool.maxDurability) || stats.coins < repairCost}
+                          disabled={waits || (owned && durability >= tool.maxDurability) || stats.coins < till(repairCost)}
+                          aria-label={waits ? `Buy ${tool.name} waits — ${premiumGate?.reason}` : undefined}
                           onClick={() => onGatheringAction('buy-tool', tool.id)}
-                          className="min-h-9 shrink-0 rounded-lg border border-lime-500/40 bg-lime-950/50 px-2.5 py-1 text-xs font-semibold text-lime-300 disabled:opacity-40">
-                          {owned && durability >= tool.maxDurability ? 'Owned'
-                            : owned ? `Repair · ${repairCost}` : `Buy · ${tool.priceShards} Shards`}
+                          className="min-h-11 shrink-0 rounded-lg border border-lime-500/40 bg-lime-950/50 px-2.5 py-1 text-xs font-semibold text-lime-300 disabled:opacity-40">
+                          {owned && durability >= tool.maxDurability ? '◆ Owned'
+                            : waits ? '◆ Premium waits — consent withheld'
+                            : owned ? `◆ Repair · ${till(repairCost)}` : `◆ Buy · ${till(tool.priceShards)} Shards`}
                         </button>
                       </div>
                     );
@@ -527,10 +617,10 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                           {' '}· grows in {(crop.growSeconds / 720).toFixed(2)} day(s)
                         </div>
                       </div>
-                      <button type="button" disabled={stats.coins < crop.seedPriceShards}
+                      <button type="button" disabled={stats.coins < till(crop.seedPriceShards)}
                         onClick={() => onGatheringAction('buy-seed', crop.id)}
-                        className="min-h-9 shrink-0 rounded-lg border border-lime-500/40 bg-lime-950/50 px-2.5 py-1 text-xs font-semibold text-lime-300 disabled:opacity-40">
-                        Buy · {crop.seedPriceShards} Shards
+                        className="min-h-11 shrink-0 rounded-lg border border-lime-500/40 bg-lime-950/50 px-2.5 py-1 text-xs font-semibold text-lime-300 disabled:opacity-40">
+                        ◆ Buy · {till(crop.seedPriceShards)} Shards
                       </button>
                     </div>
                   ))}
@@ -553,7 +643,7 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                             className="min-h-8 rounded-lg border border-orange-500/40 bg-orange-950/50 px-2 py-0.5 text-[11px] font-semibold text-orange-300 disabled:opacity-40">Eat</button>
                           <button type="button" disabled={carried <= 0}
                             onClick={() => onGatheringAction('sell', food.id)}
-                            className="min-h-8 rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 disabled:opacity-40">Sell · {food.sellShards}</button>
+                            className="min-h-11 rounded-lg border border-emerald-500/40 bg-emerald-950/50 px-2 py-0.5 text-[11px] font-semibold text-emerald-300 disabled:opacity-40">◆ Sell · {till(food.sellShards, 'sell')}</button>
                         </div>
                       </div>
                     );
@@ -579,8 +669,8 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                         </div>
                         <button type="button" disabled={owned || missing.length > 0}
                           onClick={() => onGatheringAction('craft', recipe.id)}
-                          className="min-h-9 shrink-0 rounded-lg border border-amber-500/40 bg-amber-950/50 px-2.5 py-1 text-xs font-semibold text-amber-300 disabled:opacity-40">
-                          {owned ? 'Owned' : missing.length ? 'Missing' : 'Craft'}
+                          className="min-h-11 shrink-0 rounded-lg border border-amber-500/40 bg-amber-950/50 px-2.5 py-1 text-xs font-semibold text-amber-300 disabled:opacity-40">
+                          {owned ? '◆ Owned' : missing.length ? '◆ Missing' : '◆ Craft · materials only'}
                         </button>
                       </div>
                     );
@@ -638,9 +728,9 @@ export const ShopInventoryModal: React.FC<ShopInventoryModalProps> = ({
                           type="button"
                           disabled={!ready}
                           onClick={() => onCraftItem(recipe.id)}
-                          className="min-h-9 shrink-0 rounded-lg border border-amber-500/40 bg-amber-950/50 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:border-amber-400 disabled:opacity-40"
+                          className="min-h-11 shrink-0 rounded-lg border border-amber-500/40 bg-amber-950/50 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:border-amber-400 disabled:opacity-40"
                         >
-                          Craft
+                          ◆ Craft · materials only · no Shards
                         </button>
                       </div>
                     );

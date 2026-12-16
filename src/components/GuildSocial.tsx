@@ -17,6 +17,7 @@ import {
   receivePeerGift, savePeerGiftInbox,
   type PeerGiftInbox, type PeerPartyGuest, type PeerPartyView,
 } from '../game/peerCoop';
+import { peerGiftDeedScope, recordWorldDeedToStorage } from '../game/moralityWorldEvents';
 import type { DailyLoginState } from '../game/dailyLogin';
 import { DailyLoginPanel } from './DailyLogin';
 import { UnityBackground } from './UnityBackground';
@@ -79,11 +80,23 @@ const PeerPartyPanel: React.FC<{ playerName: string }> = ({ playerName }) => {
   const [, setTick] = useState(0);
   const bump = () => setTick((t) => t + 1);
 
+  // Morality deed from a host-confirmed peer gift only (entry id is
+  // the exactly-once scope; malformed ids fail closed). Queued gift
+  // intents in the local shell below are unsent and record nothing.
+  const recordGiftDeed = (eventId: 'peer-gift-given' | 'peer-gift-received', entryId: string) => {
+    const scope = peerGiftDeedScope(entryId);
+    if (!scope) return;
+    recordWorldDeedToStorage(
+      typeof localStorage !== 'undefined' ? localStorage : null, eventId, scope);
+  };
   const wireHost = (next: PeerPartyHost) => {
     next.onChange = (party) => { setView(party); };
     next.onGift = (entry) => {
       const result = receivePeerGift(loadPeerGiftInbox(), entry);
-      if (result.ok && !result.duplicate) setInbox(savePeerGiftInbox(result.inbox));
+      if (result.ok && !result.duplicate) {
+        setInbox(savePeerGiftInbox(result.inbox));
+        recordGiftDeed('peer-gift-received', entry.id);
+      }
       setNotice(`${entry.fromName} sent you ${entry.giftName} (display only, kept on this device).`);
     };
     setHost(next); setView(next.view());
@@ -107,6 +120,8 @@ const PeerPartyPanel: React.FC<{ playerName: string }> = ({ playerName }) => {
       const result = await acceptPeerInvite(paste, { name: playerName });
       if (!result.ok) { setNotice('That invite code was not valid.'); return; }
       result.guest.onChange = () => { setView(result.guest.party); setInbox(result.guest.inbox); bump(); };
+      result.guest.onGiftSent = (entryId) => recordGiftDeed('peer-gift-given', entryId);
+      result.guest.onGiftReceived = (entry) => recordGiftDeed('peer-gift-received', entry.id);
       setGuest(result.guest); setAnswerCode(result.answerCode); setPaste('');
       setNotice('Send the answer code back to the host. You join once they connect you.');
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Joining failed.'); }
@@ -129,6 +144,7 @@ const PeerPartyPanel: React.FC<{ playerName: string }> = ({ playerName }) => {
   const sendGift = (toId: string) => {
     if (host) {
       const result = host.localIntent({ version: 1, type: 'gift', toId, giftId });
+      if (result.ok && result.entryId) recordGiftDeed('peer-gift-given', result.entryId);
       setNotice(result.ok ? 'Display gift sent (no credits, Shards or paid balance move).'
         : `Gift refused: ${result.reason}`);
     } else if (guest) guest.gift(toId, giftId);

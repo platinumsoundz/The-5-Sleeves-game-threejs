@@ -44,7 +44,8 @@ export const SPOKE_ORDER: readonly SpokeId[] = Object.freeze([
 ]);
 
 export const SPOKE_PALETTE: Record<SpokeId, number> = {
-  wind: 0x4ade80, water: 0x38bdf8, earth: 0xf59e0b, fire: 0xfb7185, dark: 0xa78bfa,
+  // Platinum 2026-12-16: Wind green, Water blue, Earth amber/brown, Fire red, Dark black/red.
+  wind: 0x22c55e, water: 0x2563eb, earth: 0xb45309, fire: 0xdc2626, dark: 0x450a0a,
 };
 
 // --- Shared world polish layer (mirrored in 3d blueprint-world.js) -------

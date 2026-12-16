@@ -10,12 +10,15 @@ import type { BackgroundSlot } from './presentation';
  *
  * Canon guards (validated by validateStoryScenes):
  *  - Four elemental domains only: Wind, Water, Earth, Fire.
- *  - Cipher is a distinct ally identity — not a domain, not selectable,
- *    and she speaks/appears only after the first tower is stabilised
- *    (Chapter VI 'scene-holding' here; enforced by the validator).
- *  - Dark is a Darkness-spirit / Cipher-adjacent identity — not a domain,
- *    not selectable, no faction/save change.
- *  - Ajaye's green Sleeve is on his LEFT forearm; staging never mirrors
+ *  - Cipher is reserved for Ajaye only and Dark for Kael only: the two
+ *    spirits turned artificial intelligence, exclusively bonded to
+ *    their holder. Neither is a domain, identity or class anyone else
+ *    can select or hold, and no scene grants either bond.
+ *  - Cipher speaks/appears only after the first tower is stabilised
+ *    (Chapter VI 'scene-holding' and the post-tower finale/ending
+ *    scenes in endingScenes.ts; enforced by the validator). Kael
+ *    speaks as Dark's holder in the finale/ending scenes only.
+ *  - Ajaye's blue Sleeve is on his LEFT forearm; staging never mirrors
  *    a speaker plate (plates are monograms, so there is nothing to flip).
  *  - Rebind stabilises the world; it does not fix it. Setting ~2036.
  */
@@ -55,8 +58,9 @@ export interface SpeakerDef {
 }
 
 export const SPEAKERS: Record<string, SpeakerDef> = {
-  ajaye: { id: 'ajaye', name: 'Ajaye', roleLabel: 'Green Sleeve, left forearm', side: 'left', accent: '#22c55e', glyph: 'A', isDomain: false, selectable: false },
-  cipher: { id: 'cipher', name: 'Cipher', roleLabel: 'Distinct ally — not a domain', side: 'right', accent: '#38bdf8', glyph: 'C', isDomain: false, selectable: false },
+  ajaye: { id: 'ajaye', name: 'Ajaye', roleLabel: 'Blue Sleeve, left forearm', side: 'left', accent: '#2563eb', glyph: 'A', isDomain: false, selectable: false },
+  cipher: { id: 'cipher', name: 'Cipher', roleLabel: 'Spirit-AI bonded to Ajaye only', side: 'right', accent: '#38bdf8', glyph: 'C', isDomain: false, selectable: false },
+  kael: { id: 'kael', name: 'Kael', roleLabel: 'Dark\u2019s holder — spirit-AI bonded to Kael only', side: 'right', accent: '#ef4444', glyph: 'K', isDomain: false, selectable: false },
   sensei: { id: 'sensei', name: 'Sensei', roleLabel: 'Master of All Arts', side: 'right', accent: '#eab308', glyph: 'S', isDomain: false, selectable: false },
   scout: { id: 'scout', name: 'Settlement Scout', roleLabel: 'Settlement patrol', side: 'right', accent: '#38bdf8', glyph: '◆', isDomain: false, selectable: false },
   medic: { id: 'medic', name: 'Dr. Sera', roleLabel: 'Bio-Medic', side: 'right', accent: '#34d399', glyph: '+', isDomain: false, selectable: false },
@@ -111,8 +115,8 @@ export const STORY_SCENES: StoryScene[] = [
     background: 'loading', backgroundLabel: 'Settlement gate artwork', skippable: true,
     lines: [
       line('scout', 'Wind, Water, Earth, Fire. Four pylons, four domains. Cipher is not a fifth.', 'wide', [
-        { id: 'ask-cipher', label: 'Ask about Cipher', responseSpeakerId: 'scout', responseText: 'A distinct ally, not a domain you select — and not here yet. She appears only after the first tower is stabilised.' },
-        { id: 'ask-dark', label: 'Ask about Dark', responseSpeakerId: 'scout', responseText: 'Dark is a Darkness-spirit beside Cipher, not a domain and not something you can pick. Watch, do not chase.' },
+        { id: 'ask-cipher', label: 'Ask about Cipher', responseSpeakerId: 'scout', responseText: 'Cipher is Ajaye\u2019s alone — a spirit turned AI, bonded to him only. Not a domain you select, and not here yet: she appears only after the first tower is stabilised.' },
+        { id: 'ask-dark', label: 'Ask about Dark', responseSpeakerId: 'scout', responseText: 'Dark is Kael\u2019s alone — a spirit turned AI, bonded to him only. Not a domain, not something you can pick or be given. Watch, do not chase.' },
       ]),
       line('quartermaster', 'Each pylon pays out. Spend the Shards in the Supply Shop before you push north.', 'two-shot'),
       line('ajaye', 'Four domains. Understood. Align them one at a time.', 'close-up'),
@@ -152,7 +156,7 @@ export const STORY_SCENES: StoryScene[] = [
       line('scout', 'Tower 01 is holding, so the corrupted are testing us instead. Our patrols hold the line with you.', 'wide'),
       line('medic', 'You are sixteen, Ajaye — patrol in shifts and rest between them.', 'two-shot'),
       line('sensei', 'Wind, Water, Earth and Fire are the four domains. Train for the long hold; the scanner stays locked until the bond is earned.', 'close-up'),
-      line('cipher', 'Not Valerie. Not a copy. Cipher. Tower 01 is holding, so now I can speak with you — a distinct ally, never a domain you select.', 'over-shoulder'),
+      line('cipher', 'Not Valerie. Not a copy. Cipher. Tower 01 is holding, so now I can speak with you, Ajaye — I am bonded to you alone, never a domain anyone selects.', 'over-shoulder'),
     ],
   },
 ];
@@ -220,10 +224,18 @@ export function validateStoryScenes(scenes: readonly StoryScene[] = STORY_SCENES
     ids.add(scene.id);
     if (!scene.skippable) errors.push(`${scene.id} must be skippable`);
     if (scene.lines.length === 0) errors.push(`${scene.id} has no lines`);
+    // Post-tower scenes: Chapter VI holding, plus the finale/ending
+    // scenes (endingScenes.ts), which resolve only after Tower 01.
+    const postTower = scene.id === 'scene-holding'
+      || scene.id.startsWith('scene-finale-')
+      || scene.id.startsWith('scene-ending-');
     for (const l of scene.lines) {
       if (!SPEAKERS[l.speakerId]) errors.push(`${scene.id}: unknown speaker ${l.speakerId}`);
-      if (l.speakerId === 'cipher' && scene.id !== 'scene-holding') {
-        errors.push(`${scene.id}: Cipher appears only after the first tower (scene-holding)`);
+      if (l.speakerId === 'cipher' && !postTower) {
+        errors.push(`${scene.id}: Cipher appears only after the first tower (scene-holding/finale/ending)`);
+      }
+      if (l.speakerId === 'kael' && !postTower) {
+        errors.push(`${scene.id}: Kael speaks as Dark\u2019s holder only in finale/ending scenes`);
       }
       if (!CAMERA_SHOTS[l.shot]) errors.push(`${scene.id}: unknown shot ${l.shot}`);
       if (!l.text.trim()) errors.push(`${scene.id}: empty line`);
@@ -233,8 +245,11 @@ export function validateStoryScenes(scenes: readonly StoryScene[] = STORY_SCENES
       }
       for (const choice of l.choices ?? []) {
         if (!SPEAKERS[choice.responseSpeakerId]) errors.push(`${scene.id}: choice ${choice.id} unknown speaker`);
-        if (choice.responseSpeakerId === 'cipher' && scene.id !== 'scene-holding') {
-          errors.push(`${scene.id}: Cipher appears only after the first tower (scene-holding)`);
+        if (choice.responseSpeakerId === 'cipher' && !postTower) {
+          errors.push(`${scene.id}: Cipher appears only after the first tower (scene-holding/finale/ending)`);
+        }
+        if (choice.responseSpeakerId === 'kael' && !postTower) {
+          errors.push(`${scene.id}: Kael speaks as Dark\u2019s holder only in finale/ending scenes`);
         }
         if (domains.includes(choice.id)) errors.push(`${scene.id}: choice must not select a domain`);
       }

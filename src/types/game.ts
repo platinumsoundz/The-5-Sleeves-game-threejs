@@ -348,6 +348,12 @@ export interface NearbyPrompt {
 }
 
 export interface StorySaveData {
+  /** Unified-store save section metadata (unifiedStore.ts): schema
+   *  version (newer than readable = fail-closed) and write timestamp
+   *  (older checkpoints never overwrite newer ones). Optional so
+   *  pre-unified legacy saves load unchanged. */
+  version?: number;
+  savedAt?: number;
   level: number;
   xp: number;
   nextLevelXp: number;

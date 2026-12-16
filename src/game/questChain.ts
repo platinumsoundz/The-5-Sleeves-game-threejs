@@ -22,7 +22,7 @@ import { resolveAtlasId } from './atlasMirror';
  * Wind road/tower spoke for this sector) for display/planning only; it
  * unlocks no travel and old bundles without it import unchanged.
  *
- * Canon guards for the new chapter copy: Ajaye is 16 with the green Sleeve
+ * Canon guards for the new chapter copy: Ajaye is 16 with the blue Sleeve
  * on his left forearm only; the domains are Wind, Water, Earth and Fire;
  * Cipher is not a domain and her scanner stays locked until the story bond
  * and Sleeve ownership are both earned; Dark is a Darkness-spirit identity
@@ -186,7 +186,7 @@ export function buildQuestChain(progress: QuestProgressInput): MissionObjective[
       chapter: 'VI · What Holding Means',
       title: 'Run the Green Corridor',
       description:
-        'Prove the corridor route still holds: wall-run 40m in total, green Sleeve on your left forearm carrying the momentum.',
+        'Prove the corridor route still holds: wall-run 40m in total, blue Sleeve on your left forearm carrying the momentum.',
       hint: !holding
         ? 'Chapter VI opens once Tower 01 is stabilised. Distance already run still counts.'
         : corridorRun >= 40

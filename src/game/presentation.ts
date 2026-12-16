@@ -1,10 +1,17 @@
 // Shared Unity-style presentation layer (same language as the other Sleeves games):
 // deep purple/blue glass, cyan circuit frame, golden mist, Noto Serif display type.
-// BGM cues map to Platinum Assets slots. Sakura Haze PA-0397, Darkness
-// Awaits PA-0395 and the Ajaye jingle PA-0384 are live MP3 renditions in
-// public/audio/, hash-pinned below and SHA-256-verified before playback;
-// synth fallback plays until verification succeeds (and permanently for
-// KungFu PA-0454, which has no rendition yet — masters never ship).
+// BGM rule (platinum 2026-12-16): Sakura Haze PA-0397 = menus, KungFu
+// PA-0454 = combat/fighting/arena/boss/raid, Darkness Awaits PA-0395 =
+// darker/evil/Kael/Dark-region scenes + 30s preview ONLY (never generic
+// story/explore/combat AUTO; generic story = synth bed);
+// confirm/level-up/eyecatch = synth sting. Renditions are live
+// MP3 renditions in public/audio/, hash-pinned below and SHA-256-
+// verified before playback; synth fallback plays until verification
+// succeeds and remains on load/hash/decode failure. KungFu (128k,
+// 180.062s) covers fighting/arena/boss-rush/raid. Master Drive 'Tundra - KungFu' (owner tundradubz@gmail.com);
+// platinum confirmed correct track and rights for game use 2026-12-16;
+// rights platinum-confirmed, not independently verified.
+// Masters never ship.
 import type { GameMode, MusicTrackId, PlayerStats, FightingState } from '../types/game';
 import { DEFAULT_DIFFICULTY, sanitizeDifficulty, type DifficultyId } from './difficulty';
 import { DEFAULT_LOCALE, isLocaleCode, resolveLocale, type LocaleCode } from '../i18n/locales';
@@ -16,6 +23,9 @@ import {
   autoDetectFpsSettings, collectDeviceSpecHints, DEFAULT_FPS_SETTINGS,
   sanitizeFpsSettings, type FpsCap,
 } from './fpsSettings';
+import {
+  readUnifiedSection, writeUnifiedSection, type UnifiedStorage,
+} from './unifiedStore';
 
 export type { DayNightMode, QualityProfileName, WeatherEffectsMode, FpsCap };
 
@@ -38,12 +48,15 @@ export interface BgmCue {
 
 export const BGM_CUES: BgmCue[] = [
   { context: 'menu', title: 'Sakura Haze', assetId: 'PA-0397', runtimeEligible: true, fallbackTrack: 'settlement', uri: 'audio/sakura-haze.mp3', sha256: '7d4c220637fe9d78349f55cb6779c502fa60735e7371ba9b32b9bda526991304', loop: true },
-  { context: 'story', title: 'Darkness Awaits', assetId: 'PA-0395', runtimeEligible: true, fallbackTrack: 'tower', uri: 'audio/darkness-awaits.mp3', sha256: '6f33028dae6315cda5d1f1474d1bbf4a7e03dd46fd19768df88853ab22ec90a3', loop: true },
-  { context: 'fighting', title: 'KungFu', assetId: 'PA-0454', runtimeEligible: false, fallbackTrack: 'arena', uri: null, sha256: null, loop: true },
-  { context: 'arena', title: 'KungFu', assetId: 'PA-0454', runtimeEligible: false, fallbackTrack: 'arena', uri: null, sha256: null, loop: true },
-  { context: 'boss-rush', title: 'KungFu', assetId: 'PA-0454', runtimeEligible: false, fallbackTrack: 'arena', uri: null, sha256: null, loop: true },
-  { context: 'raid', title: 'KungFu', assetId: 'PA-0454', runtimeEligible: false, fallbackTrack: 'arena', uri: null, sha256: null, loop: true },
-  { context: 'cipher', title: 'Ajaye Jingle', assetId: 'PA-0384', runtimeEligible: true, fallbackTrack: 'cipher', uri: 'audio/ajaye-jingle.mp3', sha256: 'd5a29cca45345e43540c8aaa34f8641a6e0a87929948f1e04c025d82a0a9e027', loop: false },
+  // Generic story/explore: synth-only bed, never Darkness Awaits AUTO.
+  { context: 'story', title: 'Explore (synth)', assetId: 'SYNTH-EXPLORE', runtimeEligible: false, fallbackTrack: 'tower', uri: null, sha256: null, loop: true },
+  { context: 'dark', title: 'Darkness Awaits', assetId: 'PA-0395', runtimeEligible: true, fallbackTrack: 'tower', uri: 'audio/darkness-awaits.mp3', sha256: '6f33028dae6315cda5d1f1474d1bbf4a7e03dd46fd19768df88853ab22ec90a3', loop: true },
+  { context: 'fighting', title: 'KungFu', assetId: 'PA-0454', runtimeEligible: true, fallbackTrack: 'arena', uri: 'audio/kungfu.mp3', sha256: '6634d45c914aa1066799f1a5f374d8ec1dcdf25cfb9959f8ec357435774bc0d9', loop: true },
+  { context: 'arena', title: 'KungFu', assetId: 'PA-0454', runtimeEligible: true, fallbackTrack: 'arena', uri: 'audio/kungfu.mp3', sha256: '6634d45c914aa1066799f1a5f374d8ec1dcdf25cfb9959f8ec357435774bc0d9', loop: true },
+  { context: 'boss-rush', title: 'KungFu', assetId: 'PA-0454', runtimeEligible: true, fallbackTrack: 'arena', uri: 'audio/kungfu.mp3', sha256: '6634d45c914aa1066799f1a5f374d8ec1dcdf25cfb9959f8ec357435774bc0d9', loop: true },
+  { context: 'raid', title: 'KungFu', assetId: 'PA-0454', runtimeEligible: true, fallbackTrack: 'arena', uri: 'audio/kungfu.mp3', sha256: '6634d45c914aa1066799f1a5f374d8ec1dcdf25cfb9959f8ec357435774bc0d9', loop: true },
+  // Cipher/confirm: synth-only sting, no rendition.
+  { context: 'cipher', title: 'Cipher (synth)', assetId: 'SYNTH-CIPHER', runtimeEligible: false, fallbackTrack: 'cipher', uri: null, sha256: null, loop: false },
 ];
 
 export interface BackgroundSlot {
@@ -74,7 +87,7 @@ export function backgroundFor(context: BackgroundSlot['context']): BackgroundSlo
 }
 
 // --- Platinum Studioz startup/transition ident slot ---
-// Real 10s 720p rendition live 2026-12-14 (owner-uploaded) at
+// Real 10s 720p rendition (2026-12-16) at
 // public/video/platinum-studioz-startup.mp4, hash-pinned below; the
 // overlay plays it skippably and falls back to the logo on failure.
 export interface StartupSlot {
@@ -93,7 +106,7 @@ export const STARTUP_SLOT: StartupSlot = {
   assetId: null,
   runtimeEligible: true,
   uri: 'video/platinum-studioz-startup.mp4',
-  sha256: 'da9bfbd01aa54e9aa712e3857bd36aca3d89c4948d17e75f3016d36d88600956',
+  sha256: '8a1eaaa8fd6a703247fb7dc9ffc201b42c1962c186ca3401a0e5cc5c1f20d48f',
 };
 
 
@@ -171,9 +184,11 @@ export interface StartupOverlayModel {
   reason: 'already-seen' | 'reduced-motion' | 'data-saver' | 'low-power' | 'rendition-eligible' | 'no-eligible-rendition';
 }
 
-// Pure launch-overlay decision: once per session, skipped outright for
-// reduced motion or data-saver (saveData / 2g); video only for an
-// eligible, hash-pinned rendition, otherwise the logo/text fallback.
+// Legacy single-stage overlay decision (back-compat; the launch path is
+// launchSequenceModel below, which plays every cold launch incl. reload).
+// alreadySeen here is explicit caller input only, never read from
+// session storage by the launch path; video only for an eligible,
+// hash-pinned rendition, otherwise the logo/text fallback.
 export function startupOverlayModel({
   videoUri = startupVideoUri(),
   reducedMotion = false,
@@ -199,6 +214,139 @@ export function startupOverlayModel({
     : { show: true, mode: 'fallback', reason: 'no-eligible-rendition' };
 }
 
+// --- Launch sequence: Studioz ident -> 30s Logo 1 showcase -> title ---
+// Platinum 2026-12-16: straight into the ident on cold launch, preload
+// behind it, heavy WebGL/world build deferred until the ident ends,
+// title only when sequence done/skipped AND minimum-ready.
+// Reliability (same semantics as Fighting/Playfield/2D): plays on EVERY
+// cold launch, including a same-session reload. The only suppressions
+// are the player's settings opt-outs and an explicit title-return
+// marker: set ONLY by a reload-style exit-to-title immediately before
+// it reloads, consumed exactly once at boot, so pause/title return
+// never replays but the next plain reload does. In-app exit-to-title
+// (setTitleOpen/handleSelectMode, no reload) never re-invokes the
+// sequence and must NOT set the marker, or it would wrongly suppress
+// the next reload. LAUNCH_SESSION_KEY is a completion/bookkeeping
+// marker only -- written when the sequence shows, never read as a
+// suppressor (a stale flag from an older build must not suppress).
+export const LAUNCH_SESSION_KEY = 'sleeves-threejs.launch-sequence.v2';
+export const LAUNCH_TITLE_RETURN_KEY = 'sleeves-threejs.launch-title-return.v1';
+export interface LaunchMarkerStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+function defaultLaunchStorage(): LaunchMarkerStorage | null {
+  try { return typeof sessionStorage !== 'undefined' ? sessionStorage : null; } catch { return null; }
+}
+// Call immediately before a reload-style title return (none in this
+// game today: exit-to-title is in-app). Consumed exactly once at boot.
+export function markLaunchTitleReturn(storage: LaunchMarkerStorage | null = defaultLaunchStorage()): boolean {
+  try { storage?.setItem(LAUNCH_TITLE_RETURN_KEY, '1'); return true; } catch { return false; }
+}
+export function consumeLaunchTitleReturn(storage: LaunchMarkerStorage | null = defaultLaunchStorage()): boolean {
+  try {
+    const marked = storage?.getItem(LAUNCH_TITLE_RETURN_KEY) === '1';
+    if (marked) storage?.removeItem(LAUNCH_TITLE_RETURN_KEY);
+    return marked;
+  } catch { return false; }
+}
+export interface LaunchStage {
+  id: 'studioz' | 'showcase'; label: string; uri: string; poster: string;
+  sha256: string; posterSha256: string; maxMs: number; hasAudio: boolean;
+}
+export const LAUNCH_STAGES: LaunchStage[] = [
+  { id: 'studioz', label: 'Platinum Studioz startup', uri: 'video/platinum-studioz-startup.mp4',
+    poster: 'video/platinum-studioz-startup-poster.jpg',
+    sha256: '8a1eaaa8fd6a703247fb7dc9ffc201b42c1962c186ca3401a0e5cc5c1f20d48f',
+    posterSha256: '015bdca30c9bc7919c8a82bd137d70c2ed6ee0af754d4eb9921f5396e0bdfe98',
+    maxMs: 11500, hasAudio: true },
+  { id: 'showcase', label: 'The 5 Sleeves 30 second showcase',
+    uri: 'assets/showcase/the-5-sleeves-showcase-30s-logo.mp4',
+    poster: 'assets/showcase/showcase-30s-logo1-poster.jpg',
+    sha256: '478bb61eea967fa781259ca4c527d2c8838638aa8f904cc1a7ae3196a099fb30',
+    posterSha256: '109b4b9c8352d1d1359c3ca8bfc22abd1613800b2e838fa7429a66950f8ab5ab',
+    maxMs: 32000, hasAudio: true }, // silent video; Darkness Awaits preview track
+];
+export const LAUNCH_WATCHDOG = { canplayMs: 6000, stallMs: 6000, autoplayRejectMs: 6000 } as const;
+
+// Darkness Awaits UNDER the 30s preview (platinum 2026-12-16): the
+// showcase rendition is silent as authored, so the existing hash-pinned
+// Darkness Awaits rendition (PA-0395, same file as the story BGM cue)
+// plays synced to the preview video only -- never under the ident,
+// never as title/menu BGM, never looped, no synth substitute. It starts
+// at the preview's own clock (tap-for-sound mid-preview seeks to the
+// video position, it does not restart from 0), fades in, fades out over
+// the last seconds / on skip, and is stopped before Sakura Haze title
+// BGM may start, so the two never overlap. Muted autoplay: nothing is
+// audible until tap-for-sound (or the explicit Replay intro gesture)
+// enables ident + preview together, scaled by settings musicVolume and
+// gated by settings muted / launchPreviewMusic. Reduced-motion /
+// data-saver / low-power static mode forces no audio at all.
+export const LAUNCH_PREVIEW_AUDIO = {
+  title: 'Darkness Awaits',
+  assetId: 'PA-0395',
+  uri: 'audio/darkness-awaits.mp3',
+  sha256: '6f33028dae6315cda5d1f1474d1bbf4a7e03dd46fd19768df88853ab22ec90a3',
+  syncStage: 'showcase' as const,
+  startOffsetSeconds: 0,
+  previewOnly: true,
+  loop: false,
+  fadeInMs: 800,
+  fadeOutMs: 1500,
+  skipFadeMs: TRANSITION_FADE_MS,
+  driftToleranceSeconds: 0.35,
+  // Title handoff: Sakura Haze (menu cue) starts only after this track
+  // has faded/stopped; see App onDone guard (exactly once per launch).
+  titleTrackTitle: 'Sakura Haze',
+  titleTrackAssetId: 'PA-0397',
+} as const;
+
+/** Preview-audio volume envelope (0..1 before musicVolume scaling):
+ *  fade-in from the preview start, fade-out over the final fadeOutMs.
+ *  Pure so the checker can pin the shape without a browser. */
+export function launchPreviewAudioGain(videoSeconds: number, durationSeconds = 30): number {
+  if (!Number.isFinite(videoSeconds) || videoSeconds < 0) return 0;
+  const fadeIn = Math.min(1, (videoSeconds * 1000) / LAUNCH_PREVIEW_AUDIO.fadeInMs);
+  const remainingMs = (durationSeconds - videoSeconds) * 1000;
+  const fadeOut = remainingMs >= LAUNCH_PREVIEW_AUDIO.fadeOutMs
+    ? 1 : Math.max(0, remainingMs / LAUNCH_PREVIEW_AUDIO.fadeOutMs);
+  return Math.min(fadeIn, fadeOut);
+}
+
+/** Whether preview audio may sound at all: video mode only (static /
+ *  reduced-motion never forces audio), player enabled sound, settings
+ *  not muted, preview-music setting on, music volume above zero. */
+export function launchPreviewAudioAudible(input: {
+  mode: 'video' | 'static' | null; soundOn: boolean; muted: boolean;
+  launchPreviewMusic: boolean; musicVolume: number;
+}): boolean {
+  return input.mode === 'video' && input.soundOn && !input.muted
+    && input.launchPreviewMusic && input.musicVolume > 0;
+}
+export interface LaunchSequenceModel {
+  show: boolean; mode: 'video' | 'static' | null;
+  reason: 'title-return' | 'opted-out' | 'reduced-motion' | 'data-saver' | 'low-power' | 'cold-launch' | 'replay';
+  stages: Array<'studioz' | 'showcase'>;
+}
+export function launchSequenceModel({
+  titleReturn = false, force = false, launchIntro = true, launchShowcase = true,
+  reducedMotion = false, saveData = false, effectiveType = '', lowPower = false,
+}: {
+  titleReturn?: boolean; force?: boolean; launchIntro?: boolean; launchShowcase?: boolean;
+  reducedMotion?: boolean; saveData?: boolean; effectiveType?: string; lowPower?: boolean;
+} = {}): LaunchSequenceModel {
+  const stages = LAUNCH_STAGES
+    .filter((st) => (st.id === 'studioz' ? launchIntro !== false : launchShowcase !== false))
+    .map((st) => st.id);
+  if (!force && titleReturn) return { show: false, mode: null, reason: 'title-return', stages: [] };
+  if (!stages.length) return { show: false, mode: null, reason: 'opted-out', stages: [] };
+  if (reducedMotion) return { show: true, mode: 'static', reason: 'reduced-motion', stages };
+  if (saveData || /(^|-)2g$/.test(effectiveType)) return { show: true, mode: 'static', reason: 'data-saver', stages };
+  if (lowPower) return { show: true, mode: 'static', reason: 'low-power', stages };
+  return { show: true, mode: 'video', reason: force ? 'replay' : 'cold-launch', stages };
+}
+
 // Pure menu<->game transition detection for the fade veil.
 export function modeTransitionKind(
   prevMode: GameMode | null,
@@ -210,7 +358,57 @@ export function modeTransitionKind(
   return null;
 }
 
-export function bgmCueForMode(mode: GameMode): BgmCue {
+export const BGM_POLICY = Object.freeze({
+  version: '2026-12-16',
+  menu: Object.freeze({ context: 'menu', title: 'Sakura Haze', contexts: Object.freeze(['menu', 'title', 'pause', 'customizer']) }),
+  combat: Object.freeze({ context: 'fighting', title: 'KungFu', contexts: Object.freeze(['combat', 'tower', 'arena', 'boss', 'boss-rush', 'raid', 'fighting']) }),
+  dark: Object.freeze({ context: 'dark', title: 'Darkness Awaits', contexts: Object.freeze(['dark', 'preview-30s', 'kael', 'kael-temptation', 'dark-region', 'evil', 'dark-morality', 'horror', 'disaster-night']) }),
+  confirm: Object.freeze({ context: 'cipher', title: 'Synth confirm sting', contexts: Object.freeze(['confirm', 'level-up', 'eyecatch']) }),
+  genericExploreStory: 'synth-only-never-darkness-awaits',
+});
+// Curated core rotation (platinum 2026-12-16): games bundle ONLY this small
+// set so BGM is not repetitive without bloating download size. Budget:
+// <=17 MiB bundled music per game; loop edits 90-120s at 128kbps
+// (~1.4-1.9 MB/track). Current bundled renditions: Sakura Haze + KungFu +
+// Darkness Awaits = 8,839,315 B (8.43 MiB) where all three ship. Remaining
+// core tracks are rights platinum-confirmed (Tundra/group credits in the
+// catalogue registry) but NOT bundled until audition + loop edit + hash-pin.
+// Everything else in the catalogue is Guild-library / anime cue pool and
+// reaches games only as optional Guild-streamed extras (online, rights-
+// cleared delivery, cache-capped, never required offline). Excluded from
+// every pool: Find The Dragon Balls, Pinky N The Brain, long mixes.
+export const MUSIC_CORE_ROTATION = Object.freeze({
+  version: '2026-12-16',
+  maxBundledMusicMiB: 17,
+  renditionKbps: 128,
+  loopEditSeconds: Object.freeze([90, 120]),
+  rotation: 'context-pool shuffle-bag, no immediate repeat, crossfade on context change; dark/boss overrides; manual choice overrides auto',
+  streamedExtras: Object.freeze({ source: 'guild-music-library', bundled: false, requiresOnline: true, cacheCapMiB: 32, fallback: 'core-rotation' }),
+  tracks: Object.freeze([
+    { title: 'Sakura Haze', slot: 'menu', status: 'bundled-now' },
+    { title: 'KungFu', slot: 'combat', status: 'bundled-now' },
+    { title: 'Darkness Awaits', slot: 'dark', status: 'bundled-now' },
+    { title: 'Samurai Sword', slot: 'combat-alt-boss', status: 'pending-audition-loop-edit' },
+    { title: 'Cocktail Nightz', slot: 'town-hub', status: 'pending-audition-loop-edit' },
+    { title: 'Releasing Energy', slot: 'travel', status: 'pending-audition-loop-edit' },
+    { title: 'YoungMinds', slot: 'credits-emotional', status: 'pending-audition-loop-edit' }
+  ]),
+});
+
+export interface DarkBgmInput {
+  context?: string; region?: string; kael?: boolean; evil?: boolean;
+  darkMorality?: boolean; horror?: boolean; disasterNight?: boolean; preview?: boolean;
+}
+export function isDarkBgmContext(input: DarkBgmInput = {}): boolean {
+  return Boolean(input.preview || input.kael || input.evil || input.darkMorality
+    || input.horror || input.disasterNight
+    || ['dark', 'region-dark', 'dark-region'].includes(String(input.region || '').toLowerCase())
+    || (BGM_POLICY.dark.contexts as readonly string[]).includes(String(input.context || '').toLowerCase()));
+}
+export function bgmCueForMode(mode: GameMode, dark: DarkBgmInput = {}): BgmCue {
+  if (mode !== 'menu' && mode !== 'customizer' && isDarkBgmContext(dark)) {
+    return BGM_CUES.find((c) => c.context === 'dark') ?? BGM_CUES[0];
+  }
   return BGM_CUES.find((c) => c.context === mode) ?? BGM_CUES[0];
 }
 
@@ -257,6 +455,9 @@ export interface PresentationSettings {
   showFpsCounter: boolean;
   renderScale: number;
   /** Third-person camera distance/FOV (Studio mod camera.* tweaks land here). */
+  launchIntro: boolean; // Platinum Studioz ident on cold launch
+  launchShowcase: boolean; // 30s Logo 1 showcase after the ident
+  launchPreviewMusic: boolean; // Darkness Awaits under the 30s preview
   cameraDistance: number; // 3.5..11
   cameraFov: number; // 45..80
   /** In-memory only; stripped by sanitize/persistableSettings. */
@@ -286,6 +487,9 @@ export const DEFAULT_SETTINGS: PresentationSettings = {
   fpsCap: DEFAULT_FPS_SETTINGS.fpsCap,
   showFpsCounter: DEFAULT_FPS_SETTINGS.showFpsCounter,
   renderScale: DEFAULT_FPS_SETTINGS.renderScale,
+  launchIntro: true,
+  launchShowcase: true,
+  launchPreviewMusic: true,
   cameraDistance: 6.2,
   cameraFov: 60,
 };
@@ -296,7 +500,9 @@ function clampFinite(value: unknown, fallback: number, min: number, max: number)
     : fallback;
 }
 
-const SETTINGS_KEY = 'sleeves-threejs.presentation.v1';
+/** Legacy key; settings now live in the unified store
+ *  (sections.settings.presentation) and migrate from this key once. */
+export const SETTINGS_KEY = 'sleeves-threejs.presentation.v1';
 
 export function sanitizeSettings(raw: unknown): PresentationSettings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<PresentationSettings>;
@@ -322,6 +528,9 @@ export function sanitizeSettings(raw: unknown): PresentationSettings {
     touchLeftHanded: r.touchLeftHanded === true,
     ...sanitizePortedSettings(r),
     ...(() => { const f = sanitizeFpsSettings(r); return { fpsCap: f.fpsCap, showFpsCounter: f.showFpsCounter, renderScale: f.renderScale }; })(),
+    launchIntro: r.launchIntro !== false,
+    launchShowcase: r.launchShowcase !== false,
+    launchPreviewMusic: r.launchPreviewMusic !== false,
     cameraDistance: clampFinite(r.cameraDistance, DEFAULT_SETTINGS.cameraDistance, 3.5, 11),
     cameraFov: clampFinite(r.cameraFov, DEFAULT_SETTINGS.cameraFov, 45, 80),
   };
@@ -333,9 +542,31 @@ export function effectiveTouchUi(s: PresentationSettings, deviceHasTouch: boolea
   return deviceHasTouch;
 }
 
-export function loadSettings(): PresentationSettings {
+function defaultSettingsStorage(): UnifiedStorage | null {
+  return typeof localStorage !== 'undefined' ? localStorage : null;
+}
+
+// Last section revision seen per storage, so a plain saveSettings() call
+// is still guarded against overwriting a newer write. Callers holding
+// long-lived state (App) pass their own baseRevision explicitly.
+const settingsRevisionSeen = new WeakMap<object, number>();
+
+export interface LoadedSettings {
+  settings: PresentationSettings;
+  /** Unified section revision these settings were based on. */
+  revision: number;
+}
+
+export function loadSettingsWithRevision(
+  storage: UnifiedStorage | null | undefined = defaultSettingsStorage(),
+): LoadedSettings {
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null');
+    const read = readUnifiedSection(storage, 'settings.presentation');
+    if (read.status === 'corrupt' || read.status === 'future-version') {
+      // Fail-closed: defaults in memory, stored document untouched.
+      return { settings: { ...DEFAULT_SETTINGS }, revision: 0 };
+    }
+    const raw: unknown = read.data;
     const settings = sanitizeSettings(raw);
     // First run / pre-i18n save: no stored locale, so start from the
     // browser's preferred languages. Once saved (any settings change
@@ -356,10 +587,27 @@ export function loadSettings(): PresentationSettings {
       if (stored.renderScale === undefined) settings.renderScale = detected.renderScale;
       if (stored.quality === undefined) settings.quality = detected.quality;
     }
-    return settings;
+    let revision = read.revision;
+    if (read.source === 'legacy') {
+      // One-time migration of the *effective* settings (detected locale /
+      // FPS fields included, so they are not re-detected differently on
+      // the next load) into the unified document; legacy key removed.
+      const migrated = writeUnifiedSection(
+        storage, 'settings.presentation', persistableSettings(settings),
+        { baseRevision: 0 });
+      if (migrated.ok) revision = migrated.revision;
+    }
+    if (storage) settingsRevisionSeen.set(storage, revision);
+    return { settings, revision };
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return { settings: { ...DEFAULT_SETTINGS }, revision: 0 };
   }
+}
+
+export function loadSettings(
+  storage: UnifiedStorage | null | undefined = defaultSettingsStorage(),
+): PresentationSettings {
+  return loadSettingsWithRevision(storage).settings;
 }
 
 /** Settings as they may be persisted: overlay keys revert to base. */
@@ -368,12 +616,48 @@ export function persistableSettings(s: PresentationSettings): PresentationSettin
   return sanitizeSettings({ ...s, ...s.modOverlay.base, modOverlay: undefined });
 }
 
-export function saveSettings(s: PresentationSettings): void {
-  try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(persistableSettings(s)));
-  } catch {
-    /* quota/private mode: settings simply don't persist */
+export interface SaveSettingsResult {
+  settings: PresentationSettings;
+  revision: number;
+  persisted: boolean;
+  /** True when a newer stored write won and this older copy was refused. */
+  stale: boolean;
+}
+
+/**
+ * Persist settings into the unified store. A copy based on an older
+ * revision than the stored section never overwrites the newer write:
+ * the stored settings are returned instead so the caller can re-sync.
+ * Quota/private mode and corrupt/future documents simply don't persist.
+ */
+export function saveSettingsWithRevision(
+  s: PresentationSettings,
+  options: { storage?: UnifiedStorage | null; baseRevision?: number } = {},
+): SaveSettingsResult {
+  const storage = options.storage === undefined
+    ? defaultSettingsStorage() : options.storage;
+  const safe = persistableSettings(s);
+  const baseRevision = options.baseRevision
+    ?? (storage ? settingsRevisionSeen.get(storage) : undefined);
+  const result = writeUnifiedSection(storage, 'settings.presentation', safe, {
+    baseRevision,
+  });
+  if (result.ok) {
+    if (storage) settingsRevisionSeen.set(storage, result.revision);
+    return { settings: safe, revision: result.revision, persisted: true, stale: false };
   }
+  if (result.reason === 'stale-revision' || result.reason === 'older-timestamp') {
+    if (storage) settingsRevisionSeen.set(storage, result.revision);
+    return {
+      settings: sanitizeSettings(result.data),
+      revision: result.revision, persisted: false, stale: true,
+    };
+  }
+  return { settings: safe, revision: baseRevision ?? 0, persisted: false, stale: false };
+}
+
+export function saveSettings(s: PresentationSettings): PresentationSettings {
+  return saveSettingsWithRevision(s).settings;
 }
 
 export function effectiveScreenShake(s: PresentationSettings): boolean {
@@ -436,7 +720,7 @@ export function dailyChallenge(date = new Date()): { date: string; id: string; t
 export interface CodexEntry { id: string; category: string; title: string; body: string }
 
 export const CODEX: CodexEntry[] = [
-  { id: 'ajaye', category: 'People', title: 'Ajaye', body: 'Sixteen, charcoal layers, the green Sleeve on his left forearm only.' },
+  { id: 'ajaye', category: 'People', title: 'Ajaye', body: 'Sixteen, charcoal layers, the blue Sleeve on his left forearm only.' },
   { id: 'cipher', category: 'People', title: 'Cipher', body: 'Holographic blue ally with long braids and gold hoops. Not a domain, and not a copy.' },
   { id: 'sensei', category: 'People', title: 'Sensei', body: 'Mentor of the settlement; keeper of the old forms.' },
   { id: 'domains', category: 'Domains', title: 'Four Domains', body: 'Wind, Water, Earth and Fire — Gale Push, Tide Snare, Bulwark, Ember Lance. There is no fifth domain.' },
@@ -444,4 +728,5 @@ export const CODEX: CodexEntry[] = [
   { id: 'collapse', category: 'World', title: 'After the Collapse', body: '2036, five years after the collapse. The towers hold the sector together.' },
   { id: 'scanner', category: 'World', title: 'Cipher Scanner', body: 'Locked until the story bond with Cipher and Sleeve ownership — both, always.' },
   { id: 'dark', category: 'Domains', title: 'Dark', body: 'A Darkness-spirit identity adjacent to Cipher. Not a domain.' },
+  { id: 'consent-mark', category: 'World', title: 'The Consent Mark', body: 'An old mark under newer tower branding. Keeper custom says a Sleeve is asked, never ordered — engineering or manners, nobody living can prove.' },
 ];

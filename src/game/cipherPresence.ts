@@ -7,15 +7,20 @@
 // engine and the Cipher Scanner lock copy (presentation.ts CODEX). This
 // module is the pure, deterministic presence model the renderer can drive.
 //
-// Canon held: Cipher is a distinct allied NON-PLAYABLE presence — not a
-// domain, not a faction, not a player unlock. Its first genuine
+// Canon held: Cipher is a spirit turned AI, exclusively bonded to Ajaye —
+// not a domain, not a faction, not a player unlock or player bond. Dark is
+// likewise Kael's alone. Its first genuine
 // communication is story-gated around first tower activation, so before
 // that link the presence is unlabelled foreshadow only: it never speaks,
 // explains lore, or reveals intent/memory. Light, rings and fragments.
 
+import { validateAjayeScannerGrant } from './morality';
+
 export const CIPHER_CANON = Object.freeze({
   playable: false,
   domain: null,
+  holderId: 'ajaye',
+  playerBond: false,
   labelledAfter: 'first-tower-link',
   speaksBeforeFirstTower: false,
 } as const);
@@ -305,7 +310,7 @@ export const CIPHER_ACQUISITION_PAGES = Object.freeze([
     id: 'cipher-bond',
     title: 'THE BOND',
     body: Object.freeze([
-      'When Ajaye reaches for it, the dormant hardware responds. A green light travels across its surface; the Sleeve closes around his left forearm and locks into place.',
+      'When Ajaye reaches for it, the dormant hardware responds. A blue light travels across its surface; the Sleeve closes around his left forearm and locks into place.',
       'For a moment there is only a pulse against his skin — not a voice, not an answer. Whatever has joined with him is still incomplete.',
     ]),
   }),
@@ -330,9 +335,14 @@ export function cipherTowerResponsePulse(elapsed: number): number {
   return Math.pow(Math.max(0, Math.sin(progress * Math.PI * 6)), 2) * (1 - progress);
 }
 
-/** Tactical readout is an acquired relic function, not a weapon slot. */
+/** Tactical readout is Ajaye-granted only (morality.ts grant naming the
+ * holder); aiming/target alone never suffice and no player bond exists. */
 export function canUseCipherScan({
-  acquired = false, aiming = false, target = null,
-}: { acquired?: boolean; aiming?: boolean; target?: unknown } = {}): boolean {
-  return acquired === true && aiming === true && target != null;
+  scannerGrant = null, holderId = null, aiming = false, target = null,
+}: {
+  scannerGrant?: unknown; holderId?: string | null;
+  aiming?: boolean; target?: unknown;
+} = {}): boolean {
+  return validateAjayeScannerGrant(scannerGrant, holderId ?? '')
+    && aiming === true && target != null;
 }

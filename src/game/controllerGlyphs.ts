@@ -17,26 +17,30 @@ import {
   type Bindings,
 } from './bindings';
 
-export type ControllerFamily = 'xbox' | 'playstation' | 'generic';
+export type ControllerFamily = 'xbox' | 'playstation' | 'nintendo' | 'generic';
 
 export const CONTROLLER_FAMILY_LABELS: Record<ControllerFamily, string> = {
   xbox: 'Xbox controller',
   playstation: 'PlayStation controller',
+  nintendo: 'Nintendo controller',
   generic: 'Controller',
 };
 
 /**
  * Detect family from a Gamepad.id. Chrome/Firefox ids embed the USB
  * vendor/product ("Vendor: 045e" = Microsoft, "054c" = Sony) and often a
- * marketing name; Safari ids are bare names. Anything unrecognised —
- * including Nintendo pads, whose A/B positions swap vs standard mapping —
- * falls back to generic numbered buttons rather than wrong glyphs.
+ * marketing name; Safari ids are bare names. Nintendo pads are matched
+ * only on an explicit Nintendo/Switch/Joy-Con name or vendor 057e (a bare
+ * "Pro Controller" stays generic) and labelled positionally, since their
+ * A/B sit swapped vs Xbox. Anything else unrecognised falls back to
+ * generic numbered buttons rather than wrong glyphs.
  */
 export function detectControllerFamily(gamepadId: unknown): ControllerFamily {
   const id = String(gamepadId ?? '').toLowerCase();
   if (!id) return 'generic';
   if (/xbox|xinput|microsoft|vendor:\s*045e/.test(id)) return 'xbox';
   if (/dualsense|dualshock|playstation|sony|vendor:\s*054c/.test(id)) return 'playstation';
+  if (/nintendo|switch|joy-?con|vendor:\s*057e/.test(id)) return 'nintendo';
   return 'generic';
 }
 
@@ -89,9 +93,34 @@ const PLAYSTATION_BUTTONS: readonly ButtonName[] = Object.freeze([
   { glyph: 'Touchpad', name: 'Touchpad' },
 ]);
 
+const NINTENDO_BUTTONS: readonly ButtonName[] = Object.freeze([
+  // Standard mapping is positional: button 0 is the bottom face button,
+  // which is B on Nintendo pads (A is right / button 1) — labelling by
+  // position keeps prompts correct instead of falling back to generic.
+  { glyph: 'B', name: 'B button' },
+  { glyph: 'A', name: 'A button' },
+  { glyph: 'Y', name: 'Y button' },
+  { glyph: 'X', name: 'X button' },
+  { glyph: 'L', name: 'L button' },
+  { glyph: 'R', name: 'R button' },
+  { glyph: 'ZL', name: 'ZL trigger' },
+  { glyph: 'ZR', name: 'ZR trigger' },
+  { glyph: '−', name: 'Minus button' },
+  { glyph: '+', name: 'Plus button' },
+  { glyph: 'L stick', name: 'Left stick click' },
+  { glyph: 'R stick', name: 'Right stick click' },
+  { glyph: 'D-pad ↑', name: 'D-pad up' },
+  { glyph: 'D-pad ↓', name: 'D-pad down' },
+  { glyph: 'D-pad ←', name: 'D-pad left' },
+  { glyph: 'D-pad →', name: 'D-pad right' },
+  { glyph: 'HOME', name: 'HOME button' },
+  { glyph: 'Capture', name: 'Capture button' },
+]);
+
 const FAMILY_BUTTONS: Record<Exclude<ControllerFamily, 'generic'>, readonly ButtonName[]> = {
   xbox: XBOX_BUTTONS,
   playstation: PLAYSTATION_BUTTONS,
+  nintendo: NINTENDO_BUTTONS,
 };
 
 function isButtonIndex(value: unknown): value is number {

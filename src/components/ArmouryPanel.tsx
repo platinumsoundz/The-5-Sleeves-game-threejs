@@ -9,6 +9,7 @@ import {
   type ArmourSlot, type ArmourSort, type ArmourState,
 } from '../game/armourAccessories';
 import { RARITY_LIST, type RarityId } from '../game/rarity';
+import { consentSurfaceForShopItem } from '../game/morality';
 import { RarityTag, rarityFrameStyle } from './RarityTag';
 import { UnityBackground } from './UnityBackground';
 import { useFocusTrap } from './accessibility';
@@ -16,8 +17,19 @@ import { useFocusTrap } from './accessibility';
 interface ArmouryPanelProps {
   state: ArmourState;
   level: number;
-  /** Shard balance; prices use the Shard tier table (never converted). */
+  /** Shard balance; tier-table base prices pass through the morality
+   *  till below (in-game Shards only, never converted/paid balance). */
   balance: number;
+  /** Region/morality till quote (engine.shopTill) — display = debit,
+   *  same single quote source as the Supply Shop. Absent (engine not
+   *  ready) falls back to the flat tier price, as the shop modal does. */
+  priceFor?: (basePrice: number, side: 'buy' | 'sell') => number;
+  tillLabel?: string;
+  /** Spirit-consent gate for premium (rare+) stock
+   *  (engine.spiritConsentGate('shop-premium')). Essential
+   *  common/uncommon stock and selling always trade — no soft-lock,
+   *  willTrade always; a light deed restores consent. */
+  premiumGate?: { allowed: boolean; reason: string };
   onChange: (state: ArmourState, balance: number) => void;
   onClose: () => void;
 }
@@ -29,12 +41,22 @@ type Tab = 'owned' | 'shop' | 'catalogue';
  * enchantments and sockets, shop stock, equip/unequip, buy/sell. Pure
  * presentation over game/armourAccessories.ts — the host owns state/save.
  * Canon note is printed in-panel: domains are flavour only, Dark is a
- * Darkness-spirit identity, Cipher is never an item, no piece grants a
+ * Darkness-spirit identity (spirit-AI, Kael only), Cipher (spirit-AI,
+ * Ajaye only) is never an item, no piece grants a
  * Sleeve, and active enchantments cost finite energy/stamina.
  */
 export const ArmouryPanel: React.FC<ArmouryPanelProps> = ({
-  state, level, balance, onChange, onClose,
+  state, level, balance, onChange, onClose, priceFor, tillLabel, premiumGate,
 }) => {
+  const till = (basePrice: number, side: 'buy' | 'sell') =>
+    priceFor ? priceFor(basePrice, side) : basePrice;
+  const buyPrice = (item: (typeof ARMOUR_ITEMS)[number]) =>
+    till(armourShardPrice(item), 'buy');
+  const sellPrice = (item: (typeof ARMOUR_ITEMS)[number]) =>
+    till(armourShardSellPrice(item), 'sell');
+  const premiumWithheld = (item: (typeof ARMOUR_ITEMS)[number]) =>
+    consentSurfaceForShopItem(item) === 'shop-premium'
+    && premiumGate !== undefined && !premiumGate.allowed;
   const [tab, setTab] = useState<Tab>('owned');
   const [slot, setSlot] = useState<ArmourSlot | 'all'>('all');
   const [rarity, setRarity] = useState<RarityId | 'all'>('all');
@@ -82,8 +104,9 @@ export const ArmouryPanel: React.FC<ArmouryPanelProps> = ({
             <p className="mt-1 max-w-xl text-xs leading-relaxed text-zinc-300">
               Twelve slots from head to charm. Rarity is colour and label together.
               Wind, Water, Earth and Fire are flavour and field-kit synergy only —
-              no piece grants a Sleeve, Dark is a Darkness-spirit identity (never a
-              fifth domain), Cipher is never an item, and active enchantments cost
+              no piece grants a Sleeve, Dark is a Darkness-spirit identity (spirit-AI,
+              Kael only, never a fifth domain or selectable element), Cipher is never an item
+              (spirit-AI, bonded to Ajaye only), and active enchantments cost
               finite energy and stamina. Mythic pieces are loot-only, never sold.
               Balance: {balance} Shards · Level {level}. In Story, hold [;] or the touch BLOCK button to guard (halves a blow, fires on-block enchantments); worn bonuses apply immediately and are never baked into your checkpoint save.
             </p>
@@ -94,6 +117,14 @@ export const ArmouryPanel: React.FC<ArmouryPanelProps> = ({
               {bonuses.synergy.map((s) => ` · ${s.key} synergy x${s.pieces}`).join('')}
               {abilities.length ? ` · ${abilities.length} active enchantments` : ''}
             </p>
+            {tillLabel && (
+              <p className="mt-1 text-xs text-amber-200" data-armoury-till>
+                {tillLabel} · Armoury prices follow your standing and region;
+                the till always trades. Premium (rare+) stock waits while your
+                spirit withholds consent — essential stock and selling always
+                trade, and a light deed restores consent.
+              </p>
+            )}
           </div>
           <button type="button" onClick={onClose} aria-label="Close armoury" className="sleeves-chip">
             <X className="h-4 w-4" />
@@ -247,24 +278,34 @@ export const ArmouryPanel: React.FC<ArmouryPanelProps> = ({
                   )}
                   {!card.owned && tab === 'shop' && (
                     <button
-                      type="button" className="sleeves-chip"
-                      disabled={balance < armourShardPrice(item)}
+                      type="button" className="sleeves-chip min-h-11"
+                      disabled={balance < buyPrice(item) || premiumWithheld(item)}
+                      aria-label={premiumWithheld(item)
+                        ? `Buy ${item.name} waits — ${premiumGate?.reason}`
+                        : `Buy ${item.name} for ${buyPrice(item)} Shards`}
                       onClick={() => act(buyArmour(state, item.id, {
-                        balance, price: armourShardPrice(item),
+                        balance, price: buyPrice(item),
                       }))}
                     >
-                      Buy · {armourShardPrice(item)} Shards
+                      ◆ Buy · {buyPrice(item)} Shards
+                      {premiumWithheld(item) ? ' · consent withheld' : ''}
                     </button>
                   )}
                   {card.owned && (
                     <button
-                      type="button" className="sleeves-chip"
+                      type="button" className="sleeves-chip min-h-11"
+                      aria-label={`Sell ${item.name} for ${sellPrice(item)} Shards`}
                       onClick={() => act(sellArmour(state, item.id, {
-                        balance, price: armourShardSellPrice(item),
+                        balance, price: sellPrice(item),
                       }))}
                     >
-                      Sell · {armourShardSellPrice(item)} Shards
+                      ◆ Sell · {sellPrice(item)} Shards
                     </button>
+                  )}
+                  {!card.owned && tab === 'shop' && premiumWithheld(item) && (
+                    <span className="text-[11px] text-amber-300" role="status">
+                      {premiumGate?.reason}
+                    </span>
                   )}
                   {canSocket && (
                     <button

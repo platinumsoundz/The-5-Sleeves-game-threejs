@@ -84,7 +84,13 @@ check(host.localIntent({ version: 1, type: 'chat', text: '<b>x</b>' }).ok
   && !host.view().chat.at(-1).text.includes('<'), 'chat markup stripped');
 
 // Display gift guest -> host, persisted local-first, claim, no credits.
+// Morality deed hook: only the host-confirmed receipt carries the
+// entry id (exactly-once scope); the click itself records nothing.
+const sentEntryIds = [];
+guest.onGiftSent = (entryId) => sentEntryIds.push(entryId);
 guest.gift('host', 'tide-lantern');
+check(sentEntryIds.length === 1 && /^peer-gift-/.test(sentEntryIds[0]),
+  'gift_sent receipt carries host-minted entry id for deed hook');
 check(/display only/.test(guest.notice || ''), 'gift sent notice is display-only');
 // Host receives via onGift in UI; here verify routing + cap + unknown.
 let hostGift = null;
@@ -94,6 +100,12 @@ check(hostGift?.giftName === 'Gale Kite' && hostGift.displayOnly === true,
 'gift routed to host with catalogue name');
 guest.gift('host', 'credits-999');
 check(/unknown-gift/.test(guest.notice || ''), 'credit gift refused by host');
+check(sentEntryIds.length === 2, 'refused gift fires no deed receipt');
+const hostSent = host.localIntent({
+  version: 1, type: 'gift', toId: host.view().members.find((x) => x.name === 'Rin').id,
+  giftId: 'tide-lantern' });
+check(hostSent.ok && /^peer-gift-/.test(hostSent.entryId || ''),
+  'host local gift returns entry id only on confirmed send');
 const received = m.receivePeerGift(m.sanitizePeerGiftInbox(null), hostGift);
 check(received.ok && !received.duplicate, 'gift received into local inbox');
 check(m.receivePeerGift(received.inbox, hostGift).duplicate === true,
