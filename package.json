@@ -19,6 +19,7 @@
     "check:field-tools": "node scripts/check-field-tools.mjs",
     "check:field-chain": "node scripts/check-field-chain.mjs",
     "check:save-tiers": "node scripts/check-save-tiers.mjs",
+    "check:token-catalogue": "node scripts/check-token-catalogue.mjs",
     "check:armour-world": "node scripts/check-armour-world.mjs",
     "check:peer-coop": "node scripts/check-peer-coop.mjs",
     "check:social-daily": "node scripts/check-social-daily.mjs",
@@ -82,7 +83,8 @@
     "check:unlock-banking": "node scripts/check-unlock-banking.mjs",
     "check:local-shell-commits": "node scripts/check-local-shell-commits.mjs",
     "check:social-daily-record-commits": "node scripts/check-social-daily-record-commits.mjs",
-    "check:cap-waste-parity": "node scripts/check-cap-waste-parity.mjs"
+    "check:cap-waste-parity": "node scripts/check-cap-waste-parity.mjs",
+    "check:record-slot-commits": "node scripts/check-record-slot-commits.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.475.0",

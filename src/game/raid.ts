@@ -378,15 +378,49 @@ export function isRaidSave(value: unknown): boolean {
     && !Array.isArray((value as { raids?: unknown }).raids);
 }
 
-export function loadRaidRecords(): RaidRecords {
-  try { return sanitizeRaidRecords(JSON.parse(localStorage.getItem(RAID_KEY) ?? 'null')); }
-  catch { return { scope: 'local-device', raids: {} }; }
+export interface RaidRecordsStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
 }
 
-export function saveRaidRecords(records: RaidRecords): void {
-  try { localStorage.setItem(RAID_KEY, JSON.stringify(sanitizeRaidRecords(records))); }
-  catch { /* quota/private mode: records simply don't persist */ }
+export function loadRaidRecords(storage: Pick<Storage, 'getItem'> = localStorage): RaidRecords {
+  try { return sanitizeRaidRecords(JSON.parse(storage.getItem(RAID_KEY) ?? 'null')); }
+  catch { return sanitizeRaidRecords(null); }
 }
+
+/** False on quota/private mode or a silent no-op write (read-back). */
+export function saveRaidRecords(s: RaidRecords, storage: RaidRecordsStorage = localStorage): boolean {
+  try {
+    const text = JSON.stringify(sanitizeRaidRecords(s));
+    storage.setItem(RAID_KEY, text);
+    return storage.getItem(RAID_KEY) === text;
+  } catch { return false; }
+}
+
+export function raidRecordsStatesEqual(a: RaidRecords, b: RaidRecords): boolean {
+  return JSON.stringify(sanitizeRaidRecords(a)) === JSON.stringify(sanitizeRaidRecords(b));
+}
+
+export type RaidRecordsCommitStatus = 'saved' | 'stale' | 'write-failed';
+
+/** One change as a transaction: a stale tab refuses and hands back the
+ *  stored slot instead of erasing another tab's progress; a failed or
+ *  silent write hands back `base`, so nothing is announced as banked
+ *  when a reload would lose it. Host adopts `state` in every outcome
+ *  (and may replay its one real event onto a stale slot once). */
+export function commitRaidRecordsChange({ base, next, storage }: {
+  base: RaidRecords;
+  next: RaidRecords;
+  storage?: RaidRecordsStorage;
+}): { status: RaidRecordsCommitStatus; state: RaidRecords } {
+  const stored = loadRaidRecords(storage);
+  if (!raidRecordsStatesEqual(stored, base)) return { status: 'stale', state: stored };
+  if (!saveRaidRecords(next, storage)) {
+    return { status: 'write-failed', state: sanitizeRaidRecords(base) };
+  }
+  return { status: 'saved', state: sanitizeRaidRecords(next) };
+}
+
 
 export function resetRaidRecords(): RaidRecords {
   return { scope: 'local-device', raids: {} };

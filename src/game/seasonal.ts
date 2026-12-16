@@ -147,14 +147,49 @@ export function sanitizeSeasonal(raw: unknown): SeasonalState {
   };
 }
 
-export function loadSeasonal(): SeasonalState {
-  try { return sanitizeSeasonal(JSON.parse(localStorage.getItem(KEY) ?? 'null')); }
+export interface SeasonalStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+export function loadSeasonal(storage: Pick<Storage, 'getItem'> = localStorage): SeasonalState {
+  try { return sanitizeSeasonal(JSON.parse(storage.getItem(KEY) ?? 'null')); }
   catch { return sanitizeSeasonal(null); }
 }
 
-export function saveSeasonal(s: SeasonalState): void {
-  try { localStorage.setItem(KEY, JSON.stringify(sanitizeSeasonal(s))); } catch { /* quota/private */ }
+/** False on quota/private mode or a silent no-op write (read-back). */
+export function saveSeasonal(s: SeasonalState, storage: SeasonalStorage = localStorage): boolean {
+  try {
+    const text = JSON.stringify(sanitizeSeasonal(s));
+    storage.setItem(KEY, text);
+    return storage.getItem(KEY) === text;
+  } catch { return false; }
 }
+
+export function seasonalStatesEqual(a: SeasonalState, b: SeasonalState): boolean {
+  return JSON.stringify(sanitizeSeasonal(a)) === JSON.stringify(sanitizeSeasonal(b));
+}
+
+export type SeasonalCommitStatus = 'saved' | 'stale' | 'write-failed';
+
+/** One change as a transaction: a stale tab refuses and hands back the
+ *  stored slot instead of erasing another tab's progress; a failed or
+ *  silent write hands back `base`, so nothing is announced as banked
+ *  when a reload would lose it. Host adopts `state` in every outcome
+ *  (and may replay its one real event onto a stale slot once). */
+export function commitSeasonalChange({ base, next, storage }: {
+  base: SeasonalState;
+  next: SeasonalState;
+  storage?: SeasonalStorage;
+}): { status: SeasonalCommitStatus; state: SeasonalState } {
+  const stored = loadSeasonal(storage);
+  if (!seasonalStatesEqual(stored, base)) return { status: 'stale', state: stored };
+  if (!saveSeasonal(next, storage)) {
+    return { status: 'write-failed', state: sanitizeSeasonal(base) };
+  }
+  return { status: 'saved', state: sanitizeSeasonal(next) };
+}
+
 
 /** Ensure baseline belongs to this window; a new window re-baselines. */
 export function ensureBaseline(state: SeasonalState, win: SeasonalWindow, stats: PlayerStats): SeasonalState {

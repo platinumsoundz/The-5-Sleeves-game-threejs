@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { PlayerStats } from '../types/game';
 import {
-  claimSeasonal, ensureBaseline, loadSeasonal, saveSeasonal, seasonalComplete,
-  seasonalDateLabel, seasonalProgress, seasonalWindow, type SeasonalState,
+  claimSeasonal, commitSeasonalChange, ensureBaseline, loadSeasonal,
+  seasonalComplete, seasonalDateLabel, seasonalProgress, seasonalWindow,
+  type SeasonalState,
 } from '../game/seasonal';
 
 /**
@@ -19,6 +20,7 @@ export const SeasonalEventCard: React.FC<{
 }> = ({ stats, compact, inline = false, onBadgesChange }) => {
   const [open, setOpen] = useState(inline);
   const [state, setState] = useState<SeasonalState>(() => loadSeasonal());
+  const [saveNotice, setSaveNotice] = useState('');
   const [now, setNow] = useState(() => new Date());
   const win = useMemo(() => seasonalWindow(now), [now]);
 
@@ -34,8 +36,20 @@ export const SeasonalEventCard: React.FC<{
   useEffect(() => {
     setState((prev) => {
       const next = ensureBaseline(prev, win, stats);
-      if (next !== prev) saveSeasonal(next);
-      return next;
+      if (next === prev) return prev;
+      // Transactional: never erase another tab's claim/badge with a
+      // stale baseline; replay the baseline onto the stored slot once.
+      let commit = commitSeasonalChange({ base: prev, next });
+      if (commit.status === 'stale') {
+        const replayed = ensureBaseline(commit.state, win, stats);
+        commit = replayed === commit.state
+          ? { status: 'saved', state: commit.state }
+          : commitSeasonalChange({ base: commit.state, next: replayed });
+      }
+      if (commit.status !== 'saved') {
+        setSaveNotice('Seasonal progress could not be kept on this device (storage unavailable).');
+      }
+      return commit.state;
     });
     // Baseline only depends on the window instance, not live stats.
   }, [win.instance, win.active]);
@@ -49,8 +63,17 @@ export const SeasonalEventCard: React.FC<{
   const claim = () => {
     setState((prev) => {
       const next = claimSeasonal(prev, win, stats);
-      if (next !== prev) saveSeasonal(next);
-      return next;
+      if (next === prev) return prev;
+      let commit = commitSeasonalChange({ base: prev, next });
+      if (commit.status === 'stale') {
+        const replayed = claimSeasonal(commit.state, win, stats);
+        commit = replayed === commit.state
+          ? { status: 'saved', state: commit.state }
+          : commitSeasonalChange({ base: commit.state, next: replayed });
+      }
+      setSaveNotice(commit.status === 'saved' ? ''
+        : 'Badge claim could not be kept on this device (storage unavailable) — try again.');
+      return commit.state;
     });
   };
 
@@ -99,6 +122,7 @@ export const SeasonalEventCard: React.FC<{
                 : win.active
                   ? `Finish all objectives to earn the ${win.event.badge} badge.`
                   : 'Objectives unlock when the festival begins — no early progress.'}
+            {saveNotice && <span> {saveNotice}</span>}
             {complete && !claimed && (
               <button type="button" className="sleeves-chip sleeves-chip-active" onClick={claim}>
                 Claim {win.event.badge} badge

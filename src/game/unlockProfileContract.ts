@@ -290,3 +290,7 @@ export const UNLOCK_PROFILE_DESCRIPTOR: UnlockProfileDescriptor = descriptor('sl
     { id: 'first-quest', title: 'First Thread' },
     { id: 'tower-entered', title: 'Into the First Tower' },
   ]);
+
+// Token catalogue (Slice C games 2026-12-16): own + shared cosmetic items,
+// fail-closed server entitlement, endpoint null. See tokenCatalogue.ts.
+export * from './tokenCatalogue';

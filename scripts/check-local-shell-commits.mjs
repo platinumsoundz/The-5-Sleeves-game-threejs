@@ -119,8 +119,8 @@ const silentStorage = (inner) => ({ getItem: (k) => inner.getItem(k), setItem: (
   const hub = src('src/components/MinigamesHub.tsx');
   check(hub.includes('This cast was not banked') && hub.includes('hubNotice'),
     'Minigames hub never announces an unbanked cast/reset as saved');
-  check(src('public/sw.js').includes("const VERSION = 'v13'"),
-    'service worker cache bumped to v13');
+  check(src('public/sw.js').includes("const VERSION = 'v15'"),
+    'service worker cache bumped to v15');
 }
 
 console.log(`\n${n}/${n} local-shell commit checks passed`);

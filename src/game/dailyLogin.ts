@@ -98,6 +98,11 @@ export function isDailyLoginSave(value: unknown): boolean {
     && typeof r.totalClaims === 'number' && Number.isFinite(r.totalClaims) && r.totalClaims >= 0;
 }
 
+export interface DailyLoginStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
 export function loadDailyLogin(storage: Pick<Storage, 'getItem'> = localStorage): DailyLoginState {
   try {
     return sanitizeDailyLogin(JSON.parse(storage.getItem(DAILY_LOGIN_STORAGE_KEY) ?? 'null'));
@@ -108,15 +113,41 @@ export function loadDailyLogin(storage: Pick<Storage, 'getItem'> = localStorage)
 
 export function saveDailyLogin(
   state: DailyLoginState,
-  storage: Pick<Storage, 'setItem'> = localStorage,
+  storage: DailyLoginStorage = localStorage,
 ): boolean {
   try {
-    storage.setItem(DAILY_LOGIN_STORAGE_KEY, JSON.stringify(sanitizeDailyLogin(state)));
-    return true;
+    const text = JSON.stringify(sanitizeDailyLogin(state));
+    storage.setItem(DAILY_LOGIN_STORAGE_KEY, text);
+    return storage.getItem(DAILY_LOGIN_STORAGE_KEY) === text;
   } catch {
-    return false; // quota/private mode: streak simply does not persist
+    return false; // quota/private mode/silent write: streak does not persist
   }
 }
+
+export function dailyLoginStatesEqual(a: DailyLoginState, b: DailyLoginState): boolean {
+  return JSON.stringify(sanitizeDailyLogin(a)) === JSON.stringify(sanitizeDailyLogin(b));
+}
+
+export type DailyLoginCommitStatus = 'saved' | 'stale' | 'write-failed';
+
+/** One change as a transaction: a stale tab refuses and hands back the
+ *  stored slot instead of erasing another tab's progress; a failed or
+ *  silent write hands back `base`, so nothing is announced as banked
+ *  when a reload would lose it. Host adopts `state` in every outcome
+ *  (and may replay its one real event onto a stale slot once). */
+export function commitDailyLoginChange({ base, next, storage }: {
+  base: DailyLoginState;
+  next: DailyLoginState;
+  storage?: DailyLoginStorage;
+}): { status: DailyLoginCommitStatus; state: DailyLoginState } {
+  const stored = loadDailyLogin(storage);
+  if (!dailyLoginStatesEqual(stored, base)) return { status: 'stale', state: stored };
+  if (!saveDailyLogin(next, storage)) {
+    return { status: 'write-failed', state: sanitizeDailyLogin(base) };
+  }
+  return { status: 'saved', state: sanitizeDailyLogin(next) };
+}
+
 
 export function rewardForStreak(streak: number): DailyLoginReward {
   const day = ((Math.max(1, Math.floor(streak)) - 1) % DAILY_LOGIN_REWARDS.length) + 1;

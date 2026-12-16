@@ -13,8 +13,8 @@ import {
   type SocialDailyCommitStatus, type SocialDailyResult, type SocialDailyState,
 } from '../game/socialDaily';
 import {
-  PeerPartyHost, acceptPeerInvite, claimPeerGift, loadPeerGiftInbox,
-  receivePeerGift, savePeerGiftInbox,
+  PeerPartyHost, acceptPeerInvite, claimPeerGift, commitPeerGiftInboxChange,
+  loadPeerGiftInbox, receivePeerGift,
   type PeerGiftInbox, type PeerPartyGuest, type PeerPartyView,
 } from '../game/peerCoop';
 import { peerGiftDeedScope, recordWorldDeedToStorage } from '../game/moralityWorldEvents';
@@ -93,10 +93,18 @@ const PeerPartyPanel: React.FC<{ playerName: string }> = ({ playerName }) => {
   const wireHost = (next: PeerPartyHost) => {
     next.onChange = (party) => { setView(party); };
     next.onGift = (entry) => {
-      const result = receivePeerGift(loadPeerGiftInbox(), entry);
+      const stored = loadPeerGiftInbox();
+      const result = receivePeerGift(stored, entry);
       if (result.ok && !result.duplicate) {
-        setInbox(savePeerGiftInbox(result.inbox));
-        recordGiftDeed('peer-gift-received', entry.id);
+        const commit = commitPeerGiftInboxChange({ base: stored, next: result.inbox });
+        setInbox(commit.state);
+        if (commit.status === 'saved') {
+          recordGiftDeed('peer-gift-received', entry.id);
+          setNotice(`${entry.fromName} sent you ${entry.giftName} (display only, kept on this device).`);
+        } else {
+          setNotice(`${entry.fromName} sent you ${entry.giftName}, but it could not be kept on this device (storage unavailable).`);
+        }
+        return;
       }
       setNotice(`${entry.fromName} sent you ${entry.giftName} (display only, kept on this device).`);
     };
@@ -259,7 +267,18 @@ const PeerPartyPanel: React.FC<{ playerName: string }> = ({ playerName }) => {
                   : (
                     <button type="button" className="sleeves-chip" onClick={() => {
                       const result = claimPeerGift(inbox, entry.id);
-                      if (result.ok) setInbox(savePeerGiftInbox(result.inbox));
+                      if (!result.ok) return;
+                      let commit = commitPeerGiftInboxChange({ base: inbox, next: result.inbox });
+                      if (commit.status === 'stale') {
+                        const replayed = claimPeerGift(commit.state, entry.id);
+                        commit = replayed.ok
+                          ? commitPeerGiftInboxChange({ base: commit.state, next: replayed.inbox })
+                          : { status: 'saved', state: commit.state };
+                      }
+                      setInbox(commit.state);
+                      if (commit.status !== 'saved') {
+                        setNotice('That gift could not be kept on this device (storage unavailable) — try again.');
+                      }
                     }}>Keep gift</button>
                   )}
               </li>

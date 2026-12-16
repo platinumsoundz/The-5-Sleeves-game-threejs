@@ -72,14 +72,49 @@ export function sanitizeBests(raw: unknown): PersonalBests {
   };
 }
 
-export function loadBests(): PersonalBests {
-  try { return sanitizeBests(JSON.parse(localStorage.getItem(BESTS_KEY) ?? 'null')); }
-  catch { return { ...EMPTY_BESTS }; }
+export interface BestsStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
 }
 
-export function saveBests(b: PersonalBests): void {
-  try { localStorage.setItem(BESTS_KEY, JSON.stringify(sanitizeBests(b))); } catch { /* quota/private */ }
+export function loadBests(storage: Pick<Storage, 'getItem'> = localStorage): PersonalBests {
+  try { return sanitizeBests(JSON.parse(storage.getItem(BESTS_KEY) ?? 'null')); }
+  catch { return sanitizeBests(null); }
 }
+
+/** False on quota/private mode or a silent no-op write (read-back). */
+export function saveBests(s: PersonalBests, storage: BestsStorage = localStorage): boolean {
+  try {
+    const text = JSON.stringify(sanitizeBests(s));
+    storage.setItem(BESTS_KEY, text);
+    return storage.getItem(BESTS_KEY) === text;
+  } catch { return false; }
+}
+
+export function bestsStatesEqual(a: PersonalBests, b: PersonalBests): boolean {
+  return JSON.stringify(sanitizeBests(a)) === JSON.stringify(sanitizeBests(b));
+}
+
+export type BestsCommitStatus = 'saved' | 'stale' | 'write-failed';
+
+/** One change as a transaction: a stale tab refuses and hands back the
+ *  stored slot instead of erasing another tab's progress; a failed or
+ *  silent write hands back `base`, so nothing is announced as banked
+ *  when a reload would lose it. Host adopts `state` in every outcome
+ *  (and may replay its one real event onto a stale slot once). */
+export function commitBestsChange({ base, next, storage }: {
+  base: PersonalBests;
+  next: PersonalBests;
+  storage?: BestsStorage;
+}): { status: BestsCommitStatus; state: PersonalBests } {
+  const stored = loadBests(storage);
+  if (!bestsStatesEqual(stored, base)) return { status: 'stale', state: stored };
+  if (!saveBests(next, storage)) {
+    return { status: 'write-failed', state: sanitizeBests(base) };
+  }
+  return { status: 'saved', state: sanitizeBests(next) };
+}
+
 
 /** Fold current real state into bests; returns same reference if nothing improved. */
 export function updateBests(b: PersonalBests, stats: PlayerStats, fight: FightingState): PersonalBests {

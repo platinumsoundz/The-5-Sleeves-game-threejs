@@ -176,15 +176,49 @@ export function sanitizeBossRushBest(raw: unknown): BossRushBest {
   };
 }
 
-export function loadBossRushBest(): BossRushBest {
-  try { return sanitizeBossRushBest(JSON.parse(localStorage.getItem(BOSS_RUSH_KEY) ?? 'null')); }
-  catch { return { ...EMPTY_BOSS_RUSH_BEST }; }
+export interface BossRushBestStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
 }
 
-export function saveBossRushBest(s: BossRushBest): void {
-  try { localStorage.setItem(BOSS_RUSH_KEY, JSON.stringify(sanitizeBossRushBest(s))); }
-  catch { /* quota/private mode: records simply don't persist */ }
+export function loadBossRushBest(storage: Pick<Storage, 'getItem'> = localStorage): BossRushBest {
+  try { return sanitizeBossRushBest(JSON.parse(storage.getItem(BOSS_RUSH_KEY) ?? 'null')); }
+  catch { return sanitizeBossRushBest(null); }
 }
+
+/** False on quota/private mode or a silent no-op write (read-back). */
+export function saveBossRushBest(s: BossRushBest, storage: BossRushBestStorage = localStorage): boolean {
+  try {
+    const text = JSON.stringify(sanitizeBossRushBest(s));
+    storage.setItem(BOSS_RUSH_KEY, text);
+    return storage.getItem(BOSS_RUSH_KEY) === text;
+  } catch { return false; }
+}
+
+export function bossRushBestStatesEqual(a: BossRushBest, b: BossRushBest): boolean {
+  return JSON.stringify(sanitizeBossRushBest(a)) === JSON.stringify(sanitizeBossRushBest(b));
+}
+
+export type BossRushBestCommitStatus = 'saved' | 'stale' | 'write-failed';
+
+/** One change as a transaction: a stale tab refuses and hands back the
+ *  stored slot instead of erasing another tab's progress; a failed or
+ *  silent write hands back `base`, so nothing is announced as banked
+ *  when a reload would lose it. Host adopts `state` in every outcome
+ *  (and may replay its one real event onto a stale slot once). */
+export function commitBossRushBestChange({ base, next, storage }: {
+  base: BossRushBest;
+  next: BossRushBest;
+  storage?: BossRushBestStorage;
+}): { status: BossRushBestCommitStatus; state: BossRushBest } {
+  const stored = loadBossRushBest(storage);
+  if (!bossRushBestStatesEqual(stored, base)) return { status: 'stale', state: stored };
+  if (!saveBossRushBest(next, storage)) {
+    return { status: 'write-failed', state: sanitizeBossRushBest(base) };
+  }
+  return { status: 'saved', state: sanitizeBossRushBest(next) };
+}
+
 
 export function resetBossRushBest(): BossRushBest {
   return { ...EMPTY_BOSS_RUSH_BEST };

@@ -78,15 +78,49 @@ export function sanitizeLadder(raw: unknown): ArenaLadderState {
   };
 }
 
-export function loadLadder(): ArenaLadderState {
-  try { return sanitizeLadder(JSON.parse(localStorage.getItem(ARENA_LADDER_KEY) ?? 'null')); }
-  catch { return { ...EMPTY_LADDER }; }
+export interface LadderStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
 }
 
-export function saveLadder(s: ArenaLadderState): void {
-  try { localStorage.setItem(ARENA_LADDER_KEY, JSON.stringify(sanitizeLadder(s))); }
-  catch { /* quota/private mode: ladder simply doesn't persist */ }
+export function loadLadder(storage: Pick<Storage, 'getItem'> = localStorage): ArenaLadderState {
+  try { return sanitizeLadder(JSON.parse(storage.getItem(ARENA_LADDER_KEY) ?? 'null')); }
+  catch { return sanitizeLadder(null); }
 }
+
+/** False on quota/private mode or a silent no-op write (read-back). */
+export function saveLadder(s: ArenaLadderState, storage: LadderStorage = localStorage): boolean {
+  try {
+    const text = JSON.stringify(sanitizeLadder(s));
+    storage.setItem(ARENA_LADDER_KEY, text);
+    return storage.getItem(ARENA_LADDER_KEY) === text;
+  } catch { return false; }
+}
+
+export function ladderStatesEqual(a: ArenaLadderState, b: ArenaLadderState): boolean {
+  return JSON.stringify(sanitizeLadder(a)) === JSON.stringify(sanitizeLadder(b));
+}
+
+export type LadderCommitStatus = 'saved' | 'stale' | 'write-failed';
+
+/** One change as a transaction: a stale tab refuses and hands back the
+ *  stored slot instead of erasing another tab's progress; a failed or
+ *  silent write hands back `base`, so nothing is announced as banked
+ *  when a reload would lose it. Host adopts `state` in every outcome
+ *  (and may replay its one real event onto a stale slot once). */
+export function commitLadderChange({ base, next, storage }: {
+  base: ArenaLadderState;
+  next: ArenaLadderState;
+  storage?: LadderStorage;
+}): { status: LadderCommitStatus; state: ArenaLadderState } {
+  const stored = loadLadder(storage);
+  if (!ladderStatesEqual(stored, base)) return { status: 'stale', state: stored };
+  if (!saveLadder(next, storage)) {
+    return { status: 'write-failed', state: sanitizeLadder(base) };
+  }
+  return { status: 'saved', state: sanitizeLadder(next) };
+}
+
 
 /** Highest rung the player may challenge (cleared rungs stay replayable). */
 export function unlockedRung(s: ArenaLadderState): number {

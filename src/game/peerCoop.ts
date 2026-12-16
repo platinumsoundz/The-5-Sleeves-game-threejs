@@ -481,11 +481,29 @@ export class PeerPartyGuest {
         this.party = packet.party as PeerPartyView;
         break;
       case 'gift_received': {
-        const result = receivePeerGift(this.inbox, packet.entry as PeerGiftEntry);
+        const entry = packet.entry as PeerGiftEntry;
+        let result = receivePeerGift(this.inbox, entry);
         if (result.ok && !result.duplicate) {
-          this.inbox = savePeerGiftInbox(result.inbox, this.storage || undefined);
-          this.notice = `${(packet.entry as PeerGiftEntry).fromName} sent you ${(packet.entry as PeerGiftEntry).giftName} (display only, kept on this device).`;
-          this.onGiftReceived(packet.entry as PeerGiftEntry);
+          let commit = commitPeerGiftInboxChange({
+            base: this.inbox, next: result.inbox, storage: this.storage || undefined,
+          });
+          if (commit.status === 'stale') {
+            // Another tab banked gifts meanwhile: replay this receipt
+            // onto the stored inbox once instead of erasing theirs.
+            result = receivePeerGift(commit.state, entry);
+            commit = result.ok && !result.duplicate
+              ? commitPeerGiftInboxChange({
+                base: commit.state, next: result.inbox, storage: this.storage || undefined,
+              })
+              : { status: 'saved', state: commit.state };
+          }
+          this.inbox = commit.state;
+          if (commit.status === 'saved') {
+            this.notice = `${entry.fromName} sent you ${entry.giftName} (display only, kept on this device).`;
+            this.onGiftReceived(entry);
+          } else {
+            this.notice = `${entry.fromName} sent you ${entry.giftName}, but it could not be kept on this device (storage unavailable).`;
+          }
         }
         break;
       }
@@ -570,14 +588,51 @@ export function loadPeerGiftInbox(
     return raw ? sanitizePeerGiftInbox(JSON.parse(raw)) : sanitizePeerGiftInbox(null);
   } catch { return sanitizePeerGiftInbox(null); }
 }
+export interface PeerGiftInboxStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+/** False on quota/private mode or a silent no-op write (read-back);
+ *  false also when no storage exists at all (session-only inbox). */
 export function savePeerGiftInbox(
   inbox: PeerGiftInbox,
-  storage: Pick<Storage, 'setItem'> | undefined =
+  storage: PeerGiftInboxStorage | undefined =
     typeof localStorage !== 'undefined' ? localStorage : undefined,
-): PeerGiftInbox {
-  const safe = sanitizePeerGiftInbox(inbox);
-  try { storage?.setItem(PEER_COOP_KEY, JSON.stringify(safe)); } catch { /* session only */ }
-  return safe;
+): boolean {
+  if (!storage) return false;
+  try {
+    const text = JSON.stringify(sanitizePeerGiftInbox(inbox));
+    storage.setItem(PEER_COOP_KEY, text);
+    return storage.getItem(PEER_COOP_KEY) === text;
+  } catch { return false; }
+}
+
+export function peerGiftInboxStatesEqual(a: PeerGiftInbox, b: PeerGiftInbox): boolean {
+  return JSON.stringify(sanitizePeerGiftInbox(a)) === JSON.stringify(sanitizePeerGiftInbox(b));
+}
+
+export type PeerGiftInboxCommitStatus = 'saved' | 'stale' | 'write-failed';
+
+/** One inbox change as a transaction: a stale tab refuses and hands
+ *  back the stored inbox instead of erasing another tab's gifts; a
+ *  failed/silent write hands back `base` so a gift is never announced
+ *  as kept when a reload would lose it. With no storage at all the
+ *  inbox is session-only by design and the change applies in-session. */
+export function commitPeerGiftInboxChange({ base, next, storage }: {
+  base: PeerGiftInbox;
+  next: PeerGiftInbox;
+  storage?: PeerGiftInboxStorage;
+}): { status: PeerGiftInboxCommitStatus; state: PeerGiftInbox } {
+  const resolved = storage
+    ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
+  if (!resolved) return { status: 'saved', state: sanitizePeerGiftInbox(next) };
+  const stored = loadPeerGiftInbox(resolved);
+  if (!peerGiftInboxStatesEqual(stored, base)) return { status: 'stale', state: stored };
+  if (!savePeerGiftInbox(next, resolved)) {
+    return { status: 'write-failed', state: sanitizePeerGiftInbox(base) };
+  }
+  return { status: 'saved', state: sanitizePeerGiftInbox(next) };
 }
 export function receivePeerGift(inbox: PeerGiftInbox, entry: PeerGiftEntry):
   { ok: boolean; duplicate?: boolean; reason?: string; inbox: PeerGiftInbox } {

@@ -98,7 +98,7 @@ import {
   loadTutorialState, saveTutorialState, type TutorialState,
 } from './game/tutorial';
 import { createParty, type PartyState } from './game/party';
-import { DEFAULT_PHOTO, PHOTO_FILTER_CSS, loadBests, saveBests, updateBests, type PersonalBests, type PhotoState } from './game/style-bests-photo';
+import { DEFAULT_PHOTO, PHOTO_FILTER_CSS, bestsStatesEqual, commitBestsChange, loadBests, saveBests, updateBests, type PersonalBests, type PhotoState } from './game/style-bests-photo';
 import {
   bgmCueForMode, effectiveReducedMotion, effectiveScreenShake, effectiveTouchUi,
   loadSettingsWithRevision, saveSettingsWithRevision,
@@ -120,12 +120,14 @@ import { formatNumber, translate, type LocaleCode, type MessageKey } from './i18
 import { AnnouncerProvider, useAnnounce } from './components/accessibility';
 import { useMenuNavigation } from './components/menuNavigation';
 import {
-  ARENA_RUNGS, loadLadder, rankTitle, recordArenaResult, resetLadder, saveLadder,
+  ARENA_RUNGS, commitLadderChange, ladderStatesEqual, loadLadder, rankTitle,
+  recordArenaResult, resetLadder, saveLadder,
   type ArenaLadderState, type ArenaResult, type ArenaRung,
 } from './game/arenaLadder';
 import {
   BOSS_RUSH_BOSSES, BOSS_RUSH_TOTAL, bossRushFighterConfig, formatRunTime,
-  loadBossRushBest, recordBossRushRun, resetBossRushBest, saveBossRushBest,
+  bossRushBestStatesEqual, commitBossRushBestChange, loadBossRushBest,
+  recordBossRushRun, resetBossRushBest, saveBossRushBest,
   type BossRushBest,
 } from './game/bossRush';
 import {
@@ -133,18 +135,21 @@ import {
   removeReplay, replayLabel, saveGhostEnabled, saveReplays, type MatchReplay,
 } from './game/replay';
 import {
-  addArenaEntry, addBossRushEntry, addRaidEntry, clearLeaderboards, loadLeaderboards,
+  addArenaEntry, addBossRushEntry, addRaidEntry, clearLeaderboards,
+  commitLeaderboardsChange, leaderboardsStatesEqual, loadLeaderboards,
   saveLeaderboards, type LeaderboardStore,
 } from './game/leaderboards';
 import {
-  RAIDS, loadRaidRecords, raidBest, raidById, raidFighterConfig, raidPhaseModifiers,
-  raidStageIndex, raidUnlocked, recordRaidRun, resetRaidRecords, saveRaidRecords,
+  RAIDS, commitRaidRecordsChange, loadRaidRecords, raidBest, raidById,
+  raidFighterConfig, raidPhaseModifiers, raidRecordsStatesEqual, raidStageIndex,
+  raidUnlocked, recordRaidRun, resetRaidRecords, saveRaidRecords,
   totalRaidClears, type RaidDef, type RaidRecords,
 } from './game/raid';
 import { WardrobePanel, WardrobePlaque } from './components/Wardrobe';
 import { loadSeasonal, seasonalProgress, seasonalWindow } from './game/seasonal';
 import {
-  claimDailyLogin, dailyLoginSummary, loadDailyLogin, saveDailyLogin,
+  claimDailyLogin, commitDailyLoginChange, dailyLoginStatesEqual,
+  dailyLoginSummary, loadDailyLogin, saveDailyLogin,
   type DailyLoginState,
 } from './game/dailyLogin';
 import { createShareCardBlob } from './game/shareCard';
@@ -190,7 +195,8 @@ import {
   minigamesSummary, saveMinigamesBest, type MinigamesBest,
 } from './game/minigames';
 import {
-  loadNpcStory, saveNpcStory, type NpcStoryState,
+  commitNpcStoryChange, loadNpcStory, mergeNpcStoryStates,
+  npcStoryStatesEqual, saveNpcStory, type NpcStoryState,
 } from './game/npcStory';
 import {
   battlePassSummary as battlePassSummaryText, claimAllBattlePassTiers,
@@ -1301,8 +1307,17 @@ export function App() {
     if (cheatSessionRef.current.leaderboardsPaused) return;
     setBests((prev) => {
       const next = updateBests(prev, stats, fightState);
-      if (next !== prev) saveBests(next);
-      return next;
+      if (next === prev) return prev;
+      // Transactional: a stale tab merges its bests onto the stored
+      // slot instead of lowering another tab's records; a failed write
+      // keeps the old bests rather than announcing unbanked ones.
+      let commit = commitBestsChange({ base: prev, next });
+      if (commit.status === 'stale') {
+        commit = commitBestsChange({
+          base: commit.state, next: mergeBests(commit.state, next),
+        });
+      }
+      return commit.state;
     });
   }, [stats, fightState]);
 
@@ -1628,15 +1643,25 @@ export function App() {
     const key = `${arenaRun.rung}-${fightState.p1Wins}-${fightState.p2Wins}-${fightState.winner}`;
     if (arenaRecordedRef.current === key) return;
     arenaRecordedRef.current = key;
-    const result = recordArenaResult(ladder, arenaRun.rung, {
+    const outcome = {
       won: fightState.winner === 'p1',
       p1Hp: fightState.p1Hp,
       p1Combo: fightState.p1Combo,
       timer: fightState.timer,
       p1Wins: fightState.p1Wins,
-    });
-    saveLadder(result.state);
-    setLadder(result.state);
+    };
+    let result = recordArenaResult(ladder, arenaRun.rung, outcome);
+    let ladderCommit = commitLadderChange({ base: ladder, next: result.state });
+    if (ladderCommit.status === 'stale') {
+      // Another tab banked meanwhile: replay this one match onto the
+      // stored ladder once so neither result is erased.
+      result = recordArenaResult(ladderCommit.state, arenaRun.rung, outcome);
+      ladderCommit = commitLadderChange({ base: ladderCommit.state, next: result.state });
+    }
+    if (ladderCommit.status !== 'saved') {
+      appendCipherLog('REBIND', 'Arena result was not banked (storage unavailable); the stored ladder is unchanged.');
+    }
+    setLadder(ladderCommit.state);
     const replay = lastReplayRef.current;
     const linkedReplay = replay
       && replay.context.vsMode === 'arena-ladder'
@@ -1644,7 +1669,11 @@ export function App() {
       && Date.now() - Date.parse(replay.createdAt) < 30_000
       ? replay
       : null;
-    if (!cheatSessionRef.current.leaderboardsPaused) setLeaderboards((prev) => saveLeaderboards(addArenaEntry(prev, {
+    if (!cheatSessionRef.current.leaderboardsPaused) {
+      const storedBoards = loadLeaderboards();
+      const boardCommit = commitLeaderboardsChange({
+        base: storedBoards,
+        next: addArenaEntry(storedBoards, {
       id: `arena-${Date.now().toString(36)}`,
       at: new Date().toISOString(),
       rung: arenaRun.rung,
@@ -1656,9 +1685,15 @@ export function App() {
       timerLeft: Math.max(0, Math.round(fightState.timer)),
       newlyCleared: result.newlyCleared,
       replayId: linkedReplay?.id ?? null,
-    })));
+        }),
+      });
+      if (boardCommit.status !== 'saved') {
+        appendCipherLog('REBIND', 'Arena history entry was not banked (storage unavailable).');
+      }
+      setLeaderboards(boardCommit.state);
+    }
     setArenaRun((run) => (run ? { ...run, result } : run));
-  }, [arenaRun, fightState, ladder]);
+  }, [arenaRun, fightState, ladder, appendCipherLog]);
 
   const handleArenaNext = useCallback(() => {
     if (!arenaRun) return;
@@ -1759,9 +1794,16 @@ export function App() {
       }, 1800);
       return;
     }
-    const result = recordBossRushRun(bossBest, { bossesCleared, elapsedMs });
-    saveBossRushBest(result.best);
-    setBossBest(result.best);
+    let result = recordBossRushRun(bossBest, { bossesCleared, elapsedMs });
+    let bossCommit = commitBossRushBestChange({ base: bossBest, next: result.best });
+    if (bossCommit.status === 'stale') {
+      result = recordBossRushRun(bossCommit.state, { bossesCleared, elapsedMs });
+      bossCommit = commitBossRushBestChange({ base: bossCommit.state, next: result.best });
+    }
+    if (bossCommit.status !== 'saved') {
+      appendCipherLog('REBIND', 'Boss Rush result was not banked (storage unavailable); stored records are unchanged.');
+    }
+    setBossBest(bossCommit.state);
     const replay = lastReplayRef.current;
     const linkedReplay = replay
       && replay.context.vsMode === 'boss-rush'
@@ -1769,7 +1811,11 @@ export function App() {
       && Date.now() - Date.parse(replay.createdAt) < 30_000
       ? replay
       : null;
-    if (!cheatSessionRef.current.leaderboardsPaused) setLeaderboards((prev) => saveLeaderboards(addBossRushEntry(prev, {
+    if (!cheatSessionRef.current.leaderboardsPaused) {
+      const storedBoards = loadLeaderboards();
+      const boardCommit = commitLeaderboardsChange({
+        base: storedBoards,
+        next: addBossRushEntry(storedBoards, {
       id: `boss-${runId}-${Date.now().toString(36)}`,
       at: new Date().toISOString(),
       bossesCleared,
@@ -1779,7 +1825,13 @@ export function App() {
       rank: result.rank,
       displayPoints: result.displayPoints,
       replayId: linkedReplay?.id ?? null,
-    })));
+        }),
+      });
+      if (boardCommit.status !== 'saved') {
+        appendCipherLog('REBIND', 'Boss Rush history entry was not banked (storage unavailable).');
+      }
+      setLeaderboards(boardCommit.state);
+    }
     setRunClockMs(elapsedMs);
     setBossRun((run) => (run && run.runId === runId
       ? { ...run, bossesCleared, splitsMs, finalElapsedMs: elapsedMs, results: { result, splitsMs, p1Choice } }
@@ -1903,12 +1955,21 @@ export function App() {
       }, 1800);
       return;
     }
-    const result = recordRaidRun(raidRecords, {
+    let result = recordRaidRun(raidRecords, {
       raidId: raid.id, phasesCleared, elapsedMs, difficulty, ngTier,
     });
     if (!result) return;
-    saveRaidRecords(result.records);
-    setRaidRecords(result.records);
+    let raidCommit = commitRaidRecordsChange({ base: raidRecords, next: result.records });
+    if (raidCommit.status === 'stale') {
+      result = recordRaidRun(raidCommit.state, {
+        raidId: raid.id, phasesCleared, elapsedMs, difficulty, ngTier,
+      }) ?? result;
+      raidCommit = commitRaidRecordsChange({ base: raidCommit.state, next: result.records });
+    }
+    if (raidCommit.status !== 'saved') {
+      appendCipherLog('REBIND', 'Raid result was not banked (storage unavailable); stored records are unchanged.');
+    }
+    setRaidRecords(raidCommit.state);
     const replay = lastReplayRef.current;
     const linkedReplay = replay
       && replay.context.vsMode === 'raid'
@@ -1916,7 +1977,11 @@ export function App() {
       && Date.now() - Date.parse(replay.createdAt) < 30_000
       ? replay
       : null;
-    if (!cheatSessionRef.current.leaderboardsPaused) setLeaderboards((prev) => saveLeaderboards(addRaidEntry(prev, {
+    if (!cheatSessionRef.current.leaderboardsPaused) {
+      const storedBoards = loadLeaderboards();
+      const boardCommit = commitLeaderboardsChange({
+        base: storedBoards,
+        next: addRaidEntry(storedBoards, {
       id: `raid-${runId}-${Date.now().toString(36)}`,
       at: new Date().toISOString(),
       raidId: raid.id,
@@ -1930,7 +1995,13 @@ export function App() {
       difficulty,
       ngTier,
       replayId: linkedReplay?.id ?? null,
-    })));
+        }),
+      });
+      if (boardCommit.status !== 'saved') {
+        appendCipherLog('REBIND', 'Raid history entry was not banked (storage unavailable).');
+      }
+      setLeaderboards(boardCommit.state);
+    }
     setRaidClockMs(elapsedMs);
     setRaidRun((run) => (run && run.runId === runId
       ? { ...run, phasesCleared, splitsMs, finalElapsedMs: elapsedMs, results: { result, splitsMs, p1Choice } }
@@ -2022,8 +2093,16 @@ export function App() {
     // Cosmetics carry: re-assert the saved character, never wipe it.
     saveCustomCharacter(customConfig);
     const mergedBests = mergeBests(next.bestsSnapshot, bests);
-    saveBests(mergedBests);
-    setBests(mergedBests);
+    let bestsCommit = commitBestsChange({ base: bests, next: mergedBests });
+    if (bestsCommit.status === 'stale') {
+      bestsCommit = commitBestsChange({
+        base: bestsCommit.state, next: mergeBests(bestsCommit.state, mergedBests),
+      });
+    }
+    if (bestsCommit.status !== 'saved') {
+      appendCipherLog('REBIND', 'Carried personal bests could not be written (storage unavailable); stored bests are unchanged.');
+    }
+    setBests(bestsCommit.state);
     if (!savePrestige(next)) {
       // The story checkpoint already mirrors the tier, so load-time
       // reconciliation recovers it even if this slot write failed.
@@ -2098,20 +2177,29 @@ export function App() {
   const handleClaimDailyLogin = useCallback(() => {
     // Re-read the slot so a claim in another tab/window is honoured and
     // today can still only ever be claimed once.
-    const result = claimDailyLogin(loadDailyLogin());
-    setDailyLogin(result.state);
+    const storedDaily = loadDailyLogin();
+    const result = claimDailyLogin(storedDaily);
     if (!result.claimed) {
+      setDailyLogin(result.state);
       setDailyLoginNotice(result.reason === 'future-claim'
         ? 'Daily plaque is locked until the stored UTC claim date.'
         : 'Already claimed today (UTC) — come back after UTC midnight.');
       return;
     }
-    const persisted = saveDailyLogin(result.state);
+    const commit = commitDailyLoginChange({ base: storedDaily, next: result.state });
+    setDailyLogin(commit.state);
+    if (commit.status === 'stale') {
+      setDailyLoginNotice('Already claimed today (UTC) in another tab — streak adopted, nothing double-claimed.');
+      return;
+    }
+    if (commit.status !== 'saved') {
+      setDailyLoginNotice('Daily plaque could not be kept on this device (storage unavailable) — try again.');
+      return;
+    }
     feedDailyQuest('daily-login-claim');
     soundFX.playCoin();
     setDailyLoginNotice(
-      `Claimed ${result.reward.name} — ${result.state.streak}-day streak. Display-only plaque; nothing was granted.`
-      + (persisted ? '' : ' (Storage unavailable, so the streak may not persist on this device.)'),
+      `Claimed ${result.reward.name} — ${result.state.streak}-day streak. Display-only plaque; nothing was granted.`,
     );
   }, [feedDailyQuest]);
 
@@ -2145,7 +2233,23 @@ export function App() {
   const handleExportSave = useCallback(async () => {
     // Checkpoint live story progress first so the bundle is current.
     engineRef.current?.saveStoryProgress();
-    saveRaidRecords(raidRecords);
+    // Record slots: adopt a newer stored slot (another tab) instead of
+    // overwriting it with this tab's stale copy before exporting.
+    const storedRaid = loadRaidRecords();
+    if (!raidRecordsStatesEqual(storedRaid, raidRecords)) setRaidRecords(storedRaid);
+    else saveRaidRecords(raidRecords);
+    const storedLadder = loadLadder();
+    if (!ladderStatesEqual(storedLadder, ladder)) setLadder(storedLadder);
+    else saveLadder(ladder);
+    const storedBossBest = loadBossRushBest();
+    if (!bossRushBestStatesEqual(storedBossBest, bossBest)) setBossBest(storedBossBest);
+    else saveBossRushBest(bossBest);
+    const storedBests = loadBests();
+    if (!bestsStatesEqual(storedBests, bests)) setBests(storedBests);
+    else saveBests(bests);
+    const storedBoards = loadLeaderboards();
+    if (!leaderboardsStatesEqual(storedBoards, leaderboards)) setLeaderboards(storedBoards);
+    else saveLeaderboards(leaderboards);
     // Wardrobe/home-base/mounts: adopt a newer stored slot (another tab)
     // instead of overwriting it with this tab's stale copy before
     // exporting; refresh the slot only when this tab's copy is current.
@@ -2186,7 +2290,15 @@ export function App() {
     else saveMounts(mounts);
     // Dialogue/chapter progress travels once any exists; a fresh device
     // exports no npc-story slot, exactly like pre-dialogue bundles.
-    if (npcStory.seenNodeIds.length || npcStory.readChapterIds.length) saveNpcStory(npcStory);
+    const storedNpcStory = loadNpcStory();
+    if (!npcStoryStatesEqual(storedNpcStory, npcStory)) {
+      // Union so neither tab's beats are dropped from the bundle.
+      const mergedNpcStory = mergeNpcStoryStates(storedNpcStory, npcStory);
+      if (saveNpcStory(mergedNpcStory)) setNpcStory(mergedNpcStory);
+      else setNpcStory(storedNpcStory);
+    } else if (npcStory.seenNodeIds.length || npcStory.readChapterIds.length) {
+      saveNpcStory(npcStory);
+    }
     // Season-pass plaques travel once any exist; a never-claimed device
     // exports no battle-pass slot, exactly like pre-pass bundles.
     // Merge the stored slot so exporting never drops another tab's claim.
@@ -2198,7 +2310,13 @@ export function App() {
     // Daily streak travels with the save once it exists; a never-claimed
     // device exports no daily slot, exactly like pre-daily-login bundles.
     // Never overwrite a newer streak claimed in another tab/window.
-    if (dailyLogin.totalClaims > loadDailyLogin().totalClaims) saveDailyLogin(dailyLogin);
+    const storedDailyLogin = loadDailyLogin();
+    if (!dailyLoginStatesEqual(storedDailyLogin, dailyLogin)) {
+      if (dailyLogin.totalClaims > storedDailyLogin.totalClaims) {
+        if (saveDailyLogin(dailyLogin)) { /* this tab is newer; bundle carries it */ }
+        else setDailyLogin(storedDailyLogin);
+      } else setDailyLogin(storedDailyLogin);
+    }
     const { downloadSaveExport } = await import('./game/saveTransfer');
     const { included, skippedInvalid } = downloadSaveExport();
     setSaveNotice(
@@ -2206,7 +2324,7 @@ export function App() {
         ? `Save exported (${included.join(', ')}).${skippedInvalid.length ? ` Skipped unreadable: ${skippedInvalid.join(', ')}.` : ''}`
         : 'No save data found on this device yet — play a mode first, then export.',
     );
-  }, [wardrobe, guildSocial, socialDaily, marketplace, minigamesBest, armoury, homeBase, mounts, dailyLogin, raidRecords, battlePass, npcStory]);
+  }, [wardrobe, guildSocial, socialDaily, marketplace, minigamesBest, armoury, homeBase, mounts, dailyLogin, raidRecords, battlePass, npcStory, ladder, bossBest, bests, leaderboards]);
 
   const handleImportSave = useCallback(async (file: File) => {
     const { applySaveBundle, parseSaveBundle } = await import('./game/saveTransfer');
@@ -2401,7 +2519,13 @@ export function App() {
           ladder={ladder}
           customName={customConfig.name}
           onChallenge={(rung, p1Choice) => startArenaRung(rung.rung, p1Choice)}
-          onReset={() => { const fresh = resetLadder(); saveLadder(fresh); setLadder(fresh); }}
+          onReset={() => {
+            const commit = commitLadderChange({ base: ladder, next: resetLadder() });
+            setLadder(commit.state);
+            if (commit.status !== 'saved') appendCipherLog('REBIND', commit.status === 'stale'
+              ? 'Ladder reset refused: another tab banked newer progress, adopted instead.'
+              : 'Ladder reset was not saved (storage unavailable).');
+          }}
           onBackToMenu={() => handleSelectMode('menu')}
           onOpenRecords={() => setRecordsOpen(true)}
         />
@@ -2414,7 +2538,13 @@ export function App() {
           customDomain={customConfig.sleeveDomain}
           results={bossRun?.results ?? null}
           onStart={startBossRush}
-          onReset={() => { const fresh = resetBossRushBest(); saveBossRushBest(fresh); setBossBest(fresh); }}
+          onReset={() => {
+            const commit = commitBossRushBestChange({ base: bossBest, next: resetBossRushBest() });
+            setBossBest(commit.state);
+            if (commit.status !== 'saved') appendCipherLog('REBIND', commit.status === 'stale'
+              ? 'Boss Rush reset refused: another tab banked newer records, adopted instead.'
+              : 'Boss Rush reset was not saved (storage unavailable).');
+          }}
           onBackToMenu={() => handleSelectMode('menu')}
           onOpenRecords={() => setRecordsOpen(true)}
         />
@@ -2431,7 +2561,13 @@ export function App() {
           party={raidParty}
           results={raidRun?.results ?? null}
           onStart={startRaid}
-          onReset={() => { const fresh = resetRaidRecords(); saveRaidRecords(fresh); setRaidRecords(fresh); }}
+          onReset={() => {
+            const commit = commitRaidRecordsChange({ base: raidRecords, next: resetRaidRecords() });
+            setRaidRecords(commit.state);
+            if (commit.status !== 'saved') appendCipherLog('REBIND', commit.status === 'stale'
+              ? 'Raid reset refused: another tab banked newer records, adopted instead.'
+              : 'Raid reset was not saved (storage unavailable).');
+          }}
           onBackToLobby={() => {
             setRaidRun(null);
             activeRaidRunIdRef.current = null;
@@ -2456,7 +2592,13 @@ export function App() {
           onWatchReplay={handleWatchReplay}
           onDeleteReplay={(id) => setReplays((prev) => saveReplays(removeReplay(prev, id)))}
           onImportReplay={handleImportReplay}
-          onClearHistory={() => setLeaderboards(saveLeaderboards(clearLeaderboards()))}
+          onClearHistory={() => {
+            const commit = commitLeaderboardsChange({ base: leaderboards, next: clearLeaderboards() });
+            setLeaderboards(commit.state);
+            if (commit.status !== 'saved') appendCipherLog('REBIND', commit.status === 'stale'
+              ? 'History clear refused: another tab banked newer entries, adopted instead.'
+              : 'History clear was not saved (storage unavailable).');
+          }}
           onClose={() => setRecordsOpen(false)}
         />
       )}
@@ -2919,7 +3061,16 @@ export function App() {
             wantedLevel: stats.wantedLevel,
           }}
           initialNpcId={npcDialogueId}
-          onChange={(next) => { setNpcStory(next); saveNpcStory(next); }}
+          onChange={(next) => {
+            let commit = commitNpcStoryChange({ base: npcStory, next });
+            if (commit.status === 'stale') {
+              commit = commitNpcStoryChange({
+                base: commit.state, next: mergeNpcStoryStates(commit.state, next),
+              });
+            }
+            setNpcStory(commit.state);
+            if (commit.status !== 'saved') appendCipherLog('REBIND', 'Dialogue progress could not be kept on this device (storage unavailable).');
+          }}
           onCommendation={(label) => appendCipherLog('REBIND', label)}
           onClose={() => setNpcStoryOpen(false)}
         />

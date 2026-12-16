@@ -721,6 +721,11 @@ export function npcStorySummary(state: NpcStoryState): string {
     + `${state.commendationIds.length} commendations (display only)`;
 }
 
+export interface NpcStoryStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
 export function loadNpcStory(storage: Pick<Storage, 'getItem'> = localStorage): NpcStoryState {
   try {
     const raw = storage.getItem(NPC_STORY_STORAGE_KEY);
@@ -732,12 +737,53 @@ export function loadNpcStory(storage: Pick<Storage, 'getItem'> = localStorage): 
 
 export function saveNpcStory(
   state: NpcStoryState,
-  storage: Pick<Storage, 'setItem'> = localStorage,
+  storage: NpcStoryStorage = localStorage,
 ): boolean {
   try {
-    storage.setItem(NPC_STORY_STORAGE_KEY, JSON.stringify(sanitizeNpcStory(state)));
-    return true;
+    const text = JSON.stringify(sanitizeNpcStory(state));
+    storage.setItem(NPC_STORY_STORAGE_KEY, text);
+    return storage.getItem(NPC_STORY_STORAGE_KEY) === text;
   } catch {
-    return false;
+    return false; // quota/private mode/silent write
   }
 }
+
+export function npcStoryStatesEqual(a: NpcStoryState, b: NpcStoryState): boolean {
+  return JSON.stringify(sanitizeNpcStory(a)) === JSON.stringify(sanitizeNpcStory(b));
+}
+
+/** Union of two progress states (all four id sets are monotonic), so a
+ *  stale tab's new beats merge onto another tab's instead of erasing. */
+export function mergeNpcStoryStates(a: NpcStoryState, b: NpcStoryState): NpcStoryState {
+  const left = sanitizeNpcStory(a);
+  const right = sanitizeNpcStory(b);
+  const union = (x: string[], y: string[]) => [...new Set([...x, ...y])];
+  return sanitizeNpcStory({
+    version: 1,
+    seenNodeIds: union(left.seenNodeIds, right.seenNodeIds),
+    choiceIds: union(left.choiceIds, right.choiceIds),
+    readChapterIds: union(left.readChapterIds, right.readChapterIds),
+    commendationIds: union(left.commendationIds, right.commendationIds),
+  });
+}
+
+export type NpcStoryCommitStatus = 'saved' | 'stale' | 'write-failed';
+
+/** One change as a transaction: a stale tab refuses and hands back the
+ *  stored slot instead of erasing another tab's progress; a failed or
+ *  silent write hands back `base`, so nothing is announced as banked
+ *  when a reload would lose it. Host adopts `state` in every outcome
+ *  (and may replay its one real event onto a stale slot once). */
+export function commitNpcStoryChange({ base, next, storage }: {
+  base: NpcStoryState;
+  next: NpcStoryState;
+  storage?: NpcStoryStorage;
+}): { status: NpcStoryCommitStatus; state: NpcStoryState } {
+  const stored = loadNpcStory(storage);
+  if (!npcStoryStatesEqual(stored, base)) return { status: 'stale', state: stored };
+  if (!saveNpcStory(next, storage)) {
+    return { status: 'write-failed', state: sanitizeNpcStory(base) };
+  }
+  return { status: 'saved', state: sanitizeNpcStory(next) };
+}
+

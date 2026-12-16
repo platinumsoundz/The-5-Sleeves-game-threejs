@@ -194,17 +194,52 @@ export function sanitizeLeaderboards(raw: unknown): LeaderboardStore {
   };
 }
 
-export function loadLeaderboards(): LeaderboardStore {
-  try { return sanitizeLeaderboards(JSON.parse(localStorage.getItem(LEADERBOARDS_KEY) ?? 'null')); }
-  catch { return { ...EMPTY_LEADERBOARDS }; }
+export interface LeaderboardsStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
 }
 
-export function saveLeaderboards(store: LeaderboardStore): LeaderboardStore {
-  const clean = sanitizeLeaderboards(store);
-  try { localStorage.setItem(LEADERBOARDS_KEY, JSON.stringify(clean)); }
-  catch { /* quota/private mode: history simply doesn't persist */ }
-  return clean;
+export function loadLeaderboards(storage: Pick<Storage, 'getItem'> = localStorage): LeaderboardStore {
+  try { return sanitizeLeaderboards(JSON.parse(storage.getItem(LEADERBOARDS_KEY) ?? 'null')); }
+  catch { return sanitizeLeaderboards(null); }
 }
+
+/** False on quota/private mode or a silent no-op write (read-back). */
+export function saveLeaderboards(
+  store: LeaderboardStore,
+  storage: LeaderboardsStorage = localStorage,
+): boolean {
+  try {
+    const text = JSON.stringify(sanitizeLeaderboards(store));
+    storage.setItem(LEADERBOARDS_KEY, text);
+    return storage.getItem(LEADERBOARDS_KEY) === text;
+  } catch { return false; }
+}
+
+export function leaderboardsStatesEqual(a: LeaderboardStore, b: LeaderboardStore): boolean {
+  return JSON.stringify(sanitizeLeaderboards(a)) === JSON.stringify(sanitizeLeaderboards(b));
+}
+
+export type LeaderboardsCommitStatus = 'saved' | 'stale' | 'write-failed';
+
+/** One change as a transaction: a stale tab refuses and hands back the
+ *  stored slot instead of erasing another tab's progress; a failed or
+ *  silent write hands back `base`, so nothing is announced as banked
+ *  when a reload would lose it. Host adopts `state` in every outcome
+ *  (and may replay its one real event onto a stale slot once). */
+export function commitLeaderboardsChange({ base, next, storage }: {
+  base: LeaderboardStore;
+  next: LeaderboardStore;
+  storage?: LeaderboardsStorage;
+}): { status: LeaderboardsCommitStatus; state: LeaderboardStore } {
+  const stored = loadLeaderboards(storage);
+  if (!leaderboardsStatesEqual(stored, base)) return { status: 'stale', state: stored };
+  if (!saveLeaderboards(next, storage)) {
+    return { status: 'write-failed', state: sanitizeLeaderboards(base) };
+  }
+  return { status: 'saved', state: sanitizeLeaderboards(next) };
+}
+
 
 export function addBossRushEntry(store: LeaderboardStore, entry: BossRushEntry): LeaderboardStore {
   return sanitizeLeaderboards({ ...store, bossRush: [entry, ...store.bossRush] });

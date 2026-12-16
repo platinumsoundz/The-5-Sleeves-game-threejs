@@ -8,7 +8,7 @@
 // every tab closes, or until the page posts { type: 'SKIP_WAITING' } (wire
 // that to an explicit "update ready — reload" prompt, never silently, so a
 // session is never swapped mid-game).
-const VERSION = 'v13'; // cap-waste parity port from 3D (gathering/fieldTools/survival)
+const VERSION = 'v15'; // token catalogue module in bundle (Slice C games) // remaining bare-save slots commit transactionally (daily/npc/arena/boss/raid/boards/seasonal/bests/peer gifts)
 const SHELL_CACHE = `sleeves-threejs-shell-${VERSION}`;
 const RUNTIME_CACHE = `sleeves-threejs-runtime-${VERSION}`;
 const KNOWN_CACHES = [SHELL_CACHE, RUNTIME_CACHE];

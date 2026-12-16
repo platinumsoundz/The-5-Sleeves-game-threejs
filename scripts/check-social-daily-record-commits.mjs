@@ -156,8 +156,8 @@ for (const store of stores) {
   check(hub.includes('This result was not banked')
     && (hub.match(/commit\.status === 'saved' && recorded\.result\.personalBest/g) || []).length === 5,
   'unbanked trial results drop the personal-best claim and say so');
-  check(src('public/sw.js').includes("const VERSION = 'v13'"),
-    'service worker cache bumped to v13');
+  check(src('public/sw.js').includes("const VERSION = 'v15'"),
+    'service worker cache bumped to v15');
 }
 
 console.log(`\n${n}/${n} social-daily/record commit checks passed`);
