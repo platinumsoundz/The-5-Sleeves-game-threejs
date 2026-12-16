@@ -8,7 +8,7 @@
 // every tab closes, or until the page posts { type: 'SKIP_WAITING' } (wire
 // that to an explicit "update ready — reload" prompt, never silently, so a
 // session is never swapped mid-game).
-const VERSION = 'v3';
+const VERSION = 'v4'; // graphics slice: retire pre-graphics shell/runtime caches
 const SHELL_CACHE = `sleeves-threejs-shell-${VERSION}`;
 const RUNTIME_CACHE = `sleeves-threejs-runtime-${VERSION}`;
 const KNOWN_CACHES = [SHELL_CACHE, RUNTIME_CACHE];
