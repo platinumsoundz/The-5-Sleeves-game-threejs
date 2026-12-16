@@ -252,12 +252,46 @@ export function loadPulseBell(
   }
 }
 
+export interface PulseBellStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+/** False on quota/private mode, missing storage, or a silent no-op
+ *  write (read-back) — never report an unbanked record as saved. */
 export function savePulseBell(
-  storage: Pick<Storage, 'setItem'> | null | undefined, state: PulseBellState,
-): void {
+  storage: PulseBellStorage | null | undefined, state: PulseBellState,
+): boolean {
+  if (!storage) return false;
   try {
-    storage?.setItem(PULSE_BELL_KEY, JSON.stringify(normalizePulseBellState(state)));
+    const text = JSON.stringify(normalizePulseBellState(state));
+    storage.setItem(PULSE_BELL_KEY, text);
+    return storage.getItem(PULSE_BELL_KEY) === text;
   } catch {
-    // Private mode or a full quota should never block play.
+    return false;
   }
+}
+
+export function pulseBellStatesEqual(a: PulseBellState, b: PulseBellState): boolean {
+  return JSON.stringify(normalizePulseBellState(a)) === JSON.stringify(normalizePulseBellState(b));
+}
+
+export type PulseBellCommitStatus = 'saved' | 'stale' | 'write-failed';
+
+/** One Pylon Pulse record as a transaction: a stale tab refuses and hands
+ *  back the stored records instead of erasing another tab's sessions
+ *  or best; a failed write hands back `base`, so a result is never
+ *  announced as banked (or a new personal best) when a reload would
+ *  lose it. Host adopts `state` in every outcome. */
+export function commitPulseBell({ base, next, storage }: {
+  base: PulseBellState;
+  next: PulseBellState;
+  storage: PulseBellStorage;
+}): { status: PulseBellCommitStatus; state: PulseBellState } {
+  const stored = loadPulseBell(storage);
+  if (!pulseBellStatesEqual(stored, base)) return { status: 'stale', state: stored };
+  if (!savePulseBell(storage, next)) {
+    return { status: 'write-failed', state: normalizePulseBellState(base) };
+  }
+  return { status: 'saved', state: normalizePulseBellState(next) };
 }

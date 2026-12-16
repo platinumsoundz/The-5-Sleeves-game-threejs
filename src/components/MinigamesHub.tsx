@@ -10,31 +10,31 @@ import {
   type CastZone, type FishDef, type MinigamesBest, type MinigamesCommitStatus, type ReelJudgement,
 } from '../game/minigames';
 import {
-  LANTERN_MAX_SCORE, LANTERN_PAIR_COUNT, createLanternSession, loadLanternDrift,
-  recordLanternSession, saveLanternDrift,
+  LANTERN_MAX_SCORE, LANTERN_PAIR_COUNT, commitLanternDrift, createLanternSession,
+  loadLanternDrift, recordLanternSession,
   type LanternDriftState, type LanternSession, type LanternSnapshot,
 } from '../game/lanternDrift';
 import {
-  PULSE_COUNT, PULSE_MAX_SCORE, createPulseSession, loadPulseBell,
-  recordPulseSession, savePulseBell,
+  PULSE_COUNT, PULSE_MAX_SCORE, commitPulseBell, createPulseSession,
+  loadPulseBell, recordPulseSession,
   type PulseBellState, type PulseSession,
 } from '../game/pulseBell';
 import {
   STONEPATH_CROSSINGS, STONEPATH_MAX_SCORE, STONEPATH_STEP_COUNT,
-  STONEPATH_STEPS_PER_CROSSING, STONEPATH_STONES, createStonepathSession,
-  loadStonepath, recordStonepathSession, saveStonepath,
+  STONEPATH_STEPS_PER_CROSSING, STONEPATH_STONES, commitStonepath,
+  createStonepathSession, loadStonepath, recordStonepathSession,
   type StonepathSession, type StonepathState,
 } from '../game/stonepathSteps';
 import {
-  WAYLINE_MAX_SCORE, WAYLINE_WAYMARK_COUNT, createWaylineSession,
-  loadWaylineWeave, recordWaylineSession, saveWaylineWeave,
+  WAYLINE_MAX_SCORE, WAYLINE_WAYMARK_COUNT, commitWaylineWeave,
+  createWaylineSession, loadWaylineWeave, recordWaylineSession,
   type WaylineSession, type WaylineSnapshot, type WaylineWeaveState,
 } from '../game/waylineWeave';
 import {
   COURSE_TRIALS, OBBY_STAGES, PARKOUR_TECHNIQUES, STACK_BLOCKS,
   STACK_MAX_DROP_MS, STACK_REDUCED_SWEEP_MS, STACK_SWEEP_MS,
-  createCardsSession, createObbySession, createParkourSession,
-  createStackSession, loadCourseTrials, recordCourseTrial, saveCourseTrials,
+  commitCourseTrials, createCardsSession, createObbySession,
+  createParkourSession, createStackSession, loadCourseTrials, recordCourseTrial,
   type CardsSession, type CourseTrialsState, type ObbySession,
   type ParkourSession, type StackSession, type TrialGameId,
 } from '../game/courseTrials';
@@ -147,6 +147,15 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
   const recordedRef = useRef(false);
 
   useEffect(() => { setAttunement(sanitizeMinigameDomain(best.attunement)); }, [best.attunement]);
+
+  // A finished trial whose record commit refuses keeps its score text
+  // but drops any personal-best claim and says plainly it was not banked.
+  const unbankedNote = (status: MinigamesCommitStatus): string => (status === 'saved'
+    ? ''
+    : ` This result was not banked: ${status === 'stale'
+      ? 'another tab or window updated your records, which have been refreshed instead of overwritten'
+      : 'storage is unavailable, so the record could not be saved on this device'}.`);
+
 
   useFocusTrap(panelRef, { onEscape: onClose });
 
@@ -327,13 +336,16 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
     if (flip.complete) {
       const recorded = recordLanternSession(lanternRecord, session.payload());
       if (recorded) {
-        saveLanternDrift(window.localStorage, recorded.state);
-        setLanternRecord(recorded.state);
+        const commit = commitLanternDrift({
+          base: lanternRecord, next: recorded.state, storage: window.localStorage,
+        });
+        setLanternRecord(commit.state);
         setLanternResult(
           `All ${LANTERN_PAIR_COUNT} pairs lit with ${recorded.result.mismatches} mismatches `
           + `for ${recorded.result.score} of ${LANTERN_MAX_SCORE} points · grade `
           + `${recorded.result.grade} — ${recorded.result.label}. ${recorded.result.reward}.`
-          + (recorded.result.personalBest ? ' New personal best!' : ''),
+          + (commit.status === 'saved' && recorded.result.personalBest ? ' New personal best!' : '')
+          + unbankedNote(commit.status),
         );
       }
       lanternSessionRef.current = null;
@@ -384,13 +396,16 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
       clearTimers();
       const recorded = recordPulseSession(pulseRecord, session.payload());
       if (recorded) {
-        savePulseBell(window.localStorage, recorded.state);
-        setPulseRecord(recorded.state);
+        const commit = commitPulseBell({
+          base: pulseRecord, next: recorded.state, storage: window.localStorage,
+        });
+        setPulseRecord(commit.state);
         setPulseResult(
           `${recorded.result.perfects} of ${PULSE_COUNT} pulses perfect for `
           + `${recorded.result.score} of ${PULSE_MAX_SCORE} points · grade `
           + `${recorded.result.grade} — ${recorded.result.label}. ${recorded.result.reward}.`
-          + (recorded.result.personalBest ? ' New personal best!' : ''),
+          + (commit.status === 'saved' && recorded.result.personalBest ? ' New personal best!' : '')
+          + unbankedNote(commit.status),
         );
       }
       pulseSessionRef.current = null;
@@ -452,13 +467,16 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
       clearTimers();
       const recorded = recordStonepathSession(stonepathRecord, session.payload());
       if (recorded) {
-        saveStonepath(window.localStorage, recorded.state);
-        setStonepathRecord(recorded.state);
+        const commit = commitStonepath({
+          base: stonepathRecord, next: recorded.state, storage: window.localStorage,
+        });
+        setStonepathRecord(commit.state);
         setStonepathResult(
           `${recorded.result.cracks} crack${recorded.result.cracks === 1 ? '' : 's'} for `
           + `${recorded.result.score} of ${STONEPATH_MAX_SCORE} points · grade `
           + `${recorded.result.grade} — ${recorded.result.label}. ${recorded.result.reward}.`
-          + (recorded.result.personalBest ? ' New personal best!' : ''),
+          + (commit.status === 'saved' && recorded.result.personalBest ? ' New personal best!' : '')
+          + unbankedNote(commit.status),
         );
       }
       stonepathSessionRef.current = null;
@@ -505,14 +523,17 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
     if (step.complete) {
       const recorded = recordWaylineSession(waylineRecord, session.payload());
       if (recorded) {
-        saveWaylineWeave(window.localStorage, recorded.state);
-        setWaylineRecord(recorded.state);
+        const commit = commitWaylineWeave({
+          base: waylineRecord, next: recorded.state, storage: window.localStorage,
+        });
+        setWaylineRecord(commit.state);
         setWaylineResult(
           `All ${WAYLINE_WAYMARK_COUNT} waymarks gathered in ${recorded.result.steps} steps `
           + `(shortest ${recorded.result.optimalSteps}) for ${recorded.result.score} of `
           + `${WAYLINE_MAX_SCORE} points · grade ${recorded.result.grade} — `
           + `${recorded.result.label}. ${recorded.result.reward}.`
-          + (recorded.result.personalBest ? ' New personal best!' : ''),
+          + (commit.status === 'saved' && recorded.result.personalBest ? ' New personal best!' : '')
+          + unbankedNote(commit.status),
         );
       }
       waylineSessionRef.current = null;
@@ -553,13 +574,16 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
   const finishTrial = useCallback((id: TrialGameId, payload: unknown) => {
     const recorded = recordCourseTrial(trialRecord, id, payload);
     if (recorded) {
-      saveCourseTrials(window.localStorage, recorded.state);
-      setTrialRecord(recorded.state);
+      const commit = commitCourseTrials({
+        base: trialRecord, next: recorded.state, storage: window.localStorage,
+      });
+      setTrialRecord(commit.state);
       setTrialResult(
         `${recorded.result.detail} for ${recorded.result.score} of `
         + `${recorded.result.maxScore} points · grade ${recorded.result.grade} — `
         + `${recorded.result.label}. ${recorded.result.reward}.`
-        + (recorded.result.personalBest ? ' New personal best!' : ''),
+        + (commit.status === 'saved' && recorded.result.personalBest ? ' New personal best!' : '')
+        + unbankedNote(commit.status),
       );
     }
     stopSweep();

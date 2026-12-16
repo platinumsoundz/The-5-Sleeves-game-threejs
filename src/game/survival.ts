@@ -236,7 +236,9 @@ export function survivalSnapshot(state: SurvivalState): Omit<SurvivalState, 'tra
 export function addSurvivalItem(state: SurvivalState, id: string, count = 1): number {
   if (!survivalItemById(id)) return 0;
   const amount = Math.max(0, Math.floor(Number(count) || 0));
-  const current = state.items[id] || 0;
+  // Forged over-cap counts clamp to the cap instead of shrinking.
+  const current = Math.min(MAX_SURVIVAL_ITEMS,
+    Math.max(0, Math.floor(Number(state.items[id])) || 0));
   const next = Math.min(MAX_SURVIVAL_ITEMS, current + amount);
   if (next > 0) state.items[id] = next;
   return next - current;
@@ -252,6 +254,12 @@ export function consumeSurvivalItem(state: SurvivalState, id: string) {
   if (item.kind !== 'utility' && hungerGain <= 0 && thirstGain <= 0) {
     return { used: false, reason: 'already-full', item };
   }
+  // Same no-waste rule for the scent mask (3D parity): re-applying
+  // while the mask already lasts at least as long would consume it
+  // for zero gain.
+  if (item.maskSeconds > 0 && state.scentMaskSeconds >= item.maskSeconds) {
+    return { used: false, reason: 'already-masked', item };
+  }
   state.items[id] -= 1;
   if (state.items[id] <= 0) delete state.items[id];
   state.hunger = clampMeter(state.hunger + item.hunger);
@@ -260,6 +268,23 @@ export function consumeSurvivalItem(state: SurvivalState, id: string) {
     state.scentMaskSeconds = Math.max(state.scentMaskSeconds, item.maskSeconds);
   }
   return { used: true, item, hungerGain, thirstGain };
+}
+
+// What a harvest would grant right now, without mutating anything —
+// prompts mirror this so they never offer a zero-gain harvest.
+export function survivalHarvestPreview(state: SurvivalState, sourceId: string) {
+  const source = survivalSourceById(sourceId);
+  if (!source) return null;
+  const carried = Math.min(MAX_SURVIVAL_ITEMS,
+    Math.max(0, Math.floor(Number(state.items?.[source.yieldItem])) || 0));
+  const room = Math.max(0, MAX_SURVIVAL_ITEMS - carried);
+  const added = Math.min(source.yieldCount, room);
+  const thirstGain = Math.min(source.drinkThirst,
+    SURVIVAL_MAX - clampMeter(state.thirst));
+  return Object.freeze({
+    source, item: survivalItemById(source.yieldItem), carried, room,
+    added, thirstGain, wouldGain: added > 0 || thirstGain > 0
+  });
 }
 
 // Harvest a forage node or drink/refill at a well, pond or spring.
@@ -272,8 +297,23 @@ export function harvestSurvivalSource(state: SurvivalState, sourceId: string) {
   if (left > 0) {
     return { harvested: false, reason: 'regrowing', source, cooldownSeconds: left };
   }
+  // No-waste rule (3D parity): yield at the carry cap AND no thirst
+  // to gain means harvesting could only start the regrow/settling
+  // cooldown for zero gain — refuse first, source left ready. Room
+  // for the item alone, or thirst alone, still harvests.
+  const preview = survivalHarvestPreview(state, sourceId)!;
+  if (!preview.wouldGain) {
+    return {
+      harvested: false, reason: 'bag-full', source, item: preview.item,
+      added: 0, thirstGain: 0, cooldownSeconds: 0,
+      message: `Nothing to gain here — ${preview.item!.name} is at `
+        + `${MAX_SURVIVAL_ITEMS}/${MAX_SURVIVAL_ITEMS}`
+        + `${source.drinkThirst > 0 ? ' and your thirst is full' : ''}. `
+        + 'Use or sell some first; the source is left untouched.'
+    };
+  }
   const added = addSurvivalItem(state, source.yieldItem, source.yieldCount);
-  const thirstGain = Math.min(source.drinkThirst, SURVIVAL_MAX - state.thirst);
+  const thirstGain = preview.thirstGain;
   state.thirst = clampMeter(state.thirst + source.drinkThirst);
   state.cooldowns[source.id] = source.respawnSeconds;
   return {

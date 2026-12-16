@@ -10,7 +10,7 @@ import {
   GIFT_CATALOGUE, MAX_MESSAGE_CHARS, claimDailyQuest, deleteMessageDraft,
   inviteParty, markNoticeRead, queueGiftIntent, removeGiftIntent, saveMessageDraft,
   sendGift, sendMessage, socialDailyView, togglePartyPlan,
-  type SocialDailyResult, type SocialDailyState,
+  type SocialDailyCommitStatus, type SocialDailyResult, type SocialDailyState,
 } from '../game/socialDaily';
 import {
   PeerPartyHost, acceptPeerInvite, claimPeerGift, loadPeerGiftInbox,
@@ -46,7 +46,8 @@ interface GuildSocialProps {
   onChange: (next: GuildSocialState) => GuildSocialCommitStatus;
   /** Party plan / drafts / notices / gift queue / daily quests (local shell). */
   socialDaily: SocialDailyState;
-  onSocialDailyChange: (next: SocialDailyState) => boolean;
+  /** Transactional commit; 'stale'/'write-failed' apply nothing. */
+  onSocialDailyChange: (next: SocialDailyState) => SocialDailyCommitStatus;
   dailyLogin: DailyLoginState;
   onClaimDailyLogin: () => void;
   dailyLoginNotice: string;
@@ -299,10 +300,12 @@ export const GuildSocial: React.FC<GuildSocialProps> = ({
   const socialView = socialDailyView(socialDaily, { friendNames, playerName });
   const applySocial = (result: SocialDailyResult): boolean => {
     if (!result.ok) { setNotice(result.message); return false; }
-    const persisted = onSocialDailyChange(result.state);
-    setNotice(persisted ? result.message
-      : `${result.message} (Storage unavailable, so this may not persist.)`);
-    return true;
+    const status = onSocialDailyChange(result.state);
+    if (status === 'saved') { setNotice(result.message); return true; }
+    setNotice(status === 'stale'
+      ? 'Another tab or window changed your party plan, drafts, notices, gift queue or daily quests, so this was not applied and nothing was overwritten. The list has been refreshed — please try again.'
+      : 'Storage unavailable, so that change was not saved or applied. Free up space or leave private mode, then try again.');
+    return false;
   };
   const panelRef = useRef<HTMLDivElement | null>(null);
   useFocusTrap(panelRef, { onEscape: onClose });

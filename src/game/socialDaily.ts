@@ -292,17 +292,53 @@ export function isSocialDailySave(value: unknown): boolean {
     && Array.isArray(value.giftIntents) && value.giftIntents.length <= MAX_GIFT_INTENTS;
 }
 
+export interface SocialDailyStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
 export function loadSocialDaily(storage: Pick<Storage, 'getItem'> = localStorage, nowMs: number = Date.now()): SocialDailyState {
   try {
     return sanitizeSocialDaily(
       JSON.parse(storage.getItem(SOCIAL_DAILY_KEY) ?? 'null'), nowMs);
   } catch { return emptySocialDaily(); }
 }
-export function saveSocialDaily(state: SocialDailyState, storage: Pick<Storage, 'setItem'> = localStorage, nowMs: number = Date.now()): boolean {
+
+/** False on quota/private mode or a silent no-op write (read-back). */
+export function saveSocialDaily(state: SocialDailyState, storage: SocialDailyStorage = localStorage, nowMs: number = Date.now()): boolean {
   try {
-    storage.setItem(SOCIAL_DAILY_KEY, JSON.stringify(sanitizeSocialDaily(state, nowMs)));
-    return true;
-  } catch { return false; } // quota/private mode: shell simply does not persist
+    const text = JSON.stringify(sanitizeSocialDaily(state, nowMs));
+    storage.setItem(SOCIAL_DAILY_KEY, text);
+    return storage.getItem(SOCIAL_DAILY_KEY) === text;
+  } catch { return false; }
+}
+
+export function socialDailyStatesEqual(
+  a: SocialDailyState, b: SocialDailyState, nowMs: number = Date.now(),
+): boolean {
+  return JSON.stringify(sanitizeSocialDaily(a, nowMs))
+    === JSON.stringify(sanitizeSocialDaily(b, nowMs));
+}
+
+export type SocialDailyCommitStatus = 'saved' | 'stale' | 'write-failed';
+
+/** One party/drafts/notices/gift-queue/daily-quest change as a
+ *  transaction: a stale tab refuses and hands back the stored slot
+ *  instead of erasing another tab's drafts, queue or quest progress;
+ *  a failed write hands back `base`, so nothing is announced as saved
+ *  when a reload would lose it. Host adopts `state` in every outcome. */
+export function commitSocialDailyChange({ base, next, storage = localStorage, nowMs = Date.now() }: {
+  base: SocialDailyState;
+  next: SocialDailyState;
+  storage?: SocialDailyStorage;
+  nowMs?: number;
+}): { status: SocialDailyCommitStatus; state: SocialDailyState } {
+  const stored = loadSocialDaily(storage, nowMs);
+  if (!socialDailyStatesEqual(stored, base, nowMs)) return { status: 'stale', state: stored };
+  if (!saveSocialDaily(next, storage, nowMs)) {
+    return { status: 'write-failed', state: sanitizeSocialDaily(base, nowMs) };
+  }
+  return { status: 'saved', state: sanitizeSocialDaily(next, nowMs) };
 }
 
 const fail = (state: SocialDailyState, reason: string, message: string): SocialDailyResult => Object.freeze({

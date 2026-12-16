@@ -464,7 +464,7 @@ export function bestGatherTool(state: GatheringState, kind: GatherToolKind): { t
 export function addGatherMaterial(state: GatheringState, id: string, count = 1): number {
   if (!MATERIAL_BY_ID.has(id)) return 0;
   const amount = Math.max(0, Math.floor(Number(count) || 0));
-  const current = state.materials[id] || 0;
+  const current = cleanCount(state.materials[id]);
   const next = Math.min(MAX_GATHER_COUNT, current + amount);
   if (next > 0) state.materials[id] = next;
   return next - current;
@@ -472,7 +472,7 @@ export function addGatherMaterial(state: GatheringState, id: string, count = 1):
 
 function addFood(state: GatheringState, id: string, count: number): number {
   if (!FOOD_BY_ID.has(id)) return 0;
-  const current = state.foods[id] || 0;
+  const current = cleanCount(state.foods[id]);
   const next = Math.min(MAX_GATHER_COUNT, current + Math.max(0, Math.floor(count) || 0));
   if (next > 0) state.foods[id] = next;
   return next - current;
@@ -522,17 +522,31 @@ export function gatherToolQuote(state: GatheringState, id: string, { currency = 
   });
 }
 
-export function seedQuote(_state: GatheringState, cropId: string, { currency = 'scrap', priceMultiplier = 1 }: { currency?: GatherCurrency; priceMultiplier?: number } = {}) {
+// Cap-aware pack quote (3D parity): near the bag cap only part of a
+// seed pack fits, so the quote sells (and prices) just that part —
+// pro-rated from the pack base, till-rounded once — instead of
+// charging full pack price for the 1 that fits. At the cap nothing
+// is for sale (price 0). Display price is the debit.
+export function seedQuote(state: GatheringState, cropId: string, { currency = 'scrap', priceMultiplier = 1 }: { currency?: GatherCurrency; priceMultiplier?: number } = {}) {
   const crop = cropById(cropId);
   if (!crop) return null;
   const basePrice = currency === 'shards' ? crop.seedPriceShards : crop.seedPriceScrap;
-  const price = tillRound(basePrice, priceMultiplier);
+  const carried = cleanCount(state?.materials?.[crop.seedId]);
+  const room = Math.max(0, MAX_GATHER_COUNT - carried);
+  const added = Math.min(crop.seedPack, room);
+  const full = added <= 0;
+  const partial = !full && added < crop.seedPack;
+  const price = full ? 0
+    : tillRound(basePrice * added / crop.seedPack, priceMultiplier);
   const unit = currency === 'shards' ? 'Shards' : 'cash';
   return Object.freeze({
-    crop, currency, basePrice, price,
+    crop, currency, basePrice, price, carried, room, added, full, partial,
+    packCount: crop.seedPack, maxCount: MAX_GATHER_COUNT,
     priceMultiplier: cleanMultiplier(priceMultiplier),
     paidBalance: false, minTargetPx: 44,
-    label: `◆ Buy seed pack · ${price} ${unit}`
+    label: full ? `◆ Bag full · ${carried}/${MAX_GATHER_COUNT}`
+      : partial ? `◆ Buy ${added} of seed pack ${crop.seedPack} (bag nearly full) · ${price} ${unit}`
+        : `◆ Buy seed pack · ${price} ${unit}`
   });
 }
 
@@ -563,13 +577,14 @@ export function purchaseSeed(state: GatheringState, cropId: string, { currency =
   if (!quote) return { ok: false, reason: 'unknown-crop', crop: null, cost: 0, added: 0 };
   const { crop } = quote;
   const cost = quote.price;
-  if ((state.materials[crop.seedId] || 0) >= MAX_GATHER_COUNT) {
-    return { ok: false, reason: 'bag-full', crop, cost, added: 0, quote };
+  if (quote.full) {
+    return { ok: false, reason: 'bag-full', crop, cost: 0, added: 0, quote };
   }
   if (!(Number(balance) >= cost)) {
     return { ok: false, reason: 'not-enough-currency', crop, cost, added: 0, quote };
   }
-  const added = addGatherMaterial(state, crop.seedId, crop.seedPack);
+  // Grant exactly what the (possibly partial-pack) quote priced.
+  const added = addGatherMaterial(state, crop.seedId, quote.added);
   return { ok: true, reason: 'purchased', crop, cost, added, quote };
 }
 
@@ -702,6 +717,23 @@ export function useGatherNode(state: GatheringState, nodeId: string, { cropId = 
   if (node.yieldMaterial === 'ember-ore' && RARITY_ORDER[held.tool.rarity] < RARITY_ORDER.rare) {
     return { ok: false, reason: 'tool-too-weak', node, message: 'Ember ore needs a Towersteel pickaxe or better.' };
   }
+  // Bag-full refusal BEFORE tool wear/cooldown/totals (3D parity):
+  // if every yield this node could grant is at the carry cap,
+  // working it would wear the tool and start the regrow timer for
+  // zero gain. Any one yield with room still works the node.
+  const possibleYields = node.kind === 'dig-spot'
+    ? ['stone', 'grain-seed', 'root-seed', 'greens-seed', 'cotton-seed',
+      'iron-ore', 'ember-ore']
+    : [node.yieldMaterial!,
+      ...(node.kind === 'cotton-patch' ? ['cotton-seed'] : []),
+      ...(node.kind === 'ore-vein' && node.region === 'dark'
+        ? ['ember-ore'] : [])];
+  if (possibleYields.every(id => cleanCount(state.materials[id]) >= MAX_GATHER_COUNT)) {
+    return {
+      ok: false, reason: 'bag-full', node,
+      message: `Your bag cannot hold more from the ${node.label.toLowerCase()} (${MAX_GATHER_COUNT}/${MAX_GATHER_COUNT}) — sell or use some first. Nothing was gathered.`
+    };
+  }
 
   const worn = wearTool(state, held.tool.kind)!;
   const bonus = worn.tool.yieldBonus;
@@ -772,6 +804,18 @@ function usePlot(state: GatheringState, node: GatherNode, cropId: string | null)
   const held = toolKinds.map(kind => bestGatherTool(state, kind)).find(Boolean);
   if (!held) {
     return { ok: false, reason: 'missing-tool', node, crop: view.crop, message: `You need a ${toolKinds.join(' or ')} to harvest ${view.crop!.name}.` };
+  }
+  // Same no-waste rule (3D parity): a ripe plot whose yield AND seed
+  // return are both at the cap stays standing (no tool wear, plot
+  // not deleted) until the player makes room.
+  const yieldBag = view.crop!.yieldMaterial ? state.materials : state.foods;
+  const yieldId = view.crop!.yieldMaterial || view.crop!.yieldFood!;
+  if (cleanCount(yieldBag[yieldId]) >= MAX_GATHER_COUNT
+    && cleanCount(state.materials[view.crop!.seedId]) >= MAX_GATHER_COUNT) {
+    return {
+      ok: false, reason: 'bag-full', node, crop: view.crop,
+      message: `Your bag cannot hold the ${view.crop!.name} harvest or its seed (${MAX_GATHER_COUNT}/${MAX_GATHER_COUNT}) — sell or use some first. The crop stays ripe.`
+    };
   }
   const worn = wearTool(state, held.tool.kind)!;
   const yields: Record<string, number> = {};
@@ -872,6 +916,22 @@ export function craftGathering(state: GatheringState, recipeId: string, { ownedG
       ok: false, reason: 'missing-materials', recipe, missing,
       message: `Cannot craft ${recipe.name} yet — missing ${missing.map(row => `${row.name} ${row.have}/${row.need}`).join(', ')}.`
     };
+  }
+  // Material output at the carry cap (3D parity): refuse before
+  // consuming, or the cost would be eaten for a clamped-to-zero
+  // grant still reported as "Crafted". Room is judged after the
+  // cost itself is spent, so a recipe consuming its own output
+  // material still works.
+  if (recipe.output.kind === 'material') {
+    const carriedAfterCost = cleanCount(state.materials[recipe.output.id])
+      - (recipe.cost[recipe.output.id] || 0);
+    if (carriedAfterCost + (recipe.output.count ?? 0) > MAX_GATHER_COUNT) {
+      const output = gatherMaterialById(recipe.output.id);
+      return {
+        ok: false, reason: 'bag-full', recipe, output: recipe.output,
+        message: `Your bag cannot hold more ${output?.name || recipe.output.id} (${cleanCount(state.materials[recipe.output.id])}/${MAX_GATHER_COUNT}) — sell or use some first. Nothing was crafted.`
+      };
+    }
   }
   for (const [id, amount] of Object.entries(recipe.cost)) {
     state.materials[id] -= amount;

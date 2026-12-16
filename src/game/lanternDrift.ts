@@ -324,12 +324,46 @@ export function loadLanternDrift(
   }
 }
 
+export interface LanternDriftStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+/** False on quota/private mode, missing storage, or a silent no-op
+ *  write (read-back) — never report an unbanked record as saved. */
 export function saveLanternDrift(
-  storage: Pick<Storage, 'setItem'> | null | undefined, state: LanternDriftState,
-): void {
+  storage: LanternDriftStorage | null | undefined, state: LanternDriftState,
+): boolean {
+  if (!storage) return false;
   try {
-    storage?.setItem(LANTERN_DRIFT_KEY, JSON.stringify(normalizeLanternDriftState(state)));
+    const text = JSON.stringify(normalizeLanternDriftState(state));
+    storage.setItem(LANTERN_DRIFT_KEY, text);
+    return storage.getItem(LANTERN_DRIFT_KEY) === text;
   } catch {
-    // Private mode or a full quota should never block play.
+    return false;
   }
+}
+
+export function lanternDriftStatesEqual(a: LanternDriftState, b: LanternDriftState): boolean {
+  return JSON.stringify(normalizeLanternDriftState(a)) === JSON.stringify(normalizeLanternDriftState(b));
+}
+
+export type LanternDriftCommitStatus = 'saved' | 'stale' | 'write-failed';
+
+/** One Lantern Drift record as a transaction: a stale tab refuses and hands
+ *  back the stored records instead of erasing another tab's sessions
+ *  or best; a failed write hands back `base`, so a result is never
+ *  announced as banked (or a new personal best) when a reload would
+ *  lose it. Host adopts `state` in every outcome. */
+export function commitLanternDrift({ base, next, storage }: {
+  base: LanternDriftState;
+  next: LanternDriftState;
+  storage: LanternDriftStorage;
+}): { status: LanternDriftCommitStatus; state: LanternDriftState } {
+  const stored = loadLanternDrift(storage);
+  if (!lanternDriftStatesEqual(stored, base)) return { status: 'stale', state: stored };
+  if (!saveLanternDrift(storage, next)) {
+    return { status: 'write-failed', state: normalizeLanternDriftState(base) };
+  }
+  return { status: 'saved', state: normalizeLanternDriftState(next) };
 }

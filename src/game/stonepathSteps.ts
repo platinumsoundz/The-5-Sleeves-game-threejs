@@ -264,12 +264,46 @@ export function loadStonepath(
   }
 }
 
+export interface StonepathStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+/** False on quota/private mode, missing storage, or a silent no-op
+ *  write (read-back) — never report an unbanked record as saved. */
 export function saveStonepath(
-  storage: Pick<Storage, 'setItem'> | null | undefined, state: StonepathState,
-): void {
+  storage: StonepathStorage | null | undefined, state: StonepathState,
+): boolean {
+  if (!storage) return false;
   try {
-    storage?.setItem(STONEPATH_KEY, JSON.stringify(normalizeStonepathState(state)));
+    const text = JSON.stringify(normalizeStonepathState(state));
+    storage.setItem(STONEPATH_KEY, text);
+    return storage.getItem(STONEPATH_KEY) === text;
   } catch {
-    // Private mode or a full quota should never block play.
+    return false;
   }
+}
+
+export function stonepathStatesEqual(a: StonepathState, b: StonepathState): boolean {
+  return JSON.stringify(normalizeStonepathState(a)) === JSON.stringify(normalizeStonepathState(b));
+}
+
+export type StonepathCommitStatus = 'saved' | 'stale' | 'write-failed';
+
+/** One Basalt Breaker record as a transaction: a stale tab refuses and hands
+ *  back the stored records instead of erasing another tab's sessions
+ *  or best; a failed write hands back `base`, so a result is never
+ *  announced as banked (or a new personal best) when a reload would
+ *  lose it. Host adopts `state` in every outcome. */
+export function commitStonepath({ base, next, storage }: {
+  base: StonepathState;
+  next: StonepathState;
+  storage: StonepathStorage;
+}): { status: StonepathCommitStatus; state: StonepathState } {
+  const stored = loadStonepath(storage);
+  if (!stonepathStatesEqual(stored, base)) return { status: 'stale', state: stored };
+  if (!saveStonepath(storage, next)) {
+    return { status: 'write-failed', state: normalizeStonepathState(base) };
+  }
+  return { status: 'saved', state: normalizeStonepathState(next) };
 }

@@ -403,12 +403,46 @@ export function loadWaylineWeave(
   }
 }
 
+export interface WaylineWeaveStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+/** False on quota/private mode, missing storage, or a silent no-op
+ *  write (read-back) — never report an unbanked record as saved. */
 export function saveWaylineWeave(
-  storage: Pick<Storage, 'setItem'> | null | undefined, state: WaylineWeaveState,
-): void {
+  storage: WaylineWeaveStorage | null | undefined, state: WaylineWeaveState,
+): boolean {
+  if (!storage) return false;
   try {
-    storage?.setItem(WAYLINE_WEAVE_KEY, JSON.stringify(normalizeWaylineWeaveState(state)));
+    const text = JSON.stringify(normalizeWaylineWeaveState(state));
+    storage.setItem(WAYLINE_WEAVE_KEY, text);
+    return storage.getItem(WAYLINE_WEAVE_KEY) === text;
   } catch {
-    // Private mode or a full quota should never block play.
+    return false;
   }
+}
+
+export function waylineWeaveStatesEqual(a: WaylineWeaveState, b: WaylineWeaveState): boolean {
+  return JSON.stringify(normalizeWaylineWeaveState(a)) === JSON.stringify(normalizeWaylineWeaveState(b));
+}
+
+export type WaylineWeaveCommitStatus = 'saved' | 'stale' | 'write-failed';
+
+/** One Wayline Weave record as a transaction: a stale tab refuses and hands
+ *  back the stored records instead of erasing another tab's sessions
+ *  or best; a failed write hands back `base`, so a result is never
+ *  announced as banked (or a new personal best) when a reload would
+ *  lose it. Host adopts `state` in every outcome. */
+export function commitWaylineWeave({ base, next, storage }: {
+  base: WaylineWeaveState;
+  next: WaylineWeaveState;
+  storage: WaylineWeaveStorage;
+}): { status: WaylineWeaveCommitStatus; state: WaylineWeaveState } {
+  const stored = loadWaylineWeave(storage);
+  if (!waylineWeaveStatesEqual(stored, base)) return { status: 'stale', state: stored };
+  if (!saveWaylineWeave(storage, next)) {
+    return { status: 'write-failed', state: normalizeWaylineWeaveState(base) };
+  }
+  return { status: 'saved', state: normalizeWaylineWeaveState(next) };
 }

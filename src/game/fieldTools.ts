@@ -260,17 +260,29 @@ export function fieldToolQuote(state: FieldToolsState, id: string, { currency = 
   });
 }
 
-export function baitQuote(_state: FieldToolsState, id: string, { currency = 'scrap', priceMultiplier = 1 }: { currency?: ToolCurrency; priceMultiplier?: number } = {}) {
+// Cap-aware pack quote (3D parity): near the carry cap only part of
+// a pack fits, so the quote sells (and prices) just that part —
+// pro-rated, till-rounded once. At the cap nothing is for sale.
+export function baitQuote(state: FieldToolsState, id: string, { currency = 'scrap', priceMultiplier = 1 }: { currency?: ToolCurrency; priceMultiplier?: number } = {}) {
   const bait = baitById(id);
   if (!bait) return null;
   const basePrice = priceOf(bait, currency);
-  const price = tillRound(basePrice, priceMultiplier);
+  const carried = cleanCount(state?.bait?.[id]);
+  const room = Math.max(0, MAX_TOOL_COUNT - carried);
+  const added = Math.min(bait.packCount, room);
+  const full = added <= 0;
+  const partial = !full && added < bait.packCount;
+  const price = full ? 0
+    : tillRound(basePrice * added / bait.packCount, priceMultiplier);
   const unit = currency === 'shards' ? 'Shards' : 'cash';
   return Object.freeze({
-    bait, currency, basePrice, price,
+    bait, currency, basePrice, price, carried, room, added, full, partial,
+    packCount: bait.packCount, maxCount: MAX_TOOL_COUNT,
     priceMultiplier: cleanMultiplier(priceMultiplier),
     paidBalance: false, minTargetPx: 44,
-    label: `◆ Buy pack · ${price} ${unit}`
+    label: full ? `◆ Carry full · ${carried}/${MAX_TOOL_COUNT}`
+      : partial ? `◆ Buy ${added} of pack ${bait.packCount} (carry nearly full) · ${price} ${unit}`
+        : `◆ Buy pack · ${price} ${unit}`
   });
 }
 
@@ -307,15 +319,15 @@ export function purchaseBait(state: FieldToolsState, id: string, { currency = 's
   if (!quote) return { ok: false, reason: 'unknown-bait', bait: null, cost: 0, added: 0 };
   const { bait } = quote;
   const cost = quote.price;
-  if ((state.bait[id] || 0) >= MAX_TOOL_COUNT) {
-    return { ok: false, reason: 'carry-full', bait, cost, added: 0, quote };
+  if (quote.full) {
+    return { ok: false, reason: 'carry-full', bait, cost: 0, added: 0, quote };
   }
   if (!(Number(balance) >= cost)) {
     return { ok: false, reason: 'not-enough-currency', bait, cost, added: 0, quote };
   }
-  const next = Math.min(MAX_TOOL_COUNT, (state.bait[id] || 0) + bait.packCount);
-  const added = next - (state.bait[id] || 0);
-  state.bait[id] = next;
+  // Grant exactly what the (possibly partial-pack) quote priced.
+  state.bait[id] = quote.carried + quote.added;
+  const added = quote.added;
   return { ok: true, reason: 'purchased', bait, cost, added, quote };
 }
 
@@ -334,6 +346,20 @@ export function fishingGate(state: FieldToolsState, sourceKind: string): { ok: b
     return {
       ok: false, reason: 'no-rod',
       message: 'You need a fishing rod — the shop sells a Reed Fishing Rod.'
+    };
+  }
+  // No-waste rule (3D parity): if every species this rod can land is
+  // at the carry cap, a cast could only spend bait and rest the spot
+  // for zero gain — refuse before either is touched. One species
+  // with room still casts (that gamble is the player's).
+  const pool = FISH_SPECIES.filter(
+    fish => RARITY_ORDER[fish.rarity] <= RARITY_ORDER[rod.maxFishRarity ?? 'common']);
+  if (pool.every(fish => (state.fish?.[fish.id] || 0) >= MAX_TOOL_COUNT)) {
+    return {
+      ok: false, reason: 'bag-full', rod,
+      message: `Your fish bag is full — every fish the ${rod.name} can catch `
+        + `is at ${MAX_TOOL_COUNT}/${MAX_TOOL_COUNT}. Eat, cook or sell some first; `
+        + 'no bait was spent.'
     };
   }
   return { ok: true, reason: 'ready', rod, message: `Fish with the ${rod.name}.` };

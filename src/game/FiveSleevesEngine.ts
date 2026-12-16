@@ -2088,7 +2088,9 @@ export class FiveSleevesEngine {
       if (result.item) {
         this.callbacks.onCipherComms('REBIND', result.reason === 'already-full'
           ? `Already full — save the ${result.item.name}.`
-          : `No ${result.item.name} carried. Buy, forage or refill first.`);
+          : result.reason === 'already-masked'
+            ? `Your scent is already masked — save the ${result.item.name}.`
+            : `No ${result.item.name} carried. Buy, forage or refill first.`);
       }
       return false;
     }
@@ -5598,8 +5600,9 @@ export class FiveSleevesEngine {
     if (survivalSource) {
       const result = harvestSurvivalSource(this.survival, survivalSource.id);
       if (!result.harvested) {
-        this.callbacks.onCipherComms('REBIND',
-          `${survivalSource.label} is ${survivalSource.kind === 'forage' ? 'regrowing' : 'settling'} (${Math.ceil(result.cooldownSeconds ?? 0)}s).`);
+        this.callbacks.onCipherComms('REBIND', result.reason === 'bag-full'
+          ? (result.message ?? 'Nothing to gain here — your bag is full.')
+          : `${survivalSource.label} is ${survivalSource.kind === 'forage' ? 'regrowing' : 'settling'} (${Math.ceil(result.cooldownSeconds ?? 0)}s).`);
         return;
       }
       const gained = result.added && result.added > 0 && result.item

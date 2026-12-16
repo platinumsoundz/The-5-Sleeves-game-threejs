@@ -154,8 +154,9 @@ import {
   type GuildSocialState,
 } from './game/guildSocial';
 import {
-  loadSocialDaily, recordDailyQuestEvent, saveSocialDaily,
-  type SocialDailyState,
+  commitSocialDailyChange, loadSocialDaily, recordDailyQuestEvent,
+  saveSocialDaily, socialDailyStatesEqual,
+  type SocialDailyCommitStatus, type SocialDailyState,
 } from './game/socialDaily';
 import {
   commitMarketplaceChange, loadMarketplace, marketplaceStatesEqual,
@@ -679,17 +680,28 @@ export function App() {
   const [socialDaily, setSocialDaily] = useState<SocialDailyState>(() => loadSocialDaily());
   const socialDailyRef = useRef(socialDaily);
   socialDailyRef.current = socialDaily;
-  const applySocialDaily = useCallback((next: SocialDailyState): boolean => {
-    setSocialDaily(next);
-    return saveSocialDaily(next);
+  const applySocialDaily = useCallback((next: SocialDailyState): SocialDailyCommitStatus => {
+    const result = commitSocialDailyChange({ base: socialDailyRef.current, next });
+    socialDailyRef.current = result.state;
+    setSocialDaily(result.state);
+    return result.status;
   }, []);
   const feedDailyQuest = useCallback((event: string, payload: { id?: string; amount?: number } = {}) => {
-    const result = recordDailyQuestEvent(socialDailyRef.current, event, payload);
-    if (result.state !== socialDailyRef.current) {
-      socialDailyRef.current = result.state;
-      setSocialDaily(result.state);
-      saveSocialDaily(result.state);
+    const base = socialDailyRef.current;
+    const recorded = recordDailyQuestEvent(base, event, payload);
+    if (socialDailyStatesEqual(recorded.state, base)) return;
+    let result = commitSocialDailyChange({ base, next: recorded.state });
+    if (result.status === 'stale') {
+      // Another tab moved the slot: adopt it, then replay this one real
+      // play event onto the stored progress once instead of losing it
+      // or overwriting the other tab.
+      const replay = recordDailyQuestEvent(result.state, event, payload);
+      if (!socialDailyStatesEqual(replay.state, result.state)) {
+        result = commitSocialDailyChange({ base: result.state, next: replay.state });
+      }
     }
+    socialDailyRef.current = result.state;
+    setSocialDaily(result.state);
   }, []);
   // Trading/marketplace local shell (display-only drafts + watchlist;
   // inventory counts derive from stats, never from this slot).
@@ -2146,7 +2158,11 @@ export function App() {
     const storedGuildSocial = loadGuildSocial();
     if (!guildSocialStatesEqual(storedGuildSocial, guildSocial)) setGuildSocial(storedGuildSocial);
     else saveGuildSocial(guildSocial);
-    saveSocialDaily(socialDaily);
+    const storedSocialDaily = loadSocialDaily();
+    if (!socialDailyStatesEqual(storedSocialDaily, socialDaily)) {
+      socialDailyRef.current = storedSocialDaily;
+      setSocialDaily(storedSocialDaily);
+    } else saveSocialDaily(socialDaily);
     const storedMarketplace = loadMarketplace();
     if (!marketplaceStatesEqual(storedMarketplace, marketplace)) setMarketplace(storedMarketplace);
     else saveMarketplace(marketplace);

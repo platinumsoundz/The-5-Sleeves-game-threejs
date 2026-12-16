@@ -876,12 +876,46 @@ export function loadCourseTrials(
   }
 }
 
+export interface CourseTrialsStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+/** False on quota/private mode, missing storage, or a silent no-op
+ *  write (read-back) — never report an unbanked record as saved. */
 export function saveCourseTrials(
-  storage: Pick<Storage, 'setItem'> | null | undefined, state: CourseTrialsState,
-): void {
+  storage: CourseTrialsStorage | null | undefined, state: CourseTrialsState,
+): boolean {
+  if (!storage) return false;
   try {
-    storage?.setItem(COURSE_TRIALS_KEY, JSON.stringify(normalizeCourseTrialsState(state)));
+    const text = JSON.stringify(normalizeCourseTrialsState(state));
+    storage.setItem(COURSE_TRIALS_KEY, text);
+    return storage.getItem(COURSE_TRIALS_KEY) === text;
   } catch {
-    // Private mode or a full quota should never block play.
+    return false;
   }
+}
+
+export function courseTrialsStatesEqual(a: CourseTrialsState, b: CourseTrialsState): boolean {
+  return JSON.stringify(normalizeCourseTrialsState(a)) === JSON.stringify(normalizeCourseTrialsState(b));
+}
+
+export type CourseTrialsCommitStatus = 'saved' | 'stale' | 'write-failed';
+
+/** One Course Trials record as a transaction: a stale tab refuses and hands
+ *  back the stored records instead of erasing another tab's sessions
+ *  or best; a failed write hands back `base`, so a result is never
+ *  announced as banked (or a new personal best) when a reload would
+ *  lose it. Host adopts `state` in every outcome. */
+export function commitCourseTrials({ base, next, storage }: {
+  base: CourseTrialsState;
+  next: CourseTrialsState;
+  storage: CourseTrialsStorage;
+}): { status: CourseTrialsCommitStatus; state: CourseTrialsState } {
+  const stored = loadCourseTrials(storage);
+  if (!courseTrialsStatesEqual(stored, base)) return { status: 'stale', state: stored };
+  if (!saveCourseTrials(storage, next)) {
+    return { status: 'write-failed', state: normalizeCourseTrialsState(base) };
+  }
+  return { status: 'saved', state: normalizeCourseTrialsState(next) };
 }

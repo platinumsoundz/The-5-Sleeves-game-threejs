@@ -79,7 +79,9 @@
     "check:install-prompt": "node scripts/check-install-prompt.mjs",
     "check:graphics-upgrade": "node scripts/check-graphics-upgrade.mjs",
     "check:unlock-banking": "node scripts/check-unlock-banking.mjs",
-    "check:local-shell-commits": "node scripts/check-local-shell-commits.mjs"
+    "check:local-shell-commits": "node scripts/check-local-shell-commits.mjs",
+    "check:social-daily-record-commits": "node scripts/check-social-daily-record-commits.mjs",
+    "check:cap-waste-parity": "node scripts/check-cap-waste-parity.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.475.0",
