@@ -85,4 +85,37 @@ check(m.ATLAS_TOWERS.every((t) => Math.round(Math.hypot(t.position.x, t.position
   'all five Blueprint A towers on r3700 ring');
 check(m.ATLAS_REGIONS.find((r) => r.affiliation === 'dark')?.domain === null, 'Dark region domain is null');
 
+// Ecosystem canon (platinum 2026-12-16): Unity and Three.js equal, other
+// games live siblings, 3D prototype legacy donor only; Dark Kael-only,
+// Cipher Ajaye-only. Doc pins so the old "one final game / siblings on
+// hold" drift cannot silently return.
+{
+  const docs = {
+    'README.md': src('README.md'),
+    'docs/GAME_PLAN.md': src('docs/GAME_PLAN.md'),
+    'docs/UNIVERSAL-UI-SPEC.md': src('docs/UNIVERSAL-UI-SPEC.md'),
+    'docs/FEATURE-PARITY-3D-TO-THREEJS.md': src('docs/FEATURE-PARITY-3D-TO-THREEJS.md'),
+    'docs/ASSET_LIBRARY.md': src('docs/ASSET_LIBRARY.md'),
+  };
+  for (const [path, text] of Object.entries(docs)) {
+    check(text.includes('Unity and Three.js are equal'),
+      `${path}: Unity and Three.js are equal`);
+    check(!/supersedes all previous|are on hold|one final game|final 5 Sleeves game/i.test(text),
+      `${path}: no supersede-all / on-hold / final-game drift`);
+  }
+  const readme = docs['README.md'];
+  const plan = docs['docs/GAME_PLAN.md'];
+  check(/live siblings/.test(readme) && /legacy donor/.test(readme)
+    && /live siblings/.test(plan) && /legacy donor/.test(plan),
+    'README + GAME_PLAN: siblings live, 3D prototype legacy donor only');
+  check(/Dark is reserved for Kael only/.test(readme)
+    && /Cipher is reserved for Ajaye only/.test(readme)
+    && /Dark is reserved for Kael only/.test(plan)
+    && /Cipher for Ajaye only/.test(plan),
+    'README + GAME_PLAN: Dark Kael-only, Cipher Ajaye-only');
+  check(/Water \(blue\), Earth \(amber-brown\), Fire \(red\)/.test(readme)
+    && /Wind green/.test(plan) && /Spirit tower/.test(plan),
+    'element colours + fifth Spirit tower pinned in docs');
+}
+
 console.log(`\ncanon checks: ${n}/${n} passed`);

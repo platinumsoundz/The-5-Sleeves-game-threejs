@@ -7,7 +7,7 @@ mirror (tokens, order arrays, HUD zones, validation helpers) that other
 games copy/mirror, and `scripts/check-universal-ui.mjs` proves this game
 still matches. It extends `SHARED-PRESENTATION-STYLE.md` (Unity-reference
 menus/BGM/artwork) from look-and-feel into exact sizes, positions and order.
-The Three.js game supersedes the 3D game as the reference implementation.
+Unity and Three.js are equal flagship builds (platinum, 2026-12-16); this spec is the shared reference both follow. The older 3D prototype is a legacy donor to the Three.js game, and the 2D/Fighting/Roblox siblings are live peers mirroring the same shell.
 
 Status: local only, test-checked, **not playtested**. Components are not yet
 rewired to import `universalUi.ts` (coordinator wiring); `index.css` carries
@@ -229,7 +229,7 @@ playtested on device.
 Not audited here. Per `SHARED-PRESENTATION-STYLE.md` (2026-12-13 scan):
 Unity is the visual reference (painterly screens, cyan circuit frame, Noto
 Serif, Sakura Haze/Darkness Awaits/KungFu BGM map); Fighting, 2D and the
-superseded 3D game had the media mapped but inert with gradient/basic menus
+legacy-donor 3D prototype had the media mapped but inert with gradient/basic menus
 at scan time, so their first universal-UI step is the §1 shell + §3 menu
 order; Roblox had no menu/HUD shell on main (build §3/§5 in source, media
 via owner uploads); Cipher Scanner is doc-only/Ashley-gated (spec proposal

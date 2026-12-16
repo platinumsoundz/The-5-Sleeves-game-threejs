@@ -52,6 +52,20 @@ export const MoralityPanel: React.FC<{
   const commit = (next: MoralityState, message: string) => {
     setState(saveMoralityState(storage, next));
     setNotice(message);
+    // Instant restore: a light deed/choice (or refusing Kael) that
+    // restored spirit consent pays waiting quest spirit bonuses now,
+    // exactly once; dark choices pay nothing. In-game credits only.
+    // Dynamic import keeps the campaign/wiring code out of the main
+    // chunk (this panel is statically loaded); the claim itself is
+    // synchronous once the already-cached chunk resolves.
+    void import('../game/portedWiring')
+      .then(({ restoreWaitingQuestBonusesAfterDeed }) => {
+        const restored = restoreWaitingQuestBonusesAfterDeed(storage);
+        if (restored.notice) {
+          setNotice((prev) => (prev ? `${prev} ${restored.notice}` : restored.notice!));
+        }
+      })
+      .catch(() => { /* panel-open/next-advance backstop still claims */ });
   };
 
   const finale = (finalChoice: FinalChoice | null) => {
@@ -68,11 +82,11 @@ export const MoralityPanel: React.FC<{
   };
 
   return (
-    <section aria-labelledby="morality-title" className="space-y-3 text-xs text-zinc-200">
+    <section aria-labelledby="morality-title" className="space-y-3 text-xs sleeves-hud-text">
       <div>
         <p className="sleeves-kicker">{view.kicker}</p>
-        <h3 id="morality-title" className="text-base font-bold text-white">{view.title}</h3>
-        <p className="mt-1 text-[11px] text-zinc-400">{view.canonLine}</p>
+        <h3 id="morality-title" className="text-base font-bold sleeves-hud-text">{view.title}</h3>
+        <p className="mt-1 text-[11px] sleeves-hud-muted">{view.canonLine}</p>
       </div>
       <div
         role="meter"
@@ -81,20 +95,20 @@ export const MoralityPanel: React.FC<{
         aria-valuemax={view.meterMax}
         aria-valuenow={view.score}
         aria-valuetext={`${view.bandLabel}, ${view.score}`}
-        className="h-3 overflow-hidden rounded-full border border-cyan-400/40 bg-zinc-900"
+        className="h-3 overflow-hidden rounded-full border border-cyan-400/40 sleeves-hud-inset"
       >
         <div
-          className="h-full bg-gradient-to-r from-rose-400 via-zinc-300 to-amber-300"
+          className="h-full sleeves-hud-morality-gradient"
           style={{ width: `${view.meterPercent}%` }}
         />
       </div>
-      <p className="text-[11px] text-zinc-400">
+      <p className="text-[11px] sleeves-hud-muted">
         Dark deeds ← {view.bandLabel} ({view.score > 0 ? '+' : ''}{view.score}) → Light deeds
       </p>
       <dl className="space-y-1.5">
         {view.rows.map((row) => (
-          <div key={row.id} className="flex flex-wrap justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-900/60 px-2.5 py-1.5">
-            <dt className="font-bold text-zinc-300">{row.label}</dt>
+          <div key={row.id} className="flex flex-wrap justify-between gap-2 rounded-lg border sleeves-hud-border sleeves-hud-inset-soft px-2.5 py-1.5">
+            <dt className="font-bold sleeves-hud-soft">{row.label}</dt>
             <dd>{row.value}</dd>
           </div>
         ))}
@@ -104,8 +118,8 @@ export const MoralityPanel: React.FC<{
           receives this band. Display only — selecting a region records
           no deed, moves no credits and travels nowhere. Native 44px
           buttons for touch/mouse/keyboard/controller confirm. */}
-      <div className="rounded-xl border border-cyan-400/30 bg-zinc-900/70 p-3" role="group" aria-label="Blueprint A region reactions">
-        <p className="text-[11px] text-zinc-400">
+      <div className="rounded-xl border border-cyan-400/30 sleeves-hud-inset p-3" role="group" aria-label="Blueprint A region reactions">
+        <p className="text-[11px] sleeves-hud-muted">
           Blueprint A settlements (r2300, centre 0,0) — how each region receives you.
           Preview only: no deed is recorded. Tap, click, Enter or {confirmLabel}.
         </p>
@@ -124,7 +138,7 @@ export const MoralityPanel: React.FC<{
             </button>
           ))}
         </div>
-        <p className="mt-2 text-[11px] text-zinc-300" role="status" aria-live="polite">
+        <p className="mt-2 text-[11px] sleeves-hud-soft" role="status" aria-live="polite">
           {view.standing.worldReaction} NPCs: {view.standing.npcDisposition}; they will
           still trade (settlement buy ×{view.standing.priceMultiplier}). Dark is a region,
           never a domain — its spirit-AI stays Kael-only; Cipher stays Ajaye-only.
@@ -134,7 +148,7 @@ export const MoralityPanel: React.FC<{
       {/* Deed journal (parity with Fighting/Playfield): latest deeds
           label/delta/source/lean, exact counts, cap honesty. Native
           44px button toggle for touch/mouse/keyboard/controller. */}
-      <div className="rounded-xl border border-amber-400/30 bg-zinc-900/70 p-3">
+      <div className="rounded-xl border border-amber-400/30 sleeves-hud-inset p-3">
         <button
           type="button"
           className="sleeves-chip w-full text-left text-xs"
@@ -153,7 +167,7 @@ export const MoralityPanel: React.FC<{
         {journalOpen && (
           <div id="morality-journal-region" data-morality-journal role="region" aria-label="Deed journal">
             {journal.isEmpty ? (
-              <p className="mt-2 text-[11px] text-zinc-400">
+              <p className="mt-2 text-[11px] sleeves-hud-muted">
                 No deeds recorded yet — mercy, gifts, quests, choices and conduct
                 will appear here with the reason the meter moved.
               </p>
@@ -167,9 +181,9 @@ export const MoralityPanel: React.FC<{
                       className="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-amber-400/20 py-1.5"
                       style={{ minHeight: view.minTargetPx }}
                     >
-                      <strong className="text-white">{entry.label}</strong>
+                      <strong className="sleeves-hud-text">{entry.label}</strong>
                       <span className="font-bold text-amber-200">{entry.signedDelta} morality</span>
-                      <small className="basis-full text-zinc-400">
+                      <small className="basis-full sleeves-hud-muted">
                         {entry.source} · {entry.category} · {entry.lean} lean ·
                         confirmed receipt, counted once
                       </small>
@@ -177,7 +191,7 @@ export const MoralityPanel: React.FC<{
                   ))}
                 </ul>
                 {journal.breakdown.length > 0 && (
-                  <p className="mt-2 text-[11px] text-zinc-400">
+                  <p className="mt-2 text-[11px] sleeves-hud-muted">
                     {journal.breakdownRetainedOnly
                       ? 'In retained journal: '
                       : 'All recorded: '}
@@ -189,7 +203,7 @@ export const MoralityPanel: React.FC<{
                 )}
               </>
             )}
-            <p className="mt-2 text-[11px] leading-relaxed text-zinc-500">
+            <p className="mt-2 text-[11px] leading-relaxed sleeves-hud-muted">
               Showing latest {journal.shown} of {journal.totalDeeds} recorded deeds.
               The journal keeps the latest {journal.historyCap}; the exactly-once
               receipt ledger keeps up to {journal.seenCap} receipts, so a replayed
@@ -202,18 +216,18 @@ export const MoralityPanel: React.FC<{
         )}
       </div>
       {nextChoice && (
-        <div className="rounded-xl border border-cyan-400/30 bg-zinc-900/70 p-3">
+        <div className="rounded-xl border border-cyan-400/30 sleeves-hud-inset p-3">
           <div className="font-bold text-cyan-200">{nextBeat?.beat.title ?? nextChoice.title}</div>
-          <p className="mt-0.5 text-[11px] italic text-zinc-400">{nextBeat?.beat.setting}</p>
+          <p className="mt-0.5 text-[11px] italic sleeves-hud-muted">{nextBeat?.beat.setting}</p>
           <div className="mt-2 space-y-1.5" aria-label="Anime beat dialogue">
             {nextBeat?.beat.panels.map((panel, index) => (
-              <p key={`${panel.speaker}-${index}`} className="rounded-lg border border-zinc-800 bg-zinc-950/70 px-2.5 py-1.5 text-[11px]">
+              <p key={`${panel.speaker}-${index}`} className="rounded-lg border sleeves-hud-border sleeves-hud-inset px-2.5 py-1.5 text-[11px]">
                 <span className="font-bold uppercase tracking-wider text-amber-200">{panel.shot}</span>
-                {' · '}<strong className="text-white">{panel.speaker}:</strong> {panel.line}
+                {' · '}<strong className="sleeves-hud-text">{panel.speaker}:</strong> {panel.line}
               </p>
             ))}
           </div>
-          <p className="mt-2 text-[11px] text-zinc-400">{nextChoice.prompt}</p>
+          <p className="mt-2 text-[11px] sleeves-hud-muted">{nextChoice.prompt}</p>
           <div className="mt-2 flex flex-col gap-1.5">
             {nextChoice.options.map((option) => (
               <button
@@ -235,9 +249,9 @@ export const MoralityPanel: React.FC<{
         </div>
       )}
       {offer && (
-        <div className="rounded-xl border border-rose-400/40 bg-zinc-900/70 p-3" role="group" aria-label={offer.title}>
+        <div className="rounded-xl border border-rose-400/40 sleeves-hud-inset p-3" role="group" aria-label={offer.title}>
           <div className="font-bold text-rose-200">{offer.title}</div>
-          <p className="mt-0.5 text-[11px] text-zinc-300">{offer.line}</p>
+          <p className="mt-0.5 text-[11px] sleeves-hud-soft">{offer.line}</p>
           <div className="mt-2 flex flex-wrap gap-1.5">
             <button
               type="button"
@@ -264,9 +278,9 @@ export const MoralityPanel: React.FC<{
           </div>
         </div>
       )}
-      <div className="rounded-xl border border-amber-400/40 bg-zinc-900/70 p-3" role="group" aria-label="Finale">
+      <div className="rounded-xl border border-amber-400/40 sleeves-hud-inset p-3" role="group" aria-label="Finale">
         <div className="font-bold text-amber-200">Finale — Kael’s final offer</div>
-        <p className="mt-0.5 text-[11px] text-zinc-300">
+        <p className="mt-0.5 text-[11px] sleeves-hud-soft">
           {state.endingId
             ? 'Your ending is recorded and final. Replay its scene any time; later deeds do not rewrite it.'
             : towerStabilized
@@ -319,7 +333,7 @@ export const MoralityPanel: React.FC<{
         </div>
       </div>
       {notice && <p role="status" aria-live="polite" className="text-cyan-200">{notice}</p>}
-      <p className="text-[11px] text-zinc-500">{view.inputHints.join(' · ')}</p>
+      <p className="text-[11px] sleeves-hud-muted">{view.inputHints.join(' · ')}</p>
     </section>
   );
 };

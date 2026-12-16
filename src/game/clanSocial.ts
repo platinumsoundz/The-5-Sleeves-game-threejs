@@ -40,7 +40,7 @@ const CLAN_BANNER_DEFS: Omit<ClanBanner, 'displayOnly'>[] = [
   { id: 'tide-banner', name: 'Tide Banner', glyph: '❄', domain: 'water', desc: 'Lanterns over dark Water. It stabilises — it does not fix.' },
   { id: 'stone-banner', name: 'Stone Banner', glyph: '⬢', domain: 'earth', desc: 'Counted stores and patched walls: Earth tones, held together.' },
   { id: 'ember-banner', name: 'Ember Banner', glyph: '☀', domain: 'fire', desc: 'Long-light ember, for the Fire vigil through bright nights.' },
-  { id: 'darkness-spirit-banner', name: 'Darkness Spirit Banner', glyph: '◈', domain: null, desc: 'Deep violet for the Darkness-spirit identity (Cipher-adjacent, not a fifth domain). Display only; it grants no Sleeve and no power.' },
+  { id: 'darkness-spirit-banner', name: 'Darkness Spirit Banner', glyph: '◈', domain: null, desc: 'Deep violet for the Darkness-spirit identity (Dark reserved for Kael only, not a fifth domain). Display only; it grants no Sleeve and no power.' },
 ];
 export const CLAN_BANNERS: readonly ClanBanner[] = Object.freeze(
   CLAN_BANNER_DEFS.map((row) => Object.freeze({ ...row, displayOnly: true as const })));

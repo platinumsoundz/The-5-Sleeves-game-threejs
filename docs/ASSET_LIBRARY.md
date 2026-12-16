@@ -2,7 +2,7 @@
 
 A library of free assets that work together for character creation, customisation, NPCs, animation and world building. All CC0 unless noted. No paid assets. Everything is free to use, modify and ship in a commercial game.
 
-This library feeds the one game: The 5 Sleeves Game (offline story, online custom character, 3D fighting modes). See docs/GAME_PLAN.md.
+This library feeds the 5 Sleeves games — Unity and Three.js are equal flagship builds, with 2D/Fighting/Roblox as live siblings. See docs/GAME_PLAN.md.
 
 ## Location
 
@@ -102,7 +102,7 @@ These are free scripts and starter projects, not models. They give you a working
 - Both Quaternius downloads landed and are verified: the Animation Library (43 actions, at D:\game-assets\animations\quaternius-ual1\) and the Base Characters Standard pack (2 bodies, 6 hairstyles, at D:\game-assets\characters\quaternius-base\). The Base Characters download stalled twice in Chrome but the complete file was recovered from the browser temp file.
 - The Shooter Asset Library is cloned and verified (3,309 GLB files, 458.9 MB).
 - The code templates are cloned (GDQuest, Godot combat prototype, Jeh3no, EasyStart, MolassesLover).
-- **The one game:** all other 5 Sleeves games are on hold. This library now feeds one final 3D game — The 5 Sleeves Game (platinumsoundz/The-5-Sleeves-Game) — with offline story, online custom character, and 3D fighting modes. See docs/GAME_PLAN.md.
+- **The games:** Unity and Three.js are equal flagship builds and the other 5 Sleeves games are live siblings (platinum, 2026-12-16); this library feeds them all. See docs/GAME_PLAN.md.
 
 ## Next steps
 

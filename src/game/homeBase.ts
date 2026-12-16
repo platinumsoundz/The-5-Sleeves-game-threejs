@@ -26,7 +26,7 @@
 // Water, Earth, Fire — DOMAIN_LIST in canon.ts) plus 'neutral'. Cipher is
 // a distinct ally, never a domain, and no piece here is a domain
 // selection. "Dark" appears only as Darkness-spirit identity copy
-// (option B) — never as a fifth domain or a power source.
+// (Dark reserved for Kael only) — never as a fifth domain or a power source.
 import { DOMAIN_LIST } from './canon';
 import { sanitizeBase, type BaseState } from './baseBuilding';
 import {

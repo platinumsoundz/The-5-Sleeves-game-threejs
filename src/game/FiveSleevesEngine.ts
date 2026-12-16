@@ -175,7 +175,8 @@ import type { CaravanSpoke } from './spokeCaravans';
 import { WEAPON_COMBO_WINDOW, weaponComboMove } from './weaponCombos';
 import { cappedDisasterDamagePerSecond, travelConditionsAt } from './worldHazards';
 import {
-  browserStorage, loadCompanionStore, recordPortedEvent, saveCompanionStore,
+  browserStorage, loadCompanionStore, recordPortedEvent,
+  restoreWaitingQuestBonusesAfterDeed, saveCompanionStore,
   type CompanionStore,
 } from './portedWiring';
 import {
@@ -2561,10 +2562,11 @@ export class FiveSleevesEngine {
   // inside the gate (Ajaye-only; Dark Kael-only, never an element).
   // Essentials always stay open — no soft-lock, willTrade always.
   // Live callers: unlockSkill (ability-advanced), the settlement
-  // till and the Armoury shop stock (shop-premium, via App). No
-  // quest-bonus payout exists in this game
-  // (quest chain is derived completion), so that surface is readable
-  // here but nothing pays it yet.
+  // till and the Armoury shop stock (shop-premium, via App), and the
+  // Next Era campaign core reward claim (quest-bonus, via
+  // portedWiring.advanceCampaign — the sector quest chain itself is
+  // derived completion with no payout, so the bonus rides the real
+  // campaign claim instead of an invented one).
   public spiritConsentGate(surface = 'ability-advanced') {
     this.morality = loadMoralityState(
       typeof localStorage !== 'undefined' ? localStorage : null);
@@ -2586,15 +2588,30 @@ export class FiveSleevesEngine {
       typeof localStorage !== 'undefined' ? localStorage : null, this.morality);
   }
 
+  // Instant quest-bonus restore: after a deed is persisted, a light deed
+  // that restored spirit consent pays waiting spirit-bonus receipts in
+  // the same moment (exactly once via the receipt move; dark deeds pay
+  // nothing). Panel-open / next-advance claims stay as backstops.
+  private restoreQuestBonusesAfterDeed(): void {
+    const restored = restoreWaitingQuestBonusesAfterDeed(browserStorage());
+    if (restored.notice) this.callbacks.onCipherComms('REBIND', restored.notice);
+  }
+
   public recordMoralityAction(actionId: string, instanceId: string) {
     const result = applyMoralityAction(this.morality, actionId, { instanceId, at: Date.now() });
-    if (result.ok) { this.morality = result.state; this.persistMorality(); }
+    if (result.ok) {
+      this.morality = result.state; this.persistMorality();
+      this.restoreQuestBonusesAfterDeed();
+    }
     return result;
   }
 
   public recordMoralityChoice(choiceId: string, optionId: string, instanceId: string) {
     const result = applyMoralityChoice(this.morality, choiceId, optionId, { instanceId, at: Date.now() });
-    if (result.ok) { this.morality = result.state; this.persistMorality(); }
+    if (result.ok) {
+      this.morality = result.state; this.persistMorality();
+      this.restoreQuestBonusesAfterDeed();
+    }
     return result;
   }
 
@@ -2613,7 +2630,10 @@ export class FiveSleevesEngine {
 
   public resolveKaelTemptation(beatId: string, accept: boolean) {
     const result = resolveKaelTemptation(this.morality, beatId, accept === true, { at: Date.now() });
-    if (result.ok) { this.morality = result.state; this.persistMorality(); }
+    if (result.ok) {
+      this.morality = result.state; this.persistMorality();
+      this.restoreQuestBonusesAfterDeed();
+    }
     return result;
   }
 
@@ -2632,6 +2652,7 @@ export class FiveSleevesEngine {
     if (result.ok) {
       this.persistMorality();
       if (result.notice) this.callbacks.onCipherComms('REBIND', result.notice);
+      this.restoreQuestBonusesAfterDeed();
     }
   }
 
@@ -2651,6 +2672,7 @@ export class FiveSleevesEngine {
     if (result.ok) {
       this.morality = result.state;
       this.persistMorality();
+      this.restoreQuestBonusesAfterDeed();
     }
     return result;
   }

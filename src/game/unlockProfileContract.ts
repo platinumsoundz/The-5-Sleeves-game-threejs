@@ -41,6 +41,9 @@ export interface UnlockProfileDescriptor { contractId: string; version: number; 
   credits: { playEarnedOnly: boolean; convertibleToPaidBalance: boolean; purchasableWithPaidBalance: boolean };
   unlocks: { exactlyOnce: boolean; cheatAssistedLatches: boolean };
   achievementRegistryExamples: readonly { id: string; title: string; grantsPower: boolean }[] }
+// Untrusted claim/descriptor bag: every field is re-validated below
+// before use, so the loose record type never leaks into trusted state.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- see above
 type AnyRecord = Record<string, any>;
 
 export const UNLOCK_PROFILE_CONTRACT_ID = 'sleeves.unlock-profile';
@@ -120,7 +123,8 @@ export function checkEntitlement(entitlement: unknown, ownedIds: string[] = []) 
 export function awardUnlock(state: AnyRecord | null, unlockId: unknown, { gameId, profileKey = 'guest:local', rewardCredits = 0 }: AnyRecord = {}) {
   const id = cleanId(unlockId, 80);
   const unlocked = Array.isArray(state?.unlocked) ? [...state.unlocked] : [];
-  const credits = Number.isSafeInteger(state?.credits) && state.credits > 0 ? state.credits : 0;
+  const rawCredits: unknown = state?.credits;
+  const credits = Number.isSafeInteger(rawCredits) && (rawCredits as number) > 0 ? (rawCredits as number) : 0;
   if (!id) return { ok: false, action: 'refuse', reason: 'bad-unlock-id', state: { unlocked, credits } };
   const key = `${gameId}:${profileKey}:${id}`;
   if (unlocked.includes(id)) return { ok: true, action: 'no-op-duplicate', idempotencyKey: key, grantedCredits: 0, state: { unlocked, credits } };
@@ -142,7 +146,7 @@ export function validateUnlockProfileDescriptor(d: AnyRecord | null | undefined)
   if (d.entitlements?.cosmeticOnly !== true || d.entitlements?.payToWin !== false) errors.push('entitlements-not-cosmetic-only');
   if (d.credits?.convertibleToPaidBalance !== false || d.credits?.purchasableWithPaidBalance !== false) errors.push('credits-paid-link');
   const ids = (d.achievementRegistryExamples || []).map((a: AnyRecord) => a?.id);
-  if (!ids.length || ids.some((id) => !cleanId(id, 80)) || new Set(ids).size !== ids.length) errors.push('bad-registry-examples');
+  if (!ids.length || ids.some((id: unknown) => !cleanId(id, 80)) || new Set(ids).size !== ids.length) errors.push('bad-registry-examples');
   if ((d.achievementRegistryExamples || []).some((a: AnyRecord) => a.grantsPower !== false)) errors.push('registry-grants-power');
   return { ok: errors.length === 0, errors };
 }

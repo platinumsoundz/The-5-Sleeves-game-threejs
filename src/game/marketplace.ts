@@ -22,7 +22,7 @@
 // Canon: affinities use only the four elemental domains (Wind, Water,
 // Earth, Fire — DOMAIN_LIST in canon.ts) plus 'neutral'. Cipher is a
 // distinct ally/identity, not a domain, so Cipher-named gear is
-// 'neutral' here; Dark is a Darkness-spirit identity (option B), also
+// 'neutral' here; Dark is a Darkness-spirit identity (Dark reserved for Kael only), also
 // never a domain or a selectable filter.
 import { DOMAIN_LIST, MODULE_LIST, SHOP_ITEMS, WEAPON_LIST } from './canon';
 import { MATERIALS } from './crafting';

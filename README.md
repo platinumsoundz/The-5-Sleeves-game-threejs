@@ -1,35 +1,48 @@
-# The 5 Sleeves Game
+# The 5 Sleeves Game — Three.js
 
-**One game. Three modes. Everything the 5 Sleeves universe was building toward, in a single 3D game.**
+**The Three.js 3D game: one of the live 5 Sleeves siblings, sharing the
+same story, world and design across platforms.**
 
-This repo is the home of the final 5 Sleeves game. It supersedes all previous 5 Sleeves game repos (2D, 3D, Fighting Game, Roblox, Cipher Scanner), which are on hold. All ideas from those games are ported into this one.
+**Unity and Three.js are equal** (platinum, 2026-12-16): neither
+supersedes the other. The Unity game (`The-5-Sleeves-Game`) and this
+Three.js game are peer flagship 3D builds; the 2D, Fighting Game and
+Roblox games are live siblings that cross-pollinate with this one
+(shared canon, Blueprint A world, presentation and systems), Cipher
+Scanner stays doc-only/Ashley-gated, and the older 3D prototype
+(`The-5-Sleeves-3D`) is a legacy donor whose features port here — that
+donor relationship is the only supersession. Nothing here puts a
+sibling game on hold.
 
 World Atmosphere + Disasters (`src/game/worldAtmosphere.ts`, checks in `scripts/check-world-atmosphere.mjs`) — shared verbatim with the 3D game: 12-minute living clock (Living Clock preset default; daylight/dusk/cipher-night pin the hour), blended weather fronts, Blueprint A region flavour (Dark a region, domain null), sun/moon/stars sky, fog, player-following shadows, rain/snow/leaves/embers/mist particles, synth ambience (personal hooks ineligible until hash-pinned) and disasters (hurricane, acid rain, asteroid rain, blizzard, Fire-only lava rain) with warnings, shelter and effects. Test/build-checked, not playtested.
 
-## The decision (Ashley, 11 Dec 2026)
+## The decision (platinum, 2026-12-16; supersedes the 11 Dec plan)
 
-- One big final 3D game with multiple modes inside it.
-- No separate 2D game. A 2.5D fixed-camera mode (side-scroller / top-down, still 3D) is possible later but not needed.
-- The fighting game is 3D, using the game's own 3D models, not 2D sprites.
-
-## Modes
-
-1. **Offline story mode** — single-player, third-person (optional first-person). The story from the comic: Ajaye, the towers, Rebind, the Sleeves, Cipher. Exploration, missions, combat.
-2. **Online custom character mode** — multiplayer. Players build their own character (bodies, hair, outfits from the asset library) and play online.
-3. **Fighting game mode** — Street Fighter-style fighting with the game's 3D models. Possibly with a custom character option too.
+- Unity and Three.js are equal peer 3D games. The 2026-12-11 "one final
+  game, everything else on hold" plan (Ashley) no longer governs; see
+  `docs/GAME_PLAN.md` for the corrected ruling and the historical plan.
+- The other games are live siblings, not merged away: 2D, Fighting Game
+  and Roblox keep developing and cross-pollinate (same stories/designs,
+  different places, platforms and code); every game links back to The
+  Guild. Cipher Scanner is doc-only pending Ashley.
+- The 3D prototype is a legacy donor: its features port into this
+  Three.js game (`docs/FEATURE-PARITY-3D-TO-THREEJS.md`), and it is not
+  a live sibling surface.
+- Shared modes/design across the flagship builds: offline story,
+  online custom character, and fighting — implemented per platform.
 
 ## Engine
 
-- **Unity 6.7 LTS (6000.7.0f1)** — Editor + Android Build Support + Windows IL2CPP Build Support.
-- Installed on the dev PC at `D:\Unity\Editor\6000.7.0f1` (C: is too full for it).
-- Unity Starter Assets (free, third-person + first-person controllers) are the starting point for movement and camera.
-- The Guild launches this game. Ashley's music (Platinum-Assets `Audio/`) scores it. The comic is the story it follows.
+- **Three.js + React + Vite** (this repo; Capacitor wrapper for Android).
+- The Unity sibling runs Unity 6.7 LTS in its own repo; presentation
+  (menus, BGM, artwork) is shared so the games feel like one family.
+- The Guild launches the games. Ashley's music scores them. The comic
+  is the story they follow.
 
 ## Canon (essentials)
 
 - Ajaye, 16, 5'6" / 168 cm, slim and athletic, blue eyes, tight curls that drop down, layered dark charcoal outfit, blue Sleeve on the LEFT FOREARM only.
 - Cipher: holographic blue, long braids, gold hoops, purple orb. Objects she plays with are holographic purple. Text in her space is matrix green. "Not Valerie. Not a copy. Cipher."
-- Four elemental domains: Wind, Water, Earth, Fire. Dark is reserved for Kael only and Cipher is reserved for Ajaye only — the two spirits turned into artificial intelligence, exclusively bonded; the Dark region is a region, not a fifth domain, and neither identity is selectable by any other character/player. Cipher (non-playable; AI sparring hologram only in fighting modes) appears only after the first tower is stabilised.
+- Four elemental domains: Wind (green), Water (blue), Earth (amber-brown), Fire (red); Dark is black/red. Dark is reserved for Kael only and Cipher is reserved for Ajaye only — the two spirits turned into artificial intelligence, exclusively bonded; the Dark region is a region, not a fifth domain, and neither identity is selectable by any other character/player. Cipher (non-playable; AI sparring hologram only in fighting modes) appears only after the first tower is stabilised.
 - Rebind stabilises the world; it does not fix it. Setting is about 2036, five years after collapse. Towers stabilise local conditions, never a planetary reset.
 - Sensei bouts are first to 3 clean touches and nonlethal — stop at the yield. Spirits are intelligent agents: power needs willing cooperation, finite Sleeve energy and host stamina (charging a Sleeve does not rest the host). Blueprint A: disc r4600, settlements r2300, towers r3700. Canon regression checks: `node scripts/check-canon.mjs`.
 - The full canon lives in the Canon Bible (Google Drive). Proposed changes go in `Canon-Bible-v2.1-proposed-changes.md`, never by editing the Bible directly.
@@ -59,7 +72,10 @@ World Atmosphere + Disasters (`src/game/worldAtmosphere.ts`, checks in `scripts/
 Web: Vercel (Vite) — `npm run build`, output `dist`, see `vercel.json`.
 Android: Capacitor wrapper config in `capacitor.config.json`; owner build/signing steps in `docs/APK-BUILD.md`.
 
-**Decision pending:** this repo's "final game" claim vs the Unity game needs owner/Ashley confirmation before promotion or public redeployment. Nothing deploys without Ashley's explicit approval (see Working rules).
+**Settled (platinum, 2026-12-16):** Unity and Three.js are equal — this
+repo makes no "final game" claim over the Unity sibling, and the other
+games are live siblings. Nothing deploys without the relevant approval
+(see Working rules).
 
 ## Local build status 2026-12-14 (final polish)
 Local-only work, no push from this account; other account pushes. Branches-only for Blueprint A handover work — no merge/publish without Ashley approval + Valerie go-ahead. Syntax/test-checked is not playtested.

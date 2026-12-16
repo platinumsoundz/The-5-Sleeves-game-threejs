@@ -3,7 +3,7 @@ import {
   translateGamepadButton, type Bindings,
 } from './bindings';
 
-export type ActiveInputKind = 'touch' | 'keyboard' | 'gamepad';
+export type ActiveInputKind = 'touch' | 'mouse' | 'keyboard' | 'gamepad';
 
 export type GamepadStoryAction =
   | 'jump'

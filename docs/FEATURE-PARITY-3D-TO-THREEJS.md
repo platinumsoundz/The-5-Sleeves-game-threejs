@@ -5,10 +5,10 @@ porting to the three.js version, i think the three.js version should
 supercede the 3d game". Port first; 3D repo retirement steps are platinum's
 call after parity is proven. No supersession announced in READMEs yet.
 
-**Conflict flagged, not relitigated:** Ashley's 2026-12-11 decision made the
-Unity game the one final 3D game; this Three.js README has claimed to
-supersede. Platinum/Ashley to settle which is "final" — this port only makes
-Three.js ≥ 3D.
+**Settled (platinum, 2026-12-16): Unity and Three.js are equal** peer
+flagship 3D builds — neither is "the final game" over the other, and
+the 2D/Fighting/Roblox siblings are live. This port only makes
+Three.js ≥ the legacy-donor 3D prototype.
 
 Bases: donor `pulled-2026-12-15/The-5-Sleeves-3D` (978/978), target this
 tree (Valerie HUD/loading/character-studio refactor kept, 50/50 buildings
@@ -54,7 +54,7 @@ Legend: ✓ present wired · ◐ partial · ✗ missing · → ported 2026-12-15
 | Settings completeness | invertY/quality/dayNight/weather | → **ported+wired** presentation.ts + panel | Engine must consume fields |
 | Bindings remap | 22 actions kbd+gamepad | ✗ fixed → **ported** bindings.ts (87 checks w/ perf) | Wire inputManager + rebind UI |
 | Performance/device | Quality profiles, frame governor | → **ported** performanceProfiles.ts | Wire engine pixel-ratio/governor |
-| PWA/service worker/boot | SW precache, boot diagnostics | → **ported** public/sw.js + bootDiagnostics.ts, SW registered prod | Install prompt UI pending |
+| PWA/service worker/boot | SW precache, boot diagnostics | ✓ public/sw.js + bootDiagnostics.ts, SW registered prod; install-prompt UI wired 2026-12-16 (below) | None |
 | Field journal | Wired | ✗ → **ported** fieldJournal.ts (81 checks w/ codex) | Wire panel |
 | Codex tracking | Categories/search/unread | ◐ browse-only → **ported** codexTracker.ts | Wire panel |
 | Devcodes | 4 codes | ✗ → **ported** devcodes.ts | Wire redemption UI, cheat-assisted |
@@ -268,8 +268,7 @@ Checks: blueprint-world 628/628 (full suite in report).
 ## Remaining before 3D retirement
 Lex in-world actor (her own chapter), cinematic
 director depth, sealed upper tower shafts (no stair/climb interior),
-install-prompt UI, Story/Fighting HUD zinc universal-UI drift
-(Minimap glass + pause-chip top-right fixed), appId freeze
+appId freeze
 (fivesleeves3d vs fivesleevesthreejs), playtest everything.
 Verdict: NOT retirement-ready yet — feature modules at parity, wiring +
 playtest proof outstanding.
@@ -301,3 +300,88 @@ indistinguishable generic NPC dots.
 Checks: `check-minimap-markers` 31/31 (full suite/build/lint in
 round report). Crown hatch/crystal stays sealed (story-gated);
 no push/merge/deploy.
+
+## Install-prompt UI round 2026-12-16 (test-checked, not playtested)
+The last PWA parity row closed: manifest + service worker existed but
+nothing captured `beforeinstallprompt`, so the browser mini-infobar was
+the only install path and iOS Safari had none.
+- `src/game/installPrompt.ts`: idempotent early capture (called in
+  `main.tsx` before React renders, mini-infobar suppressed), pure offer
+  decision (prompt / iOS-manual / hidden), 14-day persisted snooze,
+  single-use deferred event cleared on any outcome, `appinstalled`
+  hides for good.
+- `InstallAppButton` on the title screen: renders only when the browser
+  actually offered install or on iOS Safari (honest Share → Add to Home
+  Screen steps); never an auto-popup, hidden standalone/installed/
+  Guild-framed (host owns that surface), "Not now" snoozes.
+Checks: `check-install-prompt` 34/34 (full suite/build/lint in round
+report). Real-device install still needs a phone/browser playtest.
+
+## HUD universal-palette sweep 2026-12-16 (test-checked, not playtested)
+The last universal-UI drift row closed — and the drift probe itself was
+the bug: it only looked for `bg-zinc-950` and reported 0 drift while
+~243 zinc classes remained across StoryHUD (120), FightingHUD (118)
+and Minimap (5). All converted to semantic palette roles in
+`src/index.css` (`sleeves-hud-text/soft/muted/faint/on-accent/track/
+inset/inset-soft/border/dot-faint/stroke` + hover roles), built from
+the universal cyan/gold/cream tokens, with high-contrast and
+forced-colors coverage. `check-universal-ui` now hard-fails on any
+zinc returning to those files, on a missing role definition, and on
+a dead role (97 checks, was 64). Roblox mirrors the roles as
+`UniversalShell.HudPalette` (Theme.Colors names, Applied=false).
+Visual result still needs a browser/phone playtest.
+
+## Palette sweep completed 2026-12-16 round 5 (test-checked, not playtested)
+The remaining neutral-grey utilities outside the HUDs — 528 classes
+across 32 files (every panel, menu, modal, WorldMap, Shop, SkillTree,
+CharacterStudio, MoralityPanel, App root, loading/title media) — now
+use the same semantic roles, plus five new ones where the old shades
+had no equivalent: `sleeves-hud-deep` (solid deep-navy card/scrim/
+option/root), `-scrim-soft`, `-stroke-soft` (map rings/roads),
+`-fill-inset` (map disc), `-morality-gradient` (rose→cream→amber,
+cream midpoint). High-contrast and forced-colors cover the new
+roles; the stale high-contrast selectors for the removed classes are
+gone. `check-universal-ui` now scans the whole `src/` tree (288
+checks, drift 0) so no surface can drift back. Roblox
+`UniversalShell.HudPalette` gained the matching descriptor roles
+(Applied=false). Visual result still needs a browser/phone playtest:
+muted/soft text is cream/blue on indigo by design, and collapsed
+scrim opacities (/40–/95 → three roles) may read slightly flatter.
+
+## Round 6 (2026-12-16, local) — white/black neutral audit
+
+No slate/gray/grey/neutral/stone utilities existed anywhere in `src/`;
+the remaining neutrals were 165 white/black utilities across 30 files.
+Primary text (`text-white`, 117) → `sleeves-hud-text`; hover (16) →
+`sleeves-hud-hover-text` (now brightens to pure white on hover);
+progress track `bg-white/10` → hud-track; note scrim `bg-black/40` →
+hud-inset-soft; thumbnail border → hud-border. Intentional pure
+white/black became named roles in `src/index.css`: `on-solid` (text on
+teal/purple/swatch solid fills), `marker`/`marker-soft`/`stroke-marker`/
+`fill-marker` (map/minimap pins and selected outlines, white to read
+over coloured terrain), `letterbox` (video matte). Root body zinc hexes
+(#09090b/#f4f4f5) → deep/text. Raw #fff/#000 left in CSS is deliberate:
+high-contrast mode, skip link, startup black, text-shadow scrims.
+`check-universal-ui` gate widened from zinc to all neutral families
+(288 → 300 checks, drift 0). Roblox HudPalette mirrors the six new
+roles against nearest Theme colours, Applied=false. Test-checked,
+not playtested.
+
+## Round 7 (2026-12-16, local) — raw-hex neutral audit
+
+The utility gate could not see inline styles: raw-hex neutrals remained
+in UI components/CSS. Converted: BattlePass Earth gradient stone →
+amber-brown deep (#2b1a0e, canon Earth), Style rank D zinc →
+`--sleeves-text-muted`, Wardrobe outfit fallback zinc → deep indigo
+and aura white → cyan, WorldMap grid zinc → cyan, objective text-shadow
+black → deep navy (Minimap/WorldMap/StoryHUD), enemy-dot stroke `#fff`
+→ `sleeves-hud-stroke-marker` role, 17 CSS display-text `#fff` →
+`var(--sleeves-text)`, records-empty slate → text-muted, HC mount-bar
+`#333` → deep navy. Deliberate exceptions, documented in place:
+user-selectable outfit swatches and `src/game` world/character matter
+(content colours), plus CSS role/HC/skip-link/startup-black/photo
+letterbox + on-photo caption/marker whites. `check-universal-ui` now
+gates raw-hex neutrals across all UI components + CSS exceptions
+(300 → 352 checks, drift 0). Roblox HudPalette mirrors
+RawHexNeutralAllowed=false + ContentColourException, Applied=false.
+Test-checked, not playtested.

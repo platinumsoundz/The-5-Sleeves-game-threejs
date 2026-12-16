@@ -9,7 +9,7 @@
 //
 // Canon guards (inherited from the catalogue copy): four domains
 // (Wind/Water/Earth/Fire); Dark is the Darkness-spirit /
-// Cipher-adjacent identity, not a fifth domain; Cipher is an allied
+// Dark identity reserved for Kael only, not a fifth domain; Cipher is an allied
 // ancient intelligence, never a domain or playable faction.
 import { CODEX, type CodexEntry } from './presentation';
 

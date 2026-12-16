@@ -5,7 +5,8 @@ import { UnityBackground } from './UnityBackground';
 import { useFocusTrap } from './accessibility';
 import { loadStorySave, writeStorySave } from '../game/unifiedStore';
 import {
-  advanceCampaign, browserStorage, campaignView, loadCipherLoadout,
+  advanceCampaign, browserStorage, campaignView,
+  claimWaitingQuestSpiritBonuses, loadCipherLoadout,
   loadCompanionStore, saveCipherLoadout, saveCompanionStore,
   type CompanionStore,
 } from '../game/portedWiring';
@@ -100,12 +101,31 @@ export const FieldSystemsPanel: React.FC<Props> = ({
   const [page, setPage] = useState(0);
   const fieldEvidence = stats.defeatedCount > 0 || stats.towerStabilized
     || stats.pylonsActivated.length > 0;
+  // A light deed since the last visit restores spirit consent: claim any
+  // quest spirit bonus that waited on it (exactly once, in-game credits
+  // only). While consent is withheld this pays nothing and says nothing.
+  useEffect(() => {
+    const claim = claimWaitingQuestSpiritBonuses(storage);
+    if (claim.creditsPaid > 0) {
+      setCampaign(claim.view);
+      setNotice(`◆ Spirit bonus claimed: +${claim.creditsPaid} local credits — your spirit consents again (in-game only, never a paid balance).`);
+    }
+    // Mount-only: storage is the stable browser store for this panel.
+  }, []);
   const advance = (event: string) => {
     const result = advanceCampaign(storage, event);
     setCampaign(result.view);
+    const bonus = result.spiritBonusCredits > 0
+      ? ` ◆ Spirit bonus +${result.spiritBonusCredits} local credits.`
+      : result.spiritBonusWaiting
+        ? ' ◆ Spirit bonus waits — your spirit withholds consent; the core reward still claimed, and a light deed restores the bonus.'
+        : '';
+    const restored = result.restoredBonusCredits > 0
+      ? ` ◆ Earlier spirit bonus restored: +${result.restoredBonusCredits} local credits.`
+      : '';
     setNotice(result.completedTitle
-      ? `Quest complete: ${result.completedTitle} — local operative XP/credits banked${result.persisted ? '' : ' (storage unavailable, kept for this session only)'}.`
-      : `Not yet: ${result.reason}.`);
+      ? `Quest complete: ${result.completedTitle} — local operative XP/credits banked${result.persisted ? '' : ' (storage unavailable, kept for this session only)'}.${bonus}${restored}`
+      : `Not yet: ${result.reason}.${restored}`);
   };
 
   // --- Party & Cipher ---------------------------------------------------------
@@ -295,7 +315,7 @@ export const FieldSystemsPanel: React.FC<Props> = ({
 
         {tab === 'campaign' && (
           <div className="mt-4 space-y-3">
-            <p className="text-sm text-zinc-200">{campaign.trackerLabel}</p>
+            <p className="text-sm sleeves-hud-text">{campaign.trackerLabel}</p>
             {!campaign.profile && onOpenStudio && (
               <button type="button" className="sleeves-chip sleeves-chip-active" onClick={onOpenStudio}>
                 Create your operative in Character Studio
@@ -319,6 +339,18 @@ export const FieldSystemsPanel: React.FC<Props> = ({
                       <span>
                         <strong>{entry.title}</strong>
                         <span className="block text-xs opacity-80">{entry.objective} · +{entry.rewardXp} XP{entry.rewardCredits ? ` · +${entry.rewardCredits} credits` : ''} · {entry.status}</span>
+                        {entry.spiritBonusCredits > 0 && (
+                          <span className="block text-xs opacity-80">
+                            ◆ Spirit bonus +{entry.spiritBonusCredits} local credits —{' '}
+                            {entry.spiritBonus === 'paid'
+                              ? 'claimed with spirit consent'
+                              : entry.spiritBonus === 'waiting'
+                                ? 'waits: spirit consent withheld, a light deed restores it (core reward already claimed)'
+                                : entry.status === 'completed'
+                                  ? 'no bonus receipt on this save'
+                                  : 'claims with the core reward if your spirit consents; otherwise it waits'}
+                          </span>
+                        )}
                       </span>
                     </li>
                   ))}
@@ -357,7 +389,7 @@ export const FieldSystemsPanel: React.FC<Props> = ({
 
         {tab === 'party' && (
           <div className="mt-4 space-y-3">
-            <p className="text-sm text-zinc-200">
+            <p className="text-sm sleeves-hud-text">
               Story party orders — {partyOrderSummary(companions.tactics)}. Orders save on this
               device and apply to Korb, Lex, Oscar and Reegan; damage is nonlethal.
               Korb is in-world after Tower 01, Oscar from the Earth Settlement (VIII),
@@ -491,7 +523,7 @@ export const FieldSystemsPanel: React.FC<Props> = ({
               <button type="button" className="sleeves-chip sleeves-chip-active" onClick={strike}>
                 Strike{combo ? ` — next hit within ${comboLeft.toFixed(1)}s` : ''}
               </button>
-              <p className="text-sm text-zinc-200" aria-live="polite">
+              <p className="text-sm sleeves-hud-text" aria-live="polite">
                 {combo && comboStats
                   ? `${combo.move} · hit ${combo.step + 1} / ${combo.length} · ${comboStats.damage} damage · ${comboStats.range.toFixed(2)} range · ${comboStats.cooldown.toFixed(2)}s cooldown · knockback ${comboStats.knockback.toFixed(2)}`
                     + (pose ? ` · pose shoulder ${pose.rightShoulder.toFixed(2)} rad, torso twist ${pose.torsoTwist.toFixed(2)}` : '')
@@ -538,7 +570,7 @@ export const FieldSystemsPanel: React.FC<Props> = ({
 
         {tab === 'saves' && (
           <div className="mt-4 space-y-3">
-            <p className="text-sm text-zinc-200">
+            <p className="text-sm sleeves-hud-text">
               Three manual slots, local first — offline story needs no account.
               Saving copies your current story checkpoint; loading replaces it.
             </p>

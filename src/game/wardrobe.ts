@@ -18,7 +18,7 @@
 // Canon guards: the four elemental domains are Wind, Water, Earth and
 // Fire. Cipher is a distinct ally, never a domain, and no cosmetic is a
 // domain selection. "Dark" appears only as Darkness-spirit identity copy
-// (option B) — never as a fifth domain or a power source.
+// (Dark reserved for Kael only) — never as a fifth domain or a power source.
 import { ACHIEVEMENTS } from './presentation';
 import { SEASONAL_EVENTS } from './seasonal';
 

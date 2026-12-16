@@ -15,6 +15,7 @@ import {
   type DailyRecordResult,
 } from './dailyTracker';
 import {
+  QUEST_SPIRIT_BONUS_CREDITS,
   applyCampaignQuestEvent, campaignQuestEntries, deriveCampaignQuestProgress,
   issueFirstSleeve, nextEraSleeveAbility,
   resolveNextEraAbilityAccess,
@@ -34,6 +35,7 @@ import {
 import {
   sanitizeCipherLoadout, type CipherLoadout,
 } from './cipherPresence';
+import { loadMoralityState, spiritConsentGate } from './morality';
 
 export interface WiringStorage {
   getItem(key: string): string | null;
@@ -185,42 +187,176 @@ export interface CampaignAdvanceResult {
   completedTitle: string | null;
   reason: string;
   persisted: boolean;
+  /** Spirit bonus paid with this completion (0 or QUEST_SPIRIT_BONUS_CREDITS). */
+  spiritBonusCredits: number;
+  /** True when the core claimed but the spirit bonus waits on consent. */
+  spiritBonusWaiting: boolean;
+  /** Earlier waiting bonuses restored by this call (light deed landed). */
+  restoredBonusCredits: number;
+}
+
+export interface QuestSpiritBonusClaimResult {
+  view: CampaignView;
+  paidQuestIds: string[];
+  creditsPaid: number;
+  waitingQuestIds: string[];
+  persisted: boolean;
+}
+
+/**
+ * Claim spirit bonuses that waited while consent was withheld. Pays
+ * +QUEST_SPIRIT_BONUS_CREDITS in-game operative credits per waiting
+ * receipt, exactly once (receipt moves waiting -> paid in the same
+ * persisted progress), only when the operative's spirit consents again
+ * (a light deed restores it). While withheld nothing moves and the
+ * receipts stay waiting — core rewards already claimed, no soft-lock,
+ * never a paid balance. Dark/Cipher are never the operative element
+ * (Kael/Ajaye only); a legacy no-element operative uses the gate's
+ * unanimous-withdrawal rule.
+ */
+export function claimWaitingQuestSpiritBonuses(
+  storage: WiringStorage | null | undefined,
+  nowMs: number = Date.now(),
+): QuestSpiritBonusClaimResult {
+  const view = campaignView(storage);
+  if (!view.profile || !view.progress
+    || view.progress.spiritBonusWaiting.length === 0) {
+    return {
+      view, paidQuestIds: [], creditsPaid: 0,
+      waitingQuestIds: view.progress?.spiritBonusWaiting ?? [],
+      persisted: false,
+    };
+  }
+  const gate = spiritConsentGate(
+    loadMoralityState(storage ?? null), 'quest-bonus',
+    { element: view.profile.sleeveDomain });
+  if (!gate.allowed) {
+    return {
+      view, paidQuestIds: [], creditsPaid: 0,
+      waitingQuestIds: [...view.progress.spiritBonusWaiting],
+      persisted: false,
+    };
+  }
+  const paidQuestIds = [...view.progress.spiritBonusWaiting];
+  const creditsPaid = paidQuestIds.length * QUEST_SPIRIT_BONUS_CREDITS;
+  const profile = awardOperativeProgress(view.profile, {
+    credits: creditsPaid,
+    updatedAt: Math.max(nowMs, view.profile.createdAt),
+  });
+  const progress: CampaignQuestProgress = {
+    ...view.progress,
+    spiritBonusPaid: [...view.progress.spiritBonusPaid, ...paidQuestIds],
+    spiritBonusWaiting: [],
+  };
+  const persisted = persistCampaign(storage, profile, progress);
+  return {
+    view: campaignView(storage), paidQuestIds, creditsPaid,
+    waitingQuestIds: [], persisted,
+  };
+}
+
+export interface QuestSpiritBonusRestoreResult
+  extends QuestSpiritBonusClaimResult {
+  /** Player-facing ◆ notice when a waiting bonus paid, else null. */
+  notice: string | null;
+}
+
+/**
+ * Instant restore hook: call immediately AFTER a morality deed has been
+ * persisted (engine deed paths, MoralityPanel commit, world-deed storage
+ * writer). The consent gate inside the claim decides — a light deed that
+ * restores consent pays every waiting receipt in the same moment, a dark
+ * deed (or one that does not restore consent) pays nothing and receipts
+ * stay waiting. Exactly-once is the claim's receipt move, so calling this
+ * after every deed can never double-pay; panel-open / next-advance claims
+ * remain as backstops for saves written before this hook existed.
+ * In-game operative credits only, never a paid balance.
+ */
+export function restoreWaitingQuestBonusesAfterDeed(
+  storage: WiringStorage | null | undefined,
+  nowMs: number = Date.now(),
+): QuestSpiritBonusRestoreResult {
+  const claim = claimWaitingQuestSpiritBonuses(storage, nowMs);
+  return {
+    ...claim,
+    notice: claim.creditsPaid > 0
+      ? `◆ Spirit bonus restored: +${claim.creditsPaid} local credits — your spirit consents again (in-game only, never a paid balance).`
+      : null,
+  };
 }
 
 /**
  * Advance the active operative's opening chain by one real story event.
- * 'first-sleeve-issued' also issues the Sleeve; rewards land exactly once
- * (applyCampaignQuestEvent no-ops repeats) as local XP/credits.
+ * 'first-sleeve-issued' also issues the Sleeve; core rewards land exactly
+ * once (applyCampaignQuestEvent no-ops repeats) as local XP/credits and
+ * ALWAYS claim. On credit-paying quests the spirit bonus
+ * (+QUEST_SPIRIT_BONUS_CREDITS in-game credits, 3D/Fighting parity)
+ * rides the same claim when the operative's spirit consents; while
+ * consent is withheld it waits on an exactly-once receipt instead of
+ * blocking the core. Earlier waiting bonuses restore first, so a light
+ * deed since the last claim pays them here without double-paying.
  */
 export function advanceCampaign(
   storage: WiringStorage | null | undefined,
   event: string,
   nowMs: number = Date.now(),
 ): CampaignAdvanceResult {
-  const before = campaignView(storage);
+  const restored = claimWaitingQuestSpiritBonuses(storage, nowMs);
+  const before = restored.view;
+  const base = {
+    restoredBonusCredits: restored.creditsPaid,
+    spiritBonusCredits: 0, spiritBonusWaiting: false,
+  };
   if (!before.profile || !before.progress) {
-    return { view: before, completedTitle: null, reason: 'no-operative', persisted: false };
+    return {
+      view: before, completedTitle: null, reason: 'no-operative',
+      persisted: restored.persisted, ...base,
+    };
   }
   const result = applyCampaignQuestEvent(before.progress, event);
   if (!result.completedQuest) {
     return {
-      view: before, completedTitle: null, reason: result.reason, persisted: false,
+      view: before, completedTitle: null, reason: result.reason,
+      persisted: restored.persisted, ...base,
     };
   }
+  const quest = result.completedQuest;
+  let spiritBonusCredits = 0;
+  let spiritBonusWaiting = false;
+  const progress: CampaignQuestProgress = {
+    ...result.progress,
+    spiritBonusPaid: [...result.progress.spiritBonusPaid],
+    spiritBonusWaiting: [...result.progress.spiritBonusWaiting],
+  };
+  if (quest.rewardCredits > 0) {
+    const gate = spiritConsentGate(
+      loadMoralityState(storage ?? null), 'quest-bonus',
+      { element: before.profile.sleeveDomain });
+    if (gate.allowed) {
+      spiritBonusCredits = QUEST_SPIRIT_BONUS_CREDITS;
+      progress.spiritBonusPaid.push(quest.id);
+    } else {
+      spiritBonusWaiting = true;
+      progress.spiritBonusWaiting.push(quest.id);
+    }
+  }
   let profile = awardOperativeProgress(before.profile, {
-    xp: result.completedQuest.rewardXp,
-    credits: result.completedQuest.rewardCredits,
+    xp: quest.rewardXp,
+    credits: quest.rewardCredits + spiritBonusCredits,
     updatedAt: Math.max(nowMs, before.profile.createdAt),
   });
   if (event === 'first-sleeve-issued' && !profile.sleeveAwarded) {
     profile = issueFirstSleeve(profile, () => undefined, nowMs).profile;
   }
-  const persisted = persistCampaign(storage, profile, result.progress);
+  const persisted = persistCampaign(storage, profile, progress);
   return {
     view: campaignView(storage),
-    completedTitle: result.completedQuest.title,
+    completedTitle: quest.title,
     reason: result.reason,
     persisted,
+    spiritBonusCredits,
+    spiritBonusWaiting,
+    restoredBonusCredits: restored.creditsPaid,
   };
 }
 

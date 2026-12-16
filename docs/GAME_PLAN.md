@@ -1,23 +1,35 @@
-# The 5 Sleeves Game — The One Game (Final Plan)
+# The 5 Sleeves Games — Plan (corrected 2026-12-16)
 
-**Decided by Ashley, 11 December 2026, 02:31 GMT. This replaces the earlier unified-game plan.**
+**Current ruling (platinum, 2026-12-16): Unity and Three.js are equal.**
+Neither flagship 3D build supersedes the other. The 2D, Fighting Game
+and Roblox games are live siblings — same stories and designs in
+different places, platforms and code — cross-pollinating with the
+flagships and linking back to The Guild. Cipher Scanner stays
+doc-only/Ashley-gated. The older 3D prototype is a legacy donor whose
+features port into the Three.js game; that donor relationship is the
+only supersession, and no sibling game is on hold.
 
-## The decision
+Dark is reserved for Kael only and Cipher for Ajaye only (the two
+spirits turned artificial intelligence, exclusively bonded); new
+operatives choose one of Wind/Water/Earth/Fire. Element colours: Water
+blue, Fire red, Wind green, Earth amber-brown, Dark black/red; Ajaye's
+Sleeve is blue until Cipher appears; Cipher is white/purple with blue
+holographs and green hacker text. The fifth tower is the Spirit tower
+(spirit/AI/life/chakra + technology, linking the other four).
 
-All other games are on hold. There is ONE game now: **The 5 Sleeves Game**, in the new GitHub repo **platinumsoundz/The-5-Sleeves-Game** (created 11 Dec 2026, private, default branch main, empty at creation).
+## Historical decision (Ashley, 11 December 2026 — superseded, kept for the record)
 
-Every current game is superseded by this new game:
-- The-5-Sleeves-2D — on hold, ideas merged into the one game.
-- The-5-Sleeves-3D — on hold, ideas merged into the one game.
-- The-5-Sleeves-Fighting-Game — on hold, fighting becomes a mode in the one game.
-- The-5-Sleeves-Roblox — on hold.
-- The-5-Sleeves-Cipher-Scanner — on hold.
+The 11 Dec plan put every other game on hold behind one Unity game
+(**The 5 Sleeves Game**, platinumsoundz/The-5-Sleeves-Game): 2D, 3D,
+Fighting Game, Roblox and Cipher Scanner were all to merge into it,
+with no separate 2D game. That is no longer the ruling — see the
+2026-12-16 correction at the top of this file: Unity and Three.js are
+equal, the siblings are live, and only the 3D prototype is a
+legacy donor to Three.js.
 
-No separate 2D game anymore. If a 2D-style view is ever wanted, it would be a 2.5D mode inside the 3D game: all still 3D, but the camera fixed to make it play like a side-scroller or top-down view. Ashley does not think it is needed.
+## The one game (historical 11 Dec framing — superseded above)
 
-## The one game
-
-**One 3D game, multiple modes inside it.** All ideas from the other games ported into this one.
+**Historical framing:** one 3D game, multiple modes inside it. The modes below remain the shared flagship design; the games themselves are live siblings (see top).
 
 ### Modes
 
@@ -27,7 +39,7 @@ No separate 2D game anymore. If a 2D-style view is ever wanted, it would be a 2.
 
 ### Engine
 
-Unity hosts the game (the 3D third-person core, the fighting mode, the online mode). The Godot work is on hold along with the other games; if a Godot piece is ever needed, it lives inside this one game, not as a separate app.
+Unity hosts its own flagship build (the 3D third-person core, the fighting mode, the online mode) as an equal peer of the Three.js game; the sibling games are live, not on hold.
 
 ### What carries over
 
@@ -35,14 +47,14 @@ Unity hosts the game (the 3D third-person core, the fighting mode, the online mo
 - **The comic** — the story the game follows (Book One and beyond).
 - **Ashley's music** — scores the game and is available to the Guild music player.
 - **The asset library** — D:\game-assets\ on the desktop, documented in docs/ASSET_LIBRARY.md. Characters, animations, environments, weapons, vehicles, nature, props, and the Unity/Godot code templates. This is what the game is built from.
-- **The Guild** — launches the one game.
+- **The Guild** — launches the games.
 
 ### What does NOT carry over
 
 - The old 3D game assets (bad and blocky, not being salvaged).
-- The 2D sprite fighting game (superseded by the 3D fighting mode).
-- The separate 2D game (superseded; its ideas merge into the 3D game).
-- Separate apps for separate modes. Everything is one game with modes inside it.
+- (Historical) The 2D sprite fighting game was to be superseded by the 3D fighting mode; the Fighting sibling is live.
+- (Historical) The separate 2D game was to merge into the 3D game; the 2D sibling is live and cross-pollinates.
+- (Historical) Separate apps for separate modes. Superseded: sibling games are live peers sharing design.
 
 ## Canon (unchanged)
 
@@ -65,4 +77,4 @@ Unity hosts the game (the 3D third-person core, the fighting mode, the online mo
 
 ## What this replaces
 
-The earlier plan (5-Sleeves-Unified-Game-Plan.md, 11 Dec 2026) had Unity hosting a 3D core plus a separate Godot game (fighting + 2D exploration) living inside Unity. That plan is superseded by this one: one game, one repo, all 3D, modes inside it.
+The earlier plan (5-Sleeves-Unified-Game-Plan.md, 11 Dec 2026) had Unity hosting a 3D core plus a separate Godot game (fighting + 2D exploration) living inside Unity. That plan was superseded by the 11 Dec plan, which the 2026-12-16 ruling at the top of this file in turn supersedes: Unity and Three.js equal, siblings live.

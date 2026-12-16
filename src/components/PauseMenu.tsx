@@ -66,8 +66,10 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
     } catch { /* APK/system owns fullscreen */ }
     setFullscreen(Boolean(document.fullscreenElement));
   };
-  // Controller glyphs only when a controller is detected.
-  const detectedPad = typeof navigator !== 'undefined'
+  // Controller glyphs only when the controller was the last-used input
+  // (touch/mouse/keyboard last-used shows keyboard/touch hints instead,
+  // even with a pad connected). Family still comes from the detected pad.
+  const detectedPad = activeInput === 'gamepad' && typeof navigator !== 'undefined'
     ? Array.from(navigator.getGamepads?.() ?? []).find((p) => p?.connected) : undefined;
   const glyphFamily = detectedPad ? detectControllerFamily(detectedPad.id) : null;
   const glyph = (button: number) => (glyphFamily
@@ -99,10 +101,10 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <p className="sleeves-kicker">{t('pause.kicker')}</p>
-            <h2 id="sleeves-pause-title" className="sleeves-title mt-1 text-2xl font-black text-white sm:text-3xl">
+            <h2 id="sleeves-pause-title" className="sleeves-title mt-1 text-2xl font-black sleeves-hud-text sm:text-3xl">
               {t('pause.title')}
             </h2>
-            <p className="mt-1 text-xs text-zinc-300">
+            <p className="mt-1 text-xs sleeves-hud-soft">
               <span aria-hidden="true">● </span>{t('pause.sessionPaused')} · {modeLabel}
             </p>
           </div>
@@ -148,7 +150,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
 
         {confirmQuit ? (
           <div className="mt-5" role="alertdialog" aria-labelledby="sleeves-pause-quit-q">
-            <p id="sleeves-pause-quit-q" className="text-sm text-zinc-100">
+            <p id="sleeves-pause-quit-q" className="text-sm sleeves-hud-text">
               {confirmQuit === 'title' ? t('pause.quitTitleConfirm')
                 : confirmQuit === 'guild'
                   ? 'Return to The Guild? This live match/run ends unrecorded; story progress is saved first.'
@@ -240,11 +242,11 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
             </button>
           </nav>
         ) : (
-          <div className="mt-4 space-y-3 text-xs text-zinc-200">
+          <div className="mt-4 space-y-3 text-xs sleeves-hud-text">
             {onTouchControlsChange && (
-              <div className="rounded-xl border border-cyan-400/30 bg-zinc-900/70 p-3">
+              <div className="rounded-xl border border-cyan-400/30 sleeves-hud-inset p-3">
                 <div className="font-bold text-cyan-200">On-Screen Touch Controls</div>
-                <p className="mt-0.5 text-[11px] text-zinc-400">
+                <p className="mt-0.5 text-[11px] sleeves-hud-muted">
                   Auto hides touch buttons when Keyboard+Mouse or a Controller is detected.
                 </p>
                 <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Touch pad visibility">
@@ -267,20 +269,20 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
               </div>
             )}
 
-            <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3 space-y-1.5">
+            <div className="rounded-xl border sleeves-hud-border sleeves-hud-inset p-3 space-y-1.5">
               <div className="font-bold text-amber-200">{glyphFamily ? `${CONTROLLER_FAMILY_LABELS[glyphFamily]} & Keyboard Quick Map` : 'Keyboard & Touch Quick Map'}</div>
               {glyphFamily ? (
                 <>
-                  <p><strong className="text-white">Story:</strong> Left Stick / WASD Move · {glyph(0)} / Space Jump · {glyph(2)} / J Strike · {glyph(3)} / K Sleeve · {glyph(5)} / L Blaster · {glyph(1)} / E Interact · {glyph(8)} / M Map · {glyph(9)} / Esc Pause · {glyph(16)} Quick Settings</p>
-                  <p><strong className="text-white">Menus:</strong> {glyph(0)} Confirm · {glyph(1)} Back · D-pad Navigate (spatial focus)</p>
+                  <p><strong className="sleeves-hud-text">Story:</strong> Left Stick / WASD Move · {glyph(0)} / Space Jump · {glyph(2)} / J Strike · {glyph(3)} / K Sleeve · {glyph(5)} / L Blaster · {glyph(1)} / E Interact · {glyph(8)} / M Map · {glyph(9)} / Esc Pause · {glyph(16)} Quick Settings</p>
+                  <p><strong className="sleeves-hud-text">Menus:</strong> {glyph(0)} Confirm · {glyph(1)} Back · D-pad Navigate (spatial focus)</p>
                 </>
               ) : (
-                <p><strong className="text-white">Story:</strong> WASD Move · Space Jump · J Strike · K Sleeve · L Blaster · E Interact · M Map · Esc Pause · Home Quick Settings · Tap/click buttons. Controller glyphs appear when a controller is detected.</p>
+                <p><strong className="sleeves-hud-text">Story:</strong> WASD Move · Space Jump · J Strike · K Sleeve · L Blaster · E Interact · M Map · Esc Pause · Home Quick Settings · Tap/click buttons. Controller glyphs appear when a controller is detected.</p>
               )}
             </div>
           </div>
         )}
-        <p className="mt-4 text-[11px] text-zinc-400">{t('pause.hint')}</p>
+        <p className="mt-4 text-[11px] sleeves-hud-muted">{t('pause.hint')}</p>
       </div>
     </div>
   );

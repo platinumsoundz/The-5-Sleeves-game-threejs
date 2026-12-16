@@ -15,7 +15,7 @@
 //
 // Canon guards: the four domains are Wind, Water, Earth and Fire.
 // Cipher is not a lantern, a pair or selectable; Dark is the
-// Darkness-spirit identity (Cipher-adjacent, not a fifth domain) and
+// Darkness-spirit identity (Dark reserved for Kael only, not a fifth domain) and
 // appears nowhere here. There is no combat, so the telegraph floor
 // does not apply.
 export const LANTERN_DRIFT_KEY = 'five-sleeves.lantern-drift.v1';

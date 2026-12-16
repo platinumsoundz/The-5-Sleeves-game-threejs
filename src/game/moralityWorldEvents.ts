@@ -30,6 +30,7 @@ import {
   applyMoralityAction, loadMoralityState, moralityAction, sanitizeMoralityState,
   saveMoralityState, type MoralityState,
 } from './morality';
+import { restoreWaitingQuestBonusesAfterDeed } from './portedWiring';
 
 export interface WorldDeedEvent {
   id: string;
@@ -116,6 +117,9 @@ export interface WorldDeedResult {
   instanceId: string | null;
   /** Player-facing notice when a deed was newly recorded. */
   notice: string | null;
+  /** Waiting quest spirit bonus paid instantly by this deed (storage
+   *  writer only; 0 when consent stays withheld or nothing waited). */
+  restoredBonusCredits?: number;
 }
 
 /** Record one world deed into a morality state (pure; caller persists). */
@@ -167,8 +171,25 @@ export function recordWorldDeedToStorage(
 ): WorldDeedResult {
   const current = loadMoralityState(storage);
   const result = recordWorldDeed(current, eventId, scope, { at });
-  if (!result.ok) return { ...result, state: current };
-  return { ...result, state: saveMoralityState(storage, result.state) };
+  if (!result.ok) return { ...result, state: current, restoredBonusCredits: 0 };
+  const state = saveMoralityState(storage, result.state);
+  // Instant restore: the deed is persisted, so if it restored spirit
+  // consent any waiting quest bonus pays now (exactly once; a dark deed
+  // pays nothing). Covers caravan aid + peer-gift deeds.
+  const restored = restoreWaitingQuestBonusesAfterDeed(
+    storage ? {
+      getItem: (key: string) => storage.getItem(key),
+      setItem: (key: string, value: string) => storage.setItem(key, value),
+      removeItem: (key: string) => storage.removeItem?.(key),
+    } : null, at);
+  return {
+    ...result,
+    state,
+    restoredBonusCredits: restored.creditsPaid,
+    notice: restored.notice
+      ? `${result.notice ?? ''} ${restored.notice}`.trim()
+      : result.notice,
+  };
 }
 
 /** UTC day index scope helper (matches caravanDayIndex semantics). */

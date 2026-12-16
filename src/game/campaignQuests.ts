@@ -10,7 +10,7 @@
 // Next Era operative never share quest state.
 //
 // Canon held: Wind/Water/Earth/Fire are the four domains; Dark is the
-// Darkness-spirit / Cipher-adjacent identity (domain: null), never a fifth
+// Darkness-spirit identity (Dark reserved for Kael only; Cipher for Ajaye only) (domain: null), never a fifth
 // domain. Cipher is non-playable, holographic and nonverbal here — never a
 // quest giver. A Rebind stabilises; it does not fix. Rewards are local
 // operative XP/credits only and never convert to any unified paid balance.
@@ -60,14 +60,32 @@ export const CAMPAIGN_QUESTS: readonly CampaignQuestDef[] = Object.freeze([
 
 const QUEST_BY_EVENT = new Map(CAMPAIGN_QUESTS.map((quest) => [quest.event, quest]));
 
+/**
+ * Spirit-consent quest bonus (3D/Fighting parity): +5 in-game operative
+ * credits on credit-paying campaign quests only, paid through the real
+ * core reward claim (portedWiring.advanceCampaign) when the operative's
+ * spirit consents. Core XP/credits always claim; while consent is
+ * withheld the bonus waits on a receipt (below) and a light deed that
+ * restores consent lets it claim exactly once. Never a paid balance.
+ * XP-only quests have no bonus surface (nothing invented for them).
+ */
+export const QUEST_SPIRIT_BONUS_CREDITS = 5;
+
 export interface CampaignQuestProgress {
   completed: string[];
   /** Active quest id, or '' when the chain is finished. */
   active: string;
+  /** Exactly-once receipts: quest ids whose spirit bonus already paid. */
+  spiritBonusPaid: string[];
+  /** Quest ids whose core claimed while consent withheld; bonus waits. */
+  spiritBonusWaiting: string[];
 }
 
 export function emptyCampaignQuestProgress(): CampaignQuestProgress {
-  return { completed: [], active: CAMPAIGN_QUESTS[0].id };
+  return {
+    completed: [], active: CAMPAIGN_QUESTS[0].id,
+    spiritBonusPaid: [], spiritBonusWaiting: [],
+  };
 }
 
 export interface CampaignQuestFacts {
@@ -100,7 +118,31 @@ export function sanitizeCampaignQuestProgress(
     completed.push(quest.id);
   }
   const next = CAMPAIGN_QUESTS[completed.length] ?? null;
-  return { completed, active: next ? next.id : '' };
+  // Bonus receipts survive only for completed credit-paying quests; a
+  // paid receipt wins over a waiting one, forged/uncompleted ids drop.
+  // Legacy saves (no receipt fields) get neither list: their core already
+  // claimed before the bonus existed, so nothing pays retroactively and
+  // nothing can double-pay.
+  const rawProgress = raw as {
+    spiritBonusPaid?: unknown; spiritBonusWaiting?: unknown;
+  } | null;
+  const receiptIds = (value: unknown) => new Set(
+    (Array.isArray(value) ? value : []).filter(
+      (id): id is string => typeof id === 'string',
+    ));
+  const paidClaimed = receiptIds(rawProgress?.spiritBonusPaid);
+  const waitingClaimed = receiptIds(rawProgress?.spiritBonusWaiting);
+  const spiritBonusPaid: string[] = [];
+  const spiritBonusWaiting: string[] = [];
+  for (const quest of CAMPAIGN_QUESTS) {
+    if (quest.rewardCredits <= 0 || !completed.includes(quest.id)) continue;
+    if (paidClaimed.has(quest.id)) spiritBonusPaid.push(quest.id);
+    else if (waitingClaimed.has(quest.id)) spiritBonusWaiting.push(quest.id);
+  }
+  return {
+    completed, active: next ? next.id : '',
+    spiritBonusPaid, spiritBonusWaiting,
+  };
 }
 
 export function deriveCampaignQuestProgress(
@@ -141,7 +183,11 @@ export function applyCampaignQuestEvent(
   const completed = [...current.completed, quest.id];
   const next = CAMPAIGN_QUESTS[completed.length] ?? null;
   return {
-    progress: { completed, active: next ? next.id : '' },
+    progress: {
+      completed, active: next ? next.id : '',
+      spiritBonusPaid: [...current.spiritBonusPaid],
+      spiritBonusWaiting: [...current.spiritBonusWaiting],
+    },
     completedQuest: quest,
     reason: 'completed',
   };
@@ -149,6 +195,11 @@ export function applyCampaignQuestEvent(
 
 export interface CampaignQuestEntry extends CampaignQuestDef {
   status: 'completed' | 'active' | 'locked';
+  /** Spirit bonus state: 'none' = no bonus surface (XP-only quest, or a
+   * legacy completion with no receipt); 'waiting' = core claimed while
+   * consent withheld; 'paid' = bonus receipt spent, never pays again. */
+  spiritBonus: 'none' | 'waiting' | 'paid';
+  spiritBonusCredits: number;
 }
 
 export function campaignQuestEntries(progress: unknown): CampaignQuestEntry[] {
@@ -158,6 +209,10 @@ export function campaignQuestEntries(progress: unknown): CampaignQuestEntry[] {
     status: current.completed.includes(quest.id)
       ? 'completed'
       : current.active === quest.id ? 'active' : 'locked',
+    spiritBonus: quest.rewardCredits <= 0 ? 'none'
+      : current.spiritBonusPaid.includes(quest.id) ? 'paid'
+        : current.spiritBonusWaiting.includes(quest.id) ? 'waiting' : 'none',
+    spiritBonusCredits: quest.rewardCredits > 0 ? QUEST_SPIRIT_BONUS_CREDITS : 0,
   }));
 }
 

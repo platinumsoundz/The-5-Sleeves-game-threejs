@@ -21,7 +21,7 @@
 // Canon guards: seasons are the four domain festivals only (Wind,
 // Water, Earth, Fire). Cipher is a distinct ally, never a domain and
 // never a pass reward identity; "Dark" appears only inside an existing
-// cosmetic's Darkness-spirit identity copy (option B), never as a
+// cosmetic's Darkness-spirit identity copy (Dark reserved for Kael only), never as a
 // fifth domain or power source. Ajaye's canon look is untouched.
 import { ACHIEVEMENTS } from './presentation';
 import { SEASONAL_EVENTS, type SeasonalWindow } from './seasonal';

@@ -386,13 +386,15 @@ export function App() {
         lastTouchMsRef.current = performance.now();
         setActiveInput('touch');
       } else if (e.pointerType === 'mouse' && performance.now() - lastTouchMsRef.current > 750) {
-        setActiveInput('keyboard');
+        setActiveInput('mouse'); // touch/mouse hide glyph hint bar
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key && e.key !== 'Unidentified') setActiveInput('keyboard');
+      if (e.key && e.key !== 'Unidentified' && !e.repeat) setActiveInput('keyboard');
     };
-    const onGamepadConnected = () => setActiveInput('gamepad');
+    // Connection alone is not last-used input; engine onGamepadActivity
+    // (real buttons/axes) switches to pad glyphs. No connect flicker.
+    const onGamepadConnected = () => {};
     window.addEventListener('touchstart', onTouch, { passive: true });
     window.addEventListener('pointerdown', onPointerDown, { passive: true });
     window.addEventListener('keydown', onKeyDown);
@@ -2047,7 +2049,7 @@ export function App() {
   }, []);
 
   const shellClasses = [
-    'relative h-screen w-screen overflow-hidden bg-zinc-950',
+    'relative h-screen w-screen overflow-hidden sleeves-hud-deep',
     touchUi ? 'sleeves-touch-ui' : '',
     settings.textSize === 'large' ? 'sleeves-text-large' : '',
     settings.textSize === 'extra-large' ? 'sleeves-text-extra-large' : '',

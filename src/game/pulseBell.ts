@@ -16,7 +16,7 @@
 //
 // Canon guards: the four domains are Wind, Water, Earth and Fire.
 // Cipher is not a pulse, a bell or selectable; Dark is the
-// Darkness-spirit identity (Cipher-adjacent, not a fifth domain) and
+// Darkness-spirit identity (Dark reserved for Kael only, not a fifth domain) and
 // appears nowhere here. This is a rhythm pastime, not combat, so the
 // telegraph readability floor does not apply.
 export const PULSE_BELL_KEY = 'five-sleeves.pulse-bell.v1';

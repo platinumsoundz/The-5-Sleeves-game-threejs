@@ -19,7 +19,7 @@
 // tag at all, so the hub's four flavour slots stay exactly the four
 // domains — Wind, Water, Earth and Fire. Cipher is not a stone, a
 // waymark or selectable; Dark is the Darkness-spirit identity
-// (Cipher-adjacent, not a fifth domain) and appears nowhere here.
+// (Dark reserved for Kael only, not a fifth domain) and appears nowhere here.
 // There is no combat, so the telegraph floor does not apply.
 export const WAYLINE_WEAVE_KEY = 'five-sleeves.wayline-weave.v1';
 

@@ -18,7 +18,7 @@
 //
 // Canon guards: the four domains are Wind, Water, Earth and Fire.
 // Cipher is not a stone, a seam or selectable; Dark is the
-// Darkness-spirit identity (Cipher-adjacent, not a fifth domain) and
+// Darkness-spirit identity (Dark reserved for Kael only, not a fifth domain) and
 // appears nowhere here. This is a memory pastime, not combat, so the
 // telegraph readability floor does not apply.
 export const STONEPATH_KEY = 'five-sleeves.stonepath-steps.v1';

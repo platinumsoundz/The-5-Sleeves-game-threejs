@@ -284,7 +284,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
     typeof navigator !== 'undefined'
       ? navigator.getGamepads?.().find((pad) => pad?.connected)?.id : '');
   const promptLabel = interactPromptLabel(
-    nearbyPrompt.label, touchUi ? 'touch' : activeInput, bindings, padFamily);
+    nearbyPrompt.label, touchUi ? 'touch' : activeInput === 'mouse' ? 'keyboard' : activeInput, bindings, padFamily);
   const { t, formatNumber, formatPercent } = useI18n();
   const announce = useAnnounce();
   const settingsRef = useRef<HTMLDivElement | null>(null);
@@ -342,7 +342,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
         {damageNumbers.map((d) => (
           <div
             key={d.id}
-            className="absolute -translate-x-1/2 -translate-y-1/2 text-sm font-black drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]"
+            className="absolute -translate-x-1/2 -translate-y-1/2 text-sm font-black drop-shadow-[0_2px_4px_rgba(6,10,36,0.95)]"
             style={{ left: d.x, top: d.y, color: d.color }}
           >
             {d.text}
@@ -361,7 +361,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                   className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm"
                   style={{ backgroundColor: activeDomain.color }}
                 />
-                <span className="truncate text-xs font-bold text-white sm:text-sm">{heroName}</span>
+                <span className="truncate text-xs font-bold sleeves-hud-text sm:text-sm">{heroName}</span>
               </div>
               <div className="flex items-center gap-1">
                 {stats.wantedLevel > 0 && (
@@ -377,21 +377,21 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                         className={`h-2 w-2 sm:h-2.5 sm:w-2.5 ${
                           star <= stats.wantedLevel
                             ? 'fill-amber-400 text-amber-400'
-                            : 'text-zinc-600'
+                            : 'sleeves-hud-faint'
                         }`}
                       />
                     ))}
                   </div>
                 )}
-                <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400 sm:text-[11px]">
+                <span className="rounded sleeves-hud-track px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400 sm:text-[11px]">
                   {t('hud.level', { level: stats.level })}
                 </span>
               </div>
             </div>
 
             {/* Active Biome & Weather Strip */}
-            <div className="mt-1 flex flex-wrap items-center justify-between gap-1 rounded-lg border border-zinc-800/80 bg-zinc-900/70 px-1.5 py-1 text-[9px] sm:px-2 sm:text-[10px]">
-              <span className="flex min-w-0 items-center gap-1 font-semibold text-zinc-200">
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-1 rounded-lg border sleeves-hud-border sleeves-hud-inset px-1.5 py-1 text-[9px] sm:px-2 sm:text-[10px]">
+              <span className="flex min-w-0 items-center gap-1 font-semibold sleeves-hud-text">
                 <MapPin className="h-3 w-3 shrink-0" style={{ color: activeZone.badgeColor }} />
                 <span className="truncate">{activeZone.name}</span>
               </span>
@@ -414,13 +414,13 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
 
             {/* HP */}
             <div className="mt-1.5 sm:mt-2">
-              <div className="flex justify-between text-[9px] tabular-nums text-zinc-400 sm:text-[10px]">
+              <div className="flex justify-between text-[9px] tabular-nums sleeves-hud-muted sm:text-[10px]">
                 <span>{t('hud.health')}{lowHealth ? <> <span aria-hidden="true">⚠</span> {t('hud.lowHealth')}</> : null}</span>
                 <span>
                   {Math.round(stats.hp)} / {stats.maxHp}
                 </span>
               </div>
-              <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800 sm:h-2" role="progressbar" aria-label={t('hud.healthOf', { name: heroName })} aria-valuemin={0} aria-valuemax={stats.maxHp} aria-valuenow={Math.round(stats.hp)} aria-valuetext={`${Math.round(stats.hp)} / ${formatNumber(stats.maxHp)}${lowHealth ? ` — ${t('hud.lowHealth')}` : ''}`}>
+              <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full sleeves-hud-track sm:h-2" role="progressbar" aria-label={t('hud.healthOf', { name: heroName })} aria-valuemin={0} aria-valuemax={stats.maxHp} aria-valuenow={Math.round(stats.hp)} aria-valuetext={`${Math.round(stats.hp)} / ${formatNumber(stats.maxHp)}${lowHealth ? ` — ${t('hud.lowHealth')}` : ''}`}>
                 <div
                   className={`h-full transition-all duration-150 ${lowHealth ? 'sleeves-bar-striped bg-rose-500' : 'bg-emerald-500'}`}
                   style={{ width: `${Math.max(0, (stats.hp / stats.maxHp) * 100)}%` }}
@@ -430,13 +430,13 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
 
             {/* Sleeve Energy */}
             <div className="mt-1 sm:mt-1.5">
-              <div className="flex justify-between text-[9px] tabular-nums text-zinc-400 sm:text-[10px]">
+              <div className="flex justify-between text-[9px] tabular-nums sleeves-hud-muted sm:text-[10px]">
                 <span className="truncate">{t('hud.sleeve', { domain: activeDomain.name.toUpperCase() })}</span>
                 <span className="shrink-0">
                   {Math.round(stats.energy)} / {stats.maxEnergy}
                 </span>
               </div>
-              <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800" role="progressbar" aria-label={t('hud.energyOf', { name: heroName })} aria-valuemin={0} aria-valuemax={stats.maxEnergy} aria-valuenow={Math.round(stats.energy)}>
+              <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full sleeves-hud-track" role="progressbar" aria-label={t('hud.energyOf', { name: heroName })} aria-valuemin={0} aria-valuemax={stats.maxEnergy} aria-valuenow={Math.round(stats.energy)}>
                 <div
                   className="h-full transition-all duration-150"
                   style={{
@@ -449,7 +449,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
 
             {/* Stamina & Surge */}
             <div className="mt-1 sm:mt-1.5">
-              <div className="flex justify-between text-[9px] tabular-nums text-zinc-400 sm:text-[10px]">
+              <div className="flex justify-between text-[9px] tabular-nums sleeves-hud-muted sm:text-[10px]">
                 <span className="flex items-center gap-1">
                   <span>{t('hud.stamina')}</span>
                   {stats.staminaBoostTimer > 0 && (
@@ -462,7 +462,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                   {Math.round(stats.stamina)} / {stats.maxStamina}
                 </span>
               </div>
-              <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800" role="progressbar" aria-label={t('hud.stamina')} aria-valuemin={0} aria-valuemax={stats.maxStamina} aria-valuenow={Math.round(stats.stamina)}>
+              <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full sleeves-hud-track" role="progressbar" aria-label={t('hud.stamina')} aria-valuemin={0} aria-valuemax={stats.maxStamina} aria-valuenow={Math.round(stats.stamina)}>
                 <div
                   className="h-full bg-amber-400 transition-all duration-150"
                   style={{ width: `${Math.max(0, (stats.stamina / stats.maxStamina) * 100)}%` }}
@@ -474,26 +474,26 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
             <div className="mt-1">
               <div className="grid grid-cols-2 gap-1.5">
                 <div>
-                  <div className="flex justify-between text-[9px] tabular-nums text-zinc-400 sm:text-[10px]">
+                  <div className="flex justify-between text-[9px] tabular-nums sleeves-hud-muted sm:text-[10px]">
                     <span className="truncate">Hunger{stats.survivalDebuff ? ` · ${stats.survivalDebuff}` : ''}</span>
                     <span className="shrink-0">{Math.round(stats.hunger)}</span>
                   </div>
-                  <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-zinc-800" role="progressbar" aria-label="Hunger" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(stats.hunger)}>
+                  <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full sleeves-hud-track" role="progressbar" aria-label="Hunger" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(stats.hunger)}>
                     <div className={`h-full transition-all duration-150 ${stats.hunger <= 15 ? 'bg-rose-500' : 'bg-orange-400'}`} style={{ width: `${Math.max(0, Math.min(100, stats.hunger))}%` }} />
                   </div>
                 </div>
                 <div>
-                  <div className="flex justify-between text-[9px] tabular-nums text-zinc-400 sm:text-[10px]">
+                  <div className="flex justify-between text-[9px] tabular-nums sleeves-hud-muted sm:text-[10px]">
                     <span>Thirst</span>
                     <span>{Math.round(stats.thirst)}</span>
                   </div>
-                  <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-zinc-800" role="progressbar" aria-label="Thirst" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(stats.thirst)}>
+                  <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full sleeves-hud-track" role="progressbar" aria-label="Thirst" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(stats.thirst)}>
                     <div className={`h-full transition-all duration-150 ${stats.thirst <= 15 ? 'bg-rose-500' : 'bg-sky-400'}`} style={{ width: `${Math.max(0, Math.min(100, stats.thirst))}%` }} />
                   </div>
                 </div>
               </div>
               <div
-                className="mt-1 truncate text-[9px] font-medium text-zinc-400 sm:text-[10px]"
+                className="mt-1 truncate text-[9px] font-medium sleeves-hud-muted sm:text-[10px]"
                 role="status"
                 aria-label={`${stats.scentLabel}. Hunger ${Math.round(stats.hunger)} percent, thirst ${Math.round(stats.thirst)} percent${stats.survivalDebuff ? `. ${stats.survivalDebuff}` : ''}`}
               >
@@ -505,7 +505,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
             {(stats.contamination > 0 || stats.disease !== 'none' || stats.immunityTimer > 0) && (
               <div className="mt-1">
                 <div className="flex items-center justify-between text-[9px] sm:text-[10px]">
-                  <span className="flex min-w-0 items-center gap-1 truncate text-zinc-300">
+                  <span className="flex min-w-0 items-center gap-1 truncate sleeves-hud-soft">
                     <Activity className="h-3 w-3 shrink-0" style={{ color: diseaseMeta.color }} />
                     <span className="truncate">
                       {stats.immunityTimer > 0
@@ -513,10 +513,10 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                         : diseaseMeta.name}
                     </span>
                   </span>
-                  <span className="shrink-0 tabular-nums text-zinc-400">{formatPercent(stats.contamination / 100)}</span>
+                  <span className="shrink-0 tabular-nums sleeves-hud-muted">{formatPercent(stats.contamination / 100)}</span>
                 </div>
                 {(stats.contamination > 0 || stats.disease !== 'none') && (
-                  <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-zinc-800">
+                  <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full sleeves-hud-track">
                     <div
                       className="h-full transition-all duration-150"
                       style={{
@@ -529,21 +529,21 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
               </div>
             )}
 
-            <div className="mt-1.5 flex items-center justify-between text-[10px] text-zinc-300 sm:mt-2 sm:text-[11px]">
+            <div className="mt-1.5 flex items-center justify-between text-[10px] sleeves-hud-soft sm:mt-2 sm:text-[11px]">
               <span>
                 ATK {stats.attack} • DEF {stats.defense}
               </span>
               <span className="font-semibold text-emerald-400">{t('hud.shards', { count: stats.coins })}</span>
             </div>
 
-            <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-[9px] tabular-nums text-zinc-400 sm:text-[10px]">
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-[9px] tabular-nums sleeves-hud-muted sm:text-[10px]">
               <span>
                 XP {stats.xp}/{stats.nextLevelXp}
               </span>
               <button
                 type="button"
                 onClick={() => onSelectWeapon()}
-                className="flex min-h-11 items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-[9px] font-semibold text-sky-300 hover:border-sky-500/50 sm:text-[10px]"
+                className="flex min-h-11 items-center gap-1 rounded border sleeves-hud-border sleeves-hud-inset px-1.5 py-0.5 text-[9px] font-semibold text-sky-300 hover:border-sky-500/50 sm:text-[10px]"
                 title="Cycle Weapon [Tab]"
               >
                 <Crosshair className="h-2.5 w-2.5 shrink-0" />
@@ -569,7 +569,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                   <span className="truncate">{stats.mountName} · [,] Dismount</span>
                 </div>
                 <div
-                  className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800"
+                  className="mt-1 h-1.5 w-full overflow-hidden rounded-full sleeves-hud-track"
                   role="progressbar"
                   aria-label={`${stats.mountName} stamina`}
                   aria-valuemin={0}
@@ -609,7 +609,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                   type="button"
                   onClick={onOpenPause}
                   aria-label="Pause (Escape)"
-                  className="min-h-11 rounded-lg px-2.5 py-1 text-[11px] font-bold text-zinc-100 hover:bg-zinc-800"
+                  className="min-h-11 rounded-lg px-2.5 py-1 text-[11px] font-bold sleeves-hud-text sleeves-hud-hover-track"
                 >
                   ☰ Pause
                 </button>
@@ -619,7 +619,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                   type="button"
                   onClick={onOpenSleeve}
                   aria-label="Open Sleeve Screen tablet (/)"
-                  className="min-h-11 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-cyan-200 hover:bg-zinc-800"
+                  className="min-h-11 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-cyan-200 sleeves-hud-hover-track"
                 >
                   Sleeve [/]
                 </button>
@@ -629,7 +629,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                   type="button"
                   onClick={onOpenStoryScene}
                   aria-label="Watch the staged story scene"
-                  className="min-h-11 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-zinc-800"
+                  className="min-h-11 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-amber-200 sleeves-hud-hover-track"
                 >
                   ▶ Scene
                 </button>
@@ -640,7 +640,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                   aria-expanded={hudDrawer === 'party'}
                   onClick={() => setHudDrawer((v) => (v === 'party' ? null : 'party'))}
                   className={`min-h-11 rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-                    hudDrawer === 'party' ? 'bg-cyan-950/80 text-cyan-200' : 'text-zinc-200 hover:bg-zinc-800'
+                    hudDrawer === 'party' ? 'bg-cyan-950/80 text-cyan-200' : 'sleeves-hud-text sleeves-hud-hover-track'
                   }`}
                 >
                   Party ({party.members.length})
@@ -651,7 +651,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                 aria-expanded={hudDrawer === 'events'}
                 onClick={() => setHudDrawer((v) => (v === 'events' ? null : 'events'))}
                 className={`min-h-11 rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-                  hudDrawer === 'events' ? 'bg-amber-950/70 text-amber-200' : 'text-zinc-200 hover:bg-zinc-800'
+                  hudDrawer === 'events' ? 'bg-amber-950/70 text-amber-200' : 'sleeves-hud-text sleeves-hud-hover-track'
                 }`}
               >
                 Events
@@ -662,7 +662,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                   aria-expanded={emoteOpen}
                   onClick={() => { setHudDrawer(null); onToggleEmote(); }}
                   className={`min-h-11 rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-                    emoteOpen ? 'bg-purple-950/70 text-purple-200' : 'text-zinc-200 hover:bg-zinc-800'
+                    emoteOpen ? 'bg-purple-950/70 text-purple-200' : 'sleeves-hud-text sleeves-hud-hover-track'
                   }`}
                 >
                   Emote (.)
@@ -673,7 +673,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                   type="button"
                   onClick={onOpenPhoto}
                   aria-label={t('app.photoLabel')}
-                  className="min-h-11 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-zinc-200 hover:bg-zinc-800"
+                  className="min-h-11 rounded-lg px-2.5 py-1 text-[11px] font-semibold sleeves-hud-text sleeves-hud-hover-track"
                 >
                   {t('app.photo')}
                 </button>
@@ -726,11 +726,11 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                     <Skull className="h-3.5 w-3.5" />
                     {bossStatus.name}
                   </span>
-                  <span className="tabular-nums text-zinc-300">
+                  <span className="tabular-nums sleeves-hud-soft">
                     {Math.round(bossStatus.hp)} / {bossStatus.maxHp}
                   </span>
                 </div>
-                <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-zinc-800" role="progressbar" aria-label={t('hud.bossHealth', { name: bossStatus.name, hp: Math.round(bossStatus.hp), maxHp: bossStatus.maxHp })} aria-valuemin={0} aria-valuemax={bossStatus.maxHp} aria-valuenow={Math.round(bossStatus.hp)}>
+                <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full sleeves-hud-track" role="progressbar" aria-label={t('hud.bossHealth', { name: bossStatus.name, hp: Math.round(bossStatus.hp), maxHp: bossStatus.maxHp })} aria-valuemin={0} aria-valuemax={bossStatus.maxHp} aria-valuenow={Math.round(bossStatus.hp)}>
                   <div
                     className="h-full bg-gradient-to-r from-rose-600 to-purple-500 transition-all duration-150"
                     style={{ width: `${Math.max(0, (bossStatus.hp / bossStatus.maxHp) * 100)}%` }}
@@ -749,7 +749,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                   type="button"
                   onClick={onOpenPause}
                   aria-label="Pause (Escape)"
-                  className="min-h-11 rounded-lg border sleeves-hud-panel px-2 py-1 text-[10px] font-bold text-white"
+                  className="min-h-11 rounded-lg border sleeves-hud-panel px-2 py-1 text-[10px] font-bold sleeves-hud-text"
                 >
                   ☰ Pause
                 </button>
@@ -777,12 +777,12 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
               className="pointer-events-auto w-[min(170px,43vw)] rounded-xl border sleeves-hud-panel p-2 shadow-lg sm:w-72 sm:p-3"
               aria-label={t('hud.questChain', { completed: questSummary.completed, total: questSummary.total })}
             >
-              <div className="flex items-center justify-between gap-1 border-b border-zinc-800 pb-1">
+              <div className="flex items-center justify-between gap-1 border-b sleeves-hud-border pb-1">
                 <span className="truncate text-[10px] font-bold uppercase tracking-wider text-purple-400 sm:text-[11px]">
                   {questSummary.active?.chapter ?? 'Sector Chapters'}
                 </span>
                 <div className="flex items-center gap-1">
-                  <span className="text-[9px] tabular-nums text-zinc-400 sm:text-[10px]">
+                  <span className="text-[9px] tabular-nums sleeves-hud-muted sm:text-[10px]">
                     {questSummary.completed}/{questSummary.total}
                   </span>
                   <button
@@ -790,14 +790,14 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                     onClick={() => setQuestsExpanded((v) => !v)}
                     aria-expanded={questsExpanded}
                     aria-label={questsExpanded ? 'Collapse objectives' : 'Expand objectives'}
-                    className="flex h-11 w-11 items-center justify-center rounded border border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-purple-400"
+                    className="flex h-11 w-11 items-center justify-center rounded border sleeves-hud-border sleeves-hud-inset sleeves-hud-soft hover:border-purple-400"
                   >
                     {questsExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
                   </button>
                 </div>
               </div>
               <div
-                className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-zinc-800"
+                className="mt-1.5 h-1.5 overflow-hidden rounded-full sleeves-hud-track"
                 role="progressbar"
                 aria-valuenow={questSummary.percent}
                 aria-valuemin={0}
@@ -812,7 +812,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
 
               {!questsExpanded && questSummary.active && (
                 <div className="mt-1.5 rounded-lg border border-cyan-400/25 bg-cyan-400/10 px-1.5 py-1 text-[10px]">
-                  <div className="truncate font-semibold text-zinc-100">
+                  <div className="truncate font-semibold sleeves-hud-text">
                     {questSummary.active.chapter ? `${questSummary.active.chapter} — ` : ''}{questSummary.active.title}
                   </div>
                   <div className="text-[9px] text-cyan-200/90">
@@ -837,14 +837,14 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                           {m.completed ? (
                             <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
                           ) : (
-                            <Circle className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${isActive ? 'text-cyan-300' : 'text-zinc-500'}`} />
+                            <Circle className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${isActive ? 'text-cyan-300' : 'sleeves-hud-muted'}`} />
                           )}
                           <div className="min-w-0 flex-1">
                             <div className="flex items-baseline justify-between gap-1.5">
-                              <span className={m.completed ? 'text-zinc-400 line-through' : 'font-medium text-zinc-100'}>
+                              <span className={m.completed ? 'sleeves-hud-muted line-through' : 'font-medium sleeves-hud-text'}>
                                 {m.title}
                               </span>
-                              <span className="shrink-0 text-[10px] tabular-nums text-zinc-400">
+                              <span className="shrink-0 text-[10px] tabular-nums sleeves-hud-muted">
                                 {m.current}/{m.target}
                               </span>
                             </div>
@@ -853,7 +853,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                                 {m.chapter && (
                                   <div className="text-[9px] font-bold uppercase tracking-wider text-cyan-300">{m.chapter}</div>
                                 )}
-                                <div className="text-[10px] leading-snug text-zinc-300">{m.hint ?? m.description}</div>
+                                <div className="text-[10px] leading-snug sleeves-hud-soft">{m.hint ?? m.description}</div>
                                 {m.rewardLabel && (
                                   <div className="text-[9px] font-semibold uppercase tracking-wider text-amber-300">{m.rewardLabel}</div>
                                 )}
@@ -908,11 +908,11 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                   <Skull className="h-3 w-3" />
                   {bossStatus.name}
                 </span>
-                <span className="tabular-nums text-zinc-300">
+                <span className="tabular-nums sleeves-hud-soft">
                   {Math.round(bossStatus.hp)} / {bossStatus.maxHp}
                 </span>
               </div>
-              <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-zinc-800">
+              <div className="mt-1 h-2 w-full overflow-hidden rounded-full sleeves-hud-track">
                 <div
                   className="h-full bg-gradient-to-r from-rose-600 to-purple-500 transition-all duration-150"
                   style={{ width: `${Math.max(0, (bossStatus.hp / bossStatus.maxHp) * 100)}%` }}
@@ -969,7 +969,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
           <div className="sleeves-shell pointer-events-auto fixed inset-0 z-30 flex items-center justify-center p-2 sm:p-4">
             <UnityBackground context="pause" />
             <div ref={settingsRef} role="dialog" aria-modal="true" aria-labelledby="story-settings-title" tabIndex={-1} className="sleeves-glass sleeves-circuit relative z-10 max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-2xl p-4 shadow-2xl sm:p-5">
-              <div className="flex items-center justify-between gap-2 border-b border-zinc-800 pb-3">
+              <div className="flex items-center justify-between gap-2 border-b sleeves-hud-border pb-3">
                 <div className="flex items-center gap-2">
                   <Settings className="h-4 w-4 text-emerald-400" />
                   <h3 id="story-settings-title" className="sleeves-heading">
@@ -979,7 +979,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                 <button
                   type="button"
                   onClick={() => setSettingsOpen(false)}
-                  className="min-h-11 rounded-lg px-3 py-1 text-xs font-semibold text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                  className="min-h-11 rounded-lg px-3 py-1 text-xs font-semibold sleeves-hud-soft sleeves-hud-hover-track sleeves-hud-hover-text"
                 >
                   {t('common.close')}
                 </button>
@@ -987,7 +987,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
 
               <div className="mt-4 space-y-4">
                 <div>
-                  <div className="flex justify-between text-xs text-zinc-300">
+                  <div className="flex justify-between text-xs sleeves-hud-soft">
                     <label htmlFor="story-camera-sensitivity">Camera Look Sensitivity</label>
                     <span>{cameraSensitivity.toFixed(1)}x</span>
                   </div>
@@ -1006,7 +1006,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
 
                 {/* Atmosphere Preset */}
                 <div>
-                  <div className="mb-1.5 text-xs font-medium text-zinc-300">World Atmosphere</div>
+                  <div className="mb-1.5 text-xs font-medium sleeves-hud-soft">World Atmosphere</div>
                   <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
                     {ATMOSPHERE_PRESETS.map((preset) => (
                       <button
@@ -1017,7 +1017,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                         className={`min-h-11 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition ${
                           atmosphere === preset.id
                             ? 'border-emerald-400 bg-emerald-950/50 text-emerald-300'
-                            : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                            : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted sleeves-hud-hover-text'
                         }`}
                       >
                         {preset.label}
@@ -1028,7 +1028,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
 
                 {/* 4-Weather Selector */}
                 <div>
-                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-zinc-300">
+                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs font-medium sleeves-hud-soft">
                     <span className="flex items-center gap-1.5">
                       <CloudRain className="h-3.5 w-3.5 text-sky-400" />
                       Weather Front
@@ -1040,7 +1040,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                       className={`rounded border px-2 py-1 text-[10px] font-semibold ${
                         autoWeather
                           ? 'border-emerald-400/60 bg-emerald-950/40 text-emerald-300'
-                          : 'border-zinc-800 bg-zinc-900 text-zinc-400'
+                          : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted'
                       }`}
                     >
                       Auto-Cycle: {autoWeather ? 'On' : 'Off'}
@@ -1056,7 +1056,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                         className={`rounded-lg border px-2.5 py-1.5 text-left text-[11px] transition ${
                           weather === w.id
                             ? 'border-sky-400 bg-sky-950/50 text-sky-200'
-                            : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                            : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted sleeves-hud-hover-text'
                         }`}
                       >
                         <div className="font-semibold">{w.label}</div>
@@ -1068,7 +1068,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
 
                 {/* Guild Music Player */}
                 <div>
-                  <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-zinc-300">
+                  <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium sleeves-hud-soft">
                     <Music className="h-3.5 w-3.5 text-purple-400" />
                     Guild Music Player
                   </div>
@@ -1076,7 +1076,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                     aria-label="Guild music track"
                     value={musicTrack}
                     onChange={(e) => onMusicTrackChange(e.target.value as MusicTrackId)}
-                    className="min-h-11 w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 outline-none focus:border-emerald-500"
+                    className="min-h-11 w-full rounded-lg border sleeves-hud-border sleeves-hud-inset px-3 py-2 text-xs sleeves-hud-text outline-none focus:border-emerald-500"
                   >
                     {MUSIC_TRACKS.map((track) => (
                       <option key={track.id} value={track.id}>
@@ -1091,7 +1091,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                     type="button"
                     aria-pressed={muted}
                     onClick={onToggleMute}
-                    className="flex min-h-11 items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900/70 px-3 py-2 text-xs font-medium text-zinc-200"
+                    className="flex min-h-11 items-center justify-between rounded-xl border sleeves-hud-border sleeves-hud-inset px-3 py-2 text-xs font-medium sleeves-hud-text"
                   >
                     <span>Master Audio</span>
                     <span>{muted ? 'Muted' : 'On'}</span>
@@ -1158,7 +1158,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                 <button
                   type="button"
                   onClick={onToggleCipher}
-                  className="min-h-9 shrink-0 rounded px-2.5 py-0.5 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-white"
+                  className="min-h-9 shrink-0 rounded px-2.5 py-0.5 text-xs sleeves-hud-muted sleeves-hud-hover-track sleeves-hud-hover-text"
                 >
                   {t('common.close')}
                 </button>
@@ -1216,11 +1216,11 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                 type="button"
                 aria-expanded={!dockCollapsed}
                 onClick={() => setDockCollapsed((v) => !v)}
-                className="flex min-h-9 items-center gap-1.5 rounded-t-lg border border-b-0 sleeves-hud-panel px-3 py-1 text-[11px] font-medium text-zinc-300 hover:text-white"
+                className="flex min-h-9 items-center gap-1.5 rounded-t-lg border border-b-0 sleeves-hud-panel px-3 py-1 text-[11px] font-medium sleeves-hud-soft sleeves-hud-hover-text"
               >
                 {dockCollapsed ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
                 <span>{dockCollapsed ? (touchUi ? 'Quick Menus' : 'Show Controls') : 'Hide Controls'}</span>
-                <span className="hidden items-center gap-1 text-[10px] text-zinc-400 sm:inline-flex">
+                <span className="hidden items-center gap-1 text-[10px] sleeves-hud-muted sm:inline-flex">
                   · {activeInput === 'gamepad' ? <Gamepad2 className="h-3 w-3 text-emerald-300" /> : activeInput === 'touch' ? <Smartphone className="h-3 w-3 text-cyan-300" /> : <Keyboard className="h-3 w-3 text-amber-300" />}
                 </span>
               </button>
@@ -1250,7 +1250,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                   <button
                     type="button"
                     onClick={() => setSettingsOpen(true)}
-                    className="min-h-11 rounded px-1.5 text-zinc-300 hover:bg-zinc-800"
+                    className="min-h-11 rounded px-1.5 sleeves-hud-soft sleeves-hud-hover-track"
                     aria-label={t('hud.settingsSave')}
                   >
                     <Settings className="h-3.5 w-3.5" />
@@ -1262,7 +1262,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
             {!dockCollapsed && (
               <div className="flex max-h-[42dvh] w-full max-w-6xl flex-wrap items-center justify-center gap-1.5 overflow-y-auto rounded-xl border sleeves-hud-panel px-2.5 py-2 shadow-2xl sm:max-h-none sm:px-3">
                 {/* Domains */}
-                <div className="flex flex-wrap items-center gap-1 border-zinc-800 pr-2 sm:border-r" role="group" aria-label="Swap element module (Wind green, Water blue, Earth amber/brown or Fire red). Dark is Kael-only and Cipher is Ajaye-only.">
+                <div className="flex flex-wrap items-center gap-1 sleeves-hud-border pr-2 sm:border-r" role="group" aria-label="Swap element module (Wind green, Water blue, Earth amber/brown or Fire red). Dark is Kael-only and Cipher is Ajaye-only.">
                   {DOMAIN_LIST.map((d) => {
                     const active = stats.activeDomain === d.id;
                     return (
@@ -1275,8 +1275,8 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                         title={`◆ ${d.name} module (${d.keyHint}) — ${d.abilityName}`}
                         className={`flex min-h-11 items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-semibold transition ${
                           active
-                            ? 'border-white/70 bg-zinc-800 text-white'
-                            : 'border-zinc-800 bg-zinc-900/70 text-zinc-400 hover:text-zinc-200'
+                            ? 'sleeves-hud-marker-soft sleeves-hud-track sleeves-hud-text'
+                            : 'sleeves-hud-border sleeves-hud-inset sleeves-hud-muted sleeves-hud-hover-text'
                         }`}
                       >
                         <span
@@ -1292,11 +1292,11 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                 </div>
 
                 {/* Core Combat + Unlocked Skills */}
-                <div className="flex flex-wrap items-center gap-1 border-zinc-800 pr-2 sm:border-r">
+                <div className="flex flex-wrap items-center gap-1 sleeves-hud-border pr-2 sm:border-r">
                   <button
                     type="button"
                     onClick={() => onTriggerAction('melee')}
-                    className="min-h-9 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs font-semibold text-zinc-200 hover:border-emerald-400"
+                    className="min-h-9 rounded-lg border sleeves-hud-border sleeves-hud-inset px-2 py-1 text-xs font-semibold sleeves-hud-text hover:border-emerald-400"
                   >
                     Strike {!touchUi && '[J]'}
                   </button>
@@ -1325,7 +1325,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                       type="button"
                       disabled={stats.dashCooldown > 0}
                       onClick={() => onTriggerAction('dash')}
-                      className="min-h-9 rounded-lg border border-sky-500/40 bg-zinc-900 px-2 py-1 text-xs font-semibold text-sky-300 hover:border-sky-400 disabled:opacity-45"
+                      className="min-h-9 rounded-lg border border-sky-500/40 sleeves-hud-inset px-2 py-1 text-xs font-semibold text-sky-300 hover:border-sky-400 disabled:opacity-45"
                     >
                       {stats.dashCooldown > 0 ? `Dash ${stats.dashCooldown.toFixed(1)}s` : 'Dash [R]'}
                     </button>
@@ -1335,7 +1335,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                       type="button"
                       disabled={stats.kickCooldown > 0}
                       onClick={() => onTriggerAction('kick')}
-                      className="min-h-9 rounded-lg border border-emerald-500/40 bg-zinc-900 px-2 py-1 text-xs font-semibold text-emerald-300 hover:border-emerald-400 disabled:opacity-45"
+                      className="min-h-9 rounded-lg border border-emerald-500/40 sleeves-hud-inset px-2 py-1 text-xs font-semibold text-emerald-300 hover:border-emerald-400 disabled:opacity-45"
                     >
                       {stats.kickCooldown > 0 ? `Sweep ${stats.kickCooldown.toFixed(1)}s` : 'Sweep [U]'}
                     </button>
@@ -1345,7 +1345,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                       type="button"
                       disabled={stats.slamCooldown > 0}
                       onClick={() => onTriggerAction('slam')}
-                      className="min-h-9 rounded-lg border border-amber-500/40 bg-zinc-900 px-2 py-1 text-xs font-semibold text-amber-300 hover:border-amber-400 disabled:opacity-45"
+                      className="min-h-9 rounded-lg border border-amber-500/40 sleeves-hud-inset px-2 py-1 text-xs font-semibold text-amber-300 hover:border-amber-400 disabled:opacity-45"
                     >
                       {stats.slamCooldown > 0 ? `Slam ${stats.slamCooldown.toFixed(1)}s` : 'Slam [X]'}
                     </button>
@@ -1377,7 +1377,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                 </div>
 
                 {/* Belt Consumables + Menus */}
-                <div className="flex flex-wrap items-center gap-1 border-zinc-800 pr-2 sm:border-r">
+                <div className="flex flex-wrap items-center gap-1 sleeves-hud-border pr-2 sm:border-r">
                   <button
                     type="button"
                     onClick={() => onUseConsumable('med')}
@@ -1479,7 +1479,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                     <Sparkles className="h-3 w-3 text-purple-300" />
                     <span>{t('hud.skills')}</span>
                     {stats.skillPoints > 0 && (
-                      <span className="rounded bg-purple-400 px-1 text-[10px] font-black text-zinc-950">
+                      <span className="rounded bg-purple-400 px-1 text-[10px] font-black sleeves-hud-on-accent">
                         {stats.skillPoints}
                       </span>
                     )}
@@ -1508,7 +1508,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                     type="button"
                     onClick={() => onTriggerAction('glide')}
                     title="Deploy / Toggle Rebind Glider in mid-air [P] or double-Space"
-                    className="flex min-h-9 items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-200 hover:border-emerald-400"
+                    className="flex min-h-9 items-center gap-1 rounded-lg border sleeves-hud-border sleeves-hud-inset px-2 py-1 text-xs sleeves-hud-text hover:border-emerald-400"
                   >
                     <Wind className="h-3 w-3 text-emerald-400" />
                     <span>Glide [P]</span>
@@ -1531,14 +1531,14 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                     type="button"
                     onClick={onOpenMounts}
                     title="Mounts & Vehicles catalogue — speed, handling, stamina and unlocks"
-                    className="min-h-9 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-200 hover:border-emerald-400"
+                    className="min-h-9 rounded-lg border sleeves-hud-border sleeves-hud-inset px-2 py-1 text-xs sleeves-hud-text hover:border-emerald-400"
                   >
                     Mounts
                   </button>
                   <button
                     type="button"
                     onClick={onToggleCamera}
-                    className="flex min-h-9 items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-200 hover:border-zinc-600"
+                    className="flex min-h-9 items-center gap-1 rounded-lg border sleeves-hud-border sleeves-hud-inset px-2 py-1 text-xs sleeves-hud-text sleeves-hud-hover-border"
                   >
                     <Eye className="h-3 w-3 text-sky-400" />
                     <span>{cameraLabel}</span>
@@ -1556,7 +1556,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                   <button
                     type="button"
                     onClick={() => setSettingsOpen(true)}
-                    className="flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 p-1 text-zinc-300 hover:border-zinc-600"
+                    className="flex min-h-9 min-w-9 items-center justify-center rounded-lg border sleeves-hud-border sleeves-hud-inset p-1 sleeves-hud-soft sleeves-hud-hover-border"
                     aria-label={t('hud.settingsSave')}
                     title="World, Weather, Music & Save"
                   >
@@ -1566,7 +1566,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                     type="button"
                     aria-pressed={muted}
                     onClick={onToggleMute}
-                    className="flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 p-1 text-zinc-300 hover:border-zinc-600"
+                    className="flex min-h-9 min-w-9 items-center justify-center rounded-lg border sleeves-hud-border sleeves-hud-inset p-1 sleeves-hud-soft sleeves-hud-hover-border"
                     aria-label={muted ? t('common.unmute') : t('common.mute')}
                   >
                     {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4 text-emerald-400" />}
@@ -1574,15 +1574,15 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                   <button
                     type="button"
                     onClick={onBackToMenu}
-                    className="flex min-h-9 items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-300 hover:border-zinc-600 hover:text-white"
+                    className="flex min-h-9 items-center gap-1 rounded-lg border sleeves-hud-border sleeves-hud-inset px-2 py-1 text-xs sleeves-hud-soft sleeves-hud-hover-border sleeves-hud-hover-text"
                   >
                     <Home className="h-3 w-3" />
                     <span>{t('common.menu')}</span>
                   </button>
                 </div>
 
-                {!touchUi && (
-                  <div className="w-full text-center text-[10px] text-zinc-400">
+                {!touchUi && activeInput !== 'mouse' && activeInput !== 'touch' && (
+                  <div className="w-full text-center text-[10px] sleeves-hud-muted">
                     {activeInput === 'gamepad'
                       ? 'Controller: L-Stick Move · R-Stick Camera · A Jump/Climb · X Strike · Y Sleeve/Weapon · B Interact · RB Fire · LB Guard · LT Dash · RT Slide · Start Pause · View Map'
                       : 'WASD Move · Shift Sprint/Boost · Space Jump/Climb/Mantle · [P] Glide · Ctrl Slide/Drop · [,] Mount/Dismount · [E] Drive/Loot/Talk · [6] Trauma · [O] Surge · [I] Battery · Tab Weapon · T Skills · M Map · B Shop'}

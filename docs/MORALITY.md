@@ -223,8 +223,7 @@ Test-checked locally, not browser/phone playtested.
   revoked, no soft-lock; a light deed restores consent). Shards
   in-game only, never a paid balance. Checked by `check:morality`
   (142 checks), not playtested. The 3D sibling has the same sub-shop
-  gap — not closed here. Quest-bonus still has no payout surface
-  (not invented).
+  gap — not closed here. (Quest-bonus payout: closed below.)
 
 - **Element-module store/swap parity** (Slice B overnight, 2026-12-16,
   local only): audit found Three.js was the one game whose element swap
@@ -246,3 +245,26 @@ Test-checked locally, not browser/phone playtested.
   Checked by `check:element-modules`, not playtested. Quest-bonus still
   has no payout surface (not invented); 3D Seam Fence caller remains
   Blueprint host-on gated (Ashley+Valerie).
+
+- **Quest spirit bonus** (overnight, 2026-12-16, local only): audit
+  found a real core reward claim the earlier "no payout surface" note
+  missed — the Next Era campaign chain (`portedWiring.advanceCampaign`,
+  Field Systems panel) banks operative XP/credits exactly once. The
+  spirit bonus now rides that claim: +5 in-game operative credits
+  (3D/Fighting parity) on credit-paying quests only (XP-only quests
+  have no bonus surface), core always claims, and while
+  `spiritConsentGate('quest-bonus')` is withheld the bonus waits on an
+  exactly-once receipt in the campaign progress
+  (`spiritBonusWaiting` → `spiritBonusPaid`); a light deed restoring
+  consent pays it instantly on that deed (every deed-persistence path —
+  engine actions/choices/Kael refusal/world deeds, MoralityPanel commit,
+  caravan/peer-gift storage writer — calls
+  `restoreWaitingQuestBonusesAfterDeed` after persisting; the gate
+  decides, so dark deeds pay nothing), with panel open / next advance
+  kept as backstops, never twice.
+  Legacy completions with no receipt pay nothing retroactively.
+  ◆ glyph+label state in the campaign list; credits in-game only,
+  never a paid balance; Dark Kael-only, Cipher Ajaye-only, neither is
+  the operative element. Checked by `check:ported-wiring`, not
+  playtested. The sector quest chain remains derived completion with
+  no payout of its own.
