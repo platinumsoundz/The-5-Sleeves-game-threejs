@@ -8,7 +8,11 @@
    are never pre-ticked, and a Privacy choices button lets people
    change or revoke at any time. AdSense additionally stays disabled
    until publisher ID + slot + enabled flag are configured for an
-   approved domain. No approval or earnings are implied. Where a
+   approved domain AND a Google-certified CMP is declared
+   (platinum-adsense-cmp meta / PLATINUM_ADS_CONFIG.cmp =
+   google-privacy-messaging|certified-third-party; the first-party
+   banner is NOT a certified CMP, UK/EEA/CH fail closed without it).
+   No approval or earnings are implied. Where a
    React ConsentManager owns the UI it sets PlatinumConsentManaged
    and this file only renders ads. */
 (function (global, nodeModule) {
@@ -34,8 +38,12 @@
     if (storeGet(storage, NO_ADS_KEY) === 'true') return true;
     return ['vip','moderator','admin','developer','owner'].indexOf(String(storeGet(storage, RANK_KEY)||'').toLowerCase()) >= 0;
   }
+  function isCertifiedCmpDeclared(cmp) {
+    return cmp === 'google-privacy-messaging' || cmp === 'certified-third-party';
+  }
   function canShow(cfg, storage) {
-    return !!(cfg && cfg.enabled && validClient(cfg.client) && validSlot(cfg.slot)
+    return !!(cfg && cfg.enabled && isCertifiedCmpDeclared(cfg.cmp)
+      && validClient(cfg.client) && validSlot(cfg.slot)
       && storeGet(storage, CONSENT_KEY) === 'granted' && !isVip(storage));
   }
   function parseRecord(raw) {
@@ -89,6 +97,7 @@
       client: c.client || meta('platinum-adsense-client'),
       slot: c.slot || meta('platinum-adsense-slot'),
       rewardedEnabled: c.rewardedEnabled === true || meta('platinum-ads-rewarded-enabled') === 'true',
+      cmp: c.cmp || meta('platinum-adsense-cmp'),
       privacyUrl: c.privacyUrl || meta('platinum-privacy-url') || ''
     };
   }
@@ -96,6 +105,8 @@
     if (document.getElementById('google-adsense')) return;
     var s = document.createElement('script');
     s.id = 'google-adsense'; s.async = true; s.crossOrigin = 'anonymous';
+    // H5 games adBreak (rewarded) requires the frequency hint on the tag.
+    s.setAttribute('data-ad-frequency-hint', '90s');
     s.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' + encodeURIComponent(client);
     document.head.appendChild(s);
   }
@@ -173,7 +184,7 @@
   function consentBanner() {
     if (global.PlatinumConsentManaged) return;
     var cfg = config(), storage = safeStorage();
-    if (!cfg.enabled || !validClient(cfg.client) || isVip(storage)) return;
+    if (!cfg.enabled || !isCertifiedCmpDeclared(cfg.cmp) || !validClient(cfg.client) || isVip(storage)) return;
     if (!storage || resolveConsent(storage).decided) return;
     if (document.getElementById('platinum-consent-banner')) return;
     var draft = resolveConsent(storage).choices;
@@ -208,6 +219,12 @@
   }
   function openPrivacyChoices() {
     if (typeof document === 'undefined' || global.PlatinumConsentManaged) return;
+    // Google Privacy & messaging owns the TCF choice once its tag has
+    // loaded: reopen its revocation message instead of only our panel.
+    if (config().cmp === 'google-privacy-messaging'
+        && global.googlefc && typeof global.googlefc.showRevocationMessage === 'function') {
+      try { global.googlefc.showRevocationMessage(); return; } catch (e) { /* fall through */ }
+    }
     removeById('platinum-consent-panel');
     var cfg = config();
     var draft = resolveConsent(safeStorage()).choices;
@@ -247,7 +264,7 @@
   function privacyButton() {
     if (typeof document === 'undefined' || global.PlatinumConsentManaged) return;
     var cfg = config(), storage = safeStorage();
-    var relevant = (cfg.enabled && validClient(cfg.client))
+    var relevant = (cfg.enabled && isCertifiedCmpDeclared(cfg.cmp) && validClient(cfg.client))
       || (storage && resolveConsent(storage).decided);
     if (!relevant || document.getElementById('platinum-privacy-choices')) return;
     if (document.getElementById('platinum-consent-banner')) return;
@@ -265,12 +282,26 @@
      Never grants a reward when ads are unconfigured/unapproved/blocked. */
   function rewarded() {
     var cfg = config();
-    if (!cfg.rewardedEnabled || !validClient(cfg.client)
+    // Optional + opt-in only: flag, certified CMP, consent and VIP/no-ads
+    // all gate it. VIP/no-ads members are never offered rewarded ads.
+    if (!cfg.rewardedEnabled || !isCertifiedCmpDeclared(cfg.cmp) || !validClient(cfg.client)
         || storeGet(safeStorage(), CONSENT_KEY) !== 'granted'
-        || typeof global.adBreak !== 'function') {
+        || isVip(safeStorage())) {
       return Promise.resolve({ rewarded: false, reason: 'unavailable' });
     }
     loadScript(cfg.client);
+    // adBreak is defined by the AdSense tag itself, so on first use it
+    // does not exist yet: poll briefly instead of failing unavailable.
+    if (typeof global.adBreak !== 'function') {
+      return new Promise(function (resolve) {
+        var tries = 0;
+        var timer = setInterval(function () {
+          tries += 1;
+          if (typeof global.adBreak === 'function') { clearInterval(timer); resolve(rewarded()); }
+          else if (tries >= 20) { clearInterval(timer); resolve({ rewarded: false, reason: 'unavailable' }); }
+        }, 250);
+      });
+    }
     return new Promise(function (resolve) {
       var done = false;
       global.adBreak({ type: 'reward', name: 'platinum-rewarded',
@@ -292,6 +323,7 @@
     setNoAds: function (v) { storeSet(safeStorage(), NO_ADS_KEY, v ? 'true' : 'false'); render(); } };
   if (nodeModule && nodeModule.exports) {
     nodeModule.exports = { validClient: validClient, validSlot: validSlot, isVip: isVip,
+      isCertifiedCmpDeclared: isCertifiedCmpDeclared,
       canShow: canShow, resolveConsent: resolveConsent, writeConsent: writeConsent };
   }
   if (typeof document !== 'undefined') {
