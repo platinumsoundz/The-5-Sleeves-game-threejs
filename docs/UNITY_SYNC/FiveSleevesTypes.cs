@@ -4,13 +4,28 @@ using UnityEngine;
 
 namespace The5Sleeves
 {
+    // Selectable elemental domains only: Wind (green), Water (blue),
+    // Earth (amber-brown), Fire (red). Cipher is reserved for Ajaye only
+    // (white/purple spirit-AI, not a domain, never selectable); Dark is
+    // reserved for Kael only (black/red region/identity, not a domain).
+    // The fifth tower is Spirit (spirit/AI/life/chakra + technology,
+    // linking the four elemental towers) — a tower, not a fifth element
+    // operatives can select.
     public enum ElementDomain
     {
         Wind,
         Water,
         Earth,
+        Fire
+    }
+
+    public enum TowerKind
+    {
+        Wind,
+        Water,
+        Earth,
         Fire,
-        Cipher
+        Spirit
     }
 
     public enum WeaponId
@@ -22,6 +37,8 @@ namespace The5Sleeves
         GunMode
     }
 
+    // Cheat-only: guns are past/cheat kit, never standard issue,
+    // default-unlocked, or normal arena/story-critical equipment.
     public enum GunModuleId
     {
         SidearmModule,
@@ -117,6 +134,8 @@ namespace The5Sleeves
         Lorekeeper
     }
 
+    // Cheat-only unlocks; scarce repaired vehicles/taming are the normal
+    // transport, these are never freely drivable by default.
     public enum VehicleKind
     {
         HoverRover,
@@ -240,8 +259,8 @@ namespace The5Sleeves
         public List<SkillId> unlockedSkills = new List<SkillId>();
         public List<HardwareModuleId> unlockedModules = new List<HardwareModuleId>();
         public List<HardwareModuleId> equippedModules = new List<HardwareModuleId>();
-        public List<WeaponId> unlockedWeapons = new List<WeaponId> { WeaponId.Unarmed, WeaponId.GunMode };
-        public List<GunModuleId> unlockedGunModules = new List<GunModuleId> { GunModuleId.SidearmModule };
+        public List<WeaponId> unlockedWeapons = new List<WeaponId> { WeaponId.Unarmed }; // GunMode is cheat-only, never default-unlocked
+        public List<GunModuleId> unlockedGunModules = new List<GunModuleId>(); // cheat-only: empty until the cheat unlock
         public List<string> ownedUpgrades = new List<string>();
     }
 
@@ -324,7 +343,7 @@ namespace The5Sleeves
                 GunModuleId.RailModule,
                 new GunModuleDefinition
                 {
-                    id = GunModuleId.RailModule, displayName = "Cipher Rail Rifle Module", cashCost = 360,
+                    id = GunModuleId.RailModule, displayName = "Rail Rifle Module (cheat-only)", cashCost = 360,
                     damage = 54f, pellets = 1, spreadRadians = 0f, fireRateSeconds = 0.72f, automatic = false,
                     range = 68f, projectileSpeed = 60f, magSize = 6, reloadSeconds = 1.9f,
                     boltColor = new Color(0.68f, 0.36f, 0.98f)
@@ -363,7 +382,7 @@ namespace The5Sleeves
             new ModuleDefinition { id = HardwareModuleId.DynamoBattery, displayName = "Dynamo Battery Module", cost = 3, statLabel = "+60% Battery Charge & +25 Eng", summary = "Auto-trickles charge into your Rechargeable Battery Pack [I]." },
             new ModuleDefinition { id = HardwareModuleId.AeroThruster, displayName = "Aero Micro-Thrusters", cost = 3, statLabel = "+18% Agility & -40% Stamina Cost", summary = "Reduces Stamina drain while sprinting/gliding and boosts agility." },
             new ModuleDefinition { id = HardwareModuleId.CryoFilter, displayName = "Cryo-Bio Scrub Module", cost = 3, statLabel = "+5 Defense & -45% Contagion", summary = "Hardens Sleeve plating against storms and Ash-Rot spores." },
-            new ModuleDefinition { id = HardwareModuleId.TacticalScanner, displayName = "Cipher Pulse Scanner", cost = 2, statLabel = "+20% XP & Full Recon Ping", summary = "Reveals Loot Chests, wildlife, vehicles, and NPCs on Sector Radar." }
+            new ModuleDefinition { id = HardwareModuleId.TacticalScanner, displayName = "Pulse Scanner", cost = 2, statLabel = "+20% XP & Full Recon Ping", summary = "Reveals Loot Chests, wildlife, vehicles, and NPCs on Sector Radar." }
         };
     }
 }

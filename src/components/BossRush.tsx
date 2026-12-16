@@ -9,12 +9,14 @@ import {
 import { UnityBackground } from './UnityBackground';
 import { useI18n } from '../i18n/i18n';
 import { useFocusTrap } from './accessibility';
+import { P1FighterPicker, loadArenaP1Choice } from './P1FighterPicker';
+import type { P1FighterChoice } from '../game/fighterMode';
 
 export interface BossRushResultsView {
   result: BossRushRunResult;
   /** Elapsed run-clock time at each boss clear, in order. */
   splitsMs: number[];
-  useCustom: boolean;
+  p1Choice: P1FighterChoice;
 }
 
 interface BossRushProps {
@@ -23,7 +25,7 @@ interface BossRushProps {
   customDomain: ElementDomain;
   /** Present when a run has just finished: shows the results screen. */
   results: BossRushResultsView | null;
-  onStart: (useCustom: boolean) => void;
+  onStart: (p1Choice: P1FighterChoice) => void;
   onReset: () => void;
   onBackToMenu: () => void;
   onOpenRecords?: () => void;
@@ -39,7 +41,9 @@ interface BossRushProps {
 export const BossRush: React.FC<BossRushProps> = ({
   best, customName, customDomain, results, onStart, onReset, onBackToMenu, onOpenRecords,
 }) => {
-  const [useCustom, setUseCustom] = useState(results?.useCustom ?? false);
+  const [p1Choice, setP1Choice] = useState<P1FighterChoice>(
+    () => results?.p1Choice ?? loadArenaP1Choice(),
+  );
   const { t, formatNumber } = useI18n();
   const panelRef = useRef<HTMLDivElement | null>(null);
   useFocusTrap(panelRef, { onEscape: onBackToMenu });
@@ -139,7 +143,7 @@ export const BossRush: React.FC<BossRushProps> = ({
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => onStart(results.useCustom)}
+              onClick={() => onStart(results.p1Choice)}
               className="sleeves-chip sleeves-chip-active inline-flex items-center gap-1.5"
             >
               <Skull className="h-3.5 w-3.5" aria-hidden="true" /> Run it again
@@ -194,24 +198,13 @@ export const BossRush: React.FC<BossRushProps> = ({
 
         {bestSummary}
 
-        <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Choose your fighter">
-          <span className="text-xs sleeves-hud-muted">Fighter:</span>
-          <button
-            type="button"
-            aria-pressed={!useCustom}
-            onClick={() => setUseCustom(false)}
-            className={`sleeves-chip ${!useCustom ? 'sleeves-chip-active' : ''}`}
-          >
-            Ajaye
-          </button>
-          <button
-            type="button"
-            aria-pressed={useCustom}
-            onClick={() => setUseCustom(true)}
-            className={`sleeves-chip ${useCustom ? 'sleeves-chip-active' : ''}`}
-          >
-            {customName || 'Custom operative'}
-          </button>
+        <div className="mt-3 flex flex-wrap items-start gap-2">
+          <P1FighterPicker
+            value={p1Choice}
+            onChange={setP1Choice}
+            customName={customName}
+            customDomain={customDomain}
+          />
           <span className="flex-1" />
           {onOpenRecords && (
             <button type="button" onClick={onOpenRecords} className="sleeves-chip inline-flex items-center gap-1.5">
@@ -222,7 +215,7 @@ export const BossRush: React.FC<BossRushProps> = ({
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Reset records
           </button>
         </div>
-        {useCustom && customDomain === 'cipher' && (
+        {p1Choice === 'custom' && customDomain === 'cipher' && (
           <p className="mt-2 text-[11px] leading-relaxed text-cyan-200" role="note">
             Cipher is a distinct ally, not a Sleeve domain, so your operative enters the rush
             attuned to Wind. Your saved character is unchanged.
@@ -261,7 +254,7 @@ export const BossRush: React.FC<BossRushProps> = ({
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => onStart(useCustom)}
+            onClick={() => onStart(p1Choice)}
             className="sleeves-chip sleeves-chip-active inline-flex items-center gap-1.5"
           >
             <Skull className="h-3.5 w-3.5" aria-hidden="true" /> Start Boss Rush

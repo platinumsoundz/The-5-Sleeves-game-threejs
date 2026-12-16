@@ -32,13 +32,23 @@ import {
   DOMAINS,
   FIGHTER_ROSTER,
   FIGHTING_STAGES,
+  KORB_CANON_CONFIG,
   MUSIC_TRACKS,
+  SENSEI_CANON_CONFIG,
 } from '../game/canon';
 import { useI18n } from '../i18n/i18n';
 import { useAnnounce, useFocusTrap } from './accessibility';
 import { UnityBackground } from './UnityBackground';
 import type { ActiveInputKind } from '../game/inputManager';
-import { fighterGlyph, fighterInputPrompts, sanitizePlayerSleeveDomain } from '../game/fighterMode';
+import {
+  P1_FIGHTER_CHOICES, P1_FIGHTER_PROFILES, fighterGlyph, fighterInputPrompts,
+  fighterProfileFor, sanitizePlayerSleeveDomain,
+  type P1FighterChoice,
+} from '../game/fighterMode';
+
+/** Persisted P1 pick shared with Ladder/Boss Rush/Raid (P1FighterPicker). */
+export { ARENA_P1_STORAGE_KEY } from './P1FighterPicker';
+import { loadArenaP1Choice, saveArenaP1Choice } from './P1FighterPicker';
 import { CONTROLLER_FAMILY_LABELS, detectControllerFamily } from '../game/controllerGlyphs';
 
 type FightActionTrigger =
@@ -79,6 +89,8 @@ interface FightingHUDProps {
   activeInput?: ActiveInputKind;
   onOpenPause?: () => void;
   onOpenPhoto?: () => void;
+  /** Moves/command modal open state: App pauses the bout while true. */
+  onMovesOpenChange?: (open: boolean) => void;
 }
 
 export const FightingHUD: React.FC<FightingHUDProps> = ({
@@ -107,8 +119,12 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
   activeInput = 'keyboard',
   onOpenPause,
   onOpenPhoto,
+  onMovesOpenChange,
 }) => {
-  const [useCustomP1, setUseCustomP1] = useState(false);
+  const [p1Choice, setP1Choice] = useState<P1FighterChoice>(loadArenaP1Choice);
+  const pickP1 = (choice: P1FighterChoice) => {
+    setP1Choice(saveArenaP1Choice(choice));
+  };
   // First playable slice front door: Arena Duel vs CPU, Ajaye vs Kael.
   const [selectedOpponent, setSelectedOpponent] = useState('kael');
   const [vsMode, setVsMode] = useState<FightVsMode>('ai');
@@ -122,6 +138,15 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
   const announce = useAnnounce();
   const movesRef = useRef<HTMLDivElement | null>(null);
   useFocusTrap(movesRef, { active: movesOpen, onEscape: () => setMovesOpen(false) });
+  // The bout pauses while the command list is open (App holds the engine
+  // pause; focus trap above returns focus to the Moves button on close).
+  // Report every transition, and never leave the bout paused on unmount.
+  const movesChangeRef = useRef(onMovesOpenChange);
+  movesChangeRef.current = onMovesOpenChange;
+  useEffect(() => {
+    movesChangeRef.current?.(movesOpen);
+  }, [movesOpen]);
+  useEffect(() => () => movesChangeRef.current?.(false), []);
 
   const announcedBannerRef = useRef<string | null>(null);
   useEffect(() => {
@@ -133,7 +158,12 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
     if (fightState.phase !== 'match-over') announcedBannerRef.current = null;
   }, [fightState.phase, fightState.bannerText, announce]);
 
-  const activeP1 = useCustomP1 ? customConfig : ajayeConfig;
+  const activeP1 = p1Choice === 'custom' ? customConfig
+    : p1Choice === 'korb' ? KORB_CANON_CONFIG
+      : p1Choice === 'sensei' ? SENSEI_CANON_CONFIG
+        : ajayeConfig;
+  const activeP1Profile = P1_FIGHTER_PROFILES[p1Choice];
+  const boutP1Profile = fighterProfileFor(fightState.p1Id ?? p1Choice);
   // Input glyph modality: prompts follow the active device, and gamepad
   // glyphs follow the detected pad family (Xbox/PlayStation/Nintendo).
   const padFamily = detectControllerFamily(
@@ -163,7 +193,7 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                   Arena Duel · 3D Fighter
                 </h2>
                 <p className="hidden truncate text-xs sleeves-hud-muted sm:block">
-                  1P vs CPU · first to 2 rounds (Sensei 3) · nonlethal — stop at the yield · Ajaye never kills
+                  1P vs CPU · first to 2 rounds (Sensei training Ajaye: 3) · nonlethal — stop at the yield · Ajaye never kills
                 </p>
               </div>
             </div>
@@ -266,36 +296,44 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                     <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
                       Player 1 Fighter
                     </div>
-                    <div className="mt-1.5 grid grid-cols-2 gap-1.5 md:grid-cols-1">
-                      <button
-                        type="button"
-                        onClick={() => setUseCustomP1(false)}
-                        className={`min-h-11 rounded-xl border p-2.5 text-left transition ${
-                          !useCustomP1
-                            ? 'border-emerald-300 bg-emerald-950/45'
-                            : 'sleeves-hud-border sleeves-hud-inset hover:border-cyan-400/50'
-                        }`}
-                      >
-                        <div className="truncate text-xs font-extrabold sleeves-hud-text sm:text-sm">Ajaye (Canon)</div>
-                        <div className="truncate text-[11px] sleeves-hud-muted">
-                          Blue Sleeve (left forearm) · Cipher companion only
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setUseCustomP1(true)}
-                        className={`min-h-11 rounded-xl border p-2.5 text-left transition ${
-                          useCustomP1
-                            ? 'border-sky-300 bg-sky-950/45'
-                            : 'sleeves-hud-border sleeves-hud-inset hover:border-cyan-400/50'
-                        }`}
-                      >
-                        <div className="truncate text-xs font-extrabold sleeves-hud-text sm:text-sm">{customConfig.name}</div>
-                        <div className="truncate text-[11px] sleeves-hud-muted">
-                          Custom · {DOMAINS[sanitizePlayerSleeveDomain(customConfig.sleeveDomain)].name}
-                        </div>
-                      </button>
+                    <div className="mt-1.5 grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Player 1 fighter">
+                      {P1_FIGHTER_CHOICES.map((choice) => {
+                        const profile = P1_FIGHTER_PROFILES[choice];
+                        const selected = p1Choice === choice;
+                        return (
+                          <button
+                            key={choice}
+                            type="button"
+                            role="radio"
+                            aria-checked={selected}
+                            onClick={() => pickP1(choice)}
+                            className={`min-h-11 rounded-xl border p-2.5 text-left transition ${
+                              selected
+                                ? 'border-emerald-300 bg-emerald-950/45'
+                                : 'sleeves-hud-border sleeves-hud-inset hover:border-cyan-400/50'
+                            }`}
+                          >
+                            <div className="truncate text-xs font-extrabold sleeves-hud-text sm:text-sm">
+                              {choice === 'custom' ? customConfig.name : `${profile.name} (Canon)`}
+                            </div>
+                            <div className="text-[11px] leading-snug sleeves-hud-muted">
+                              {choice === 'custom'
+                                ? `Custom · ${DOMAINS[sanitizePlayerSleeveDomain(customConfig.sleeveDomain)].name}`
+                                : profile.label}
+                            </div>
+                            <div className="mt-0.5 text-[11px] font-semibold text-cyan-300">
+                              HP {profile.maxHp} · {profile.specialName} · {profile.superName}
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
+                    <p className="mt-1.5 text-[11px] sleeves-hud-muted">
+                      Kael (Dark) and Cipher are never player-selectable — Dark is Kael-only, Cipher is Ajaye-only.
+                      {p1Choice === 'sensei' && selectedOpponent === 'ajaye'
+                        ? ' Sensei training Ajaye: first to 3 clean touches, nonlethal.'
+                        : ''}
+                    </p>
                   </div>
 
                   <div>
@@ -442,6 +480,9 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                     </div>
                   ))}
                 </div>
+                <p className="mt-2 text-[11px] font-semibold text-cyan-300">
+                  {activeP1Profile.name}: {activeP1Profile.specialName} (EX) · {activeP1Profile.superName} (Super) · HP {activeP1Profile.maxHp}
+                </p>
                 <p className="mt-2 text-[11px] sleeves-hud-muted">
                   Target-chain combos: LP → MP → HP or LK → MK → HK → EX / Super. Rounds end at the yield or on the timer; winning a CPU duel and sparing your opponent records Morality +8 once per opponent.
                 </p>
@@ -586,6 +627,8 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
             )}
             <button
               type="button"
+              aria-haspopup="dialog"
+              aria-expanded={movesOpen}
               onClick={() => setMovesOpen(true)}
               className="flex min-h-11 items-center gap-1 rounded-xl sleeves-gta-glass px-3 py-1 text-[11px] font-semibold sleeves-hud-soft hover:border-emerald-400/60"
             >
@@ -643,6 +686,12 @@ export const FightingHUD: React.FC<FightingHUDProps> = ({
                 <X className="h-4 w-4" />
               </button>
             </div>
+            <p className="mt-2 text-[11px] font-semibold text-amber-300" role="status">
+              Bout paused while this is open — close to resume.
+            </p>
+            <p className="mt-1 text-[11px] sleeves-hud-muted">
+              {boutP1Profile.name}: {boutP1Profile.specialName} (EX, 35% meter) · {boutP1Profile.superName} (Super, 100% meter)
+            </p>
             <div className="mt-3 space-y-2 text-xs">
               {prompts.map((prompt) => (
                 <div key={prompt.action} className="sleeves-setting-row !min-h-0 !py-2" aria-label={prompt.ariaLabel}>

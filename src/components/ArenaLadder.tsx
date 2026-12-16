@@ -8,11 +8,13 @@ import {
 import { UnityBackground } from './UnityBackground';
 import { useI18n } from '../i18n/i18n';
 import { useFocusTrap } from './accessibility';
+import { P1FighterPicker, loadArenaP1Choice } from './P1FighterPicker';
+import type { P1FighterChoice } from '../game/fighterMode';
 
 interface ArenaLadderProps {
   ladder: ArenaLadderState;
   customName: string;
-  onChallenge: (rung: ArenaRung, useCustom: boolean) => void;
+  onChallenge: (rung: ArenaRung, p1Choice: P1FighterChoice) => void;
   onReset: () => void;
   onBackToMenu: () => void;
   onOpenRecords?: () => void;
@@ -26,7 +28,7 @@ interface ArenaLadderProps {
 export const ArenaLadder: React.FC<ArenaLadderProps> = ({
   ladder, customName, onChallenge, onReset, onBackToMenu, onOpenRecords,
 }) => {
-  const [useCustom, setUseCustom] = useState(false);
+  const [p1Choice, setP1Choice] = useState<P1FighterChoice>(loadArenaP1Choice);
   const { t } = useI18n();
   const panelRef = useRef<HTMLDivElement | null>(null);
   useFocusTrap(panelRef, { onEscape: onBackToMenu });
@@ -75,24 +77,8 @@ export const ArenaLadder: React.FC<ArenaLadderProps> = ({
           <span>Rung {Math.min(unlocked, ARENA_RUNGS.length)}/{ARENA_RUNGS.length} unlocked</span>
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Choose your fighter">
-          <span className="text-xs sleeves-hud-muted">Fighter:</span>
-          <button
-            type="button"
-            aria-pressed={!useCustom}
-            onClick={() => setUseCustom(false)}
-            className={`sleeves-chip ${!useCustom ? 'sleeves-chip-active' : ''}`}
-          >
-            Ajaye
-          </button>
-          <button
-            type="button"
-            aria-pressed={useCustom}
-            onClick={() => setUseCustom(true)}
-            className={`sleeves-chip ${useCustom ? 'sleeves-chip-active' : ''}`}
-          >
-            {customName || 'Custom operative'}
-          </button>
+        <div className="mt-3 flex flex-wrap items-start gap-2">
+          <P1FighterPicker value={p1Choice} onChange={setP1Choice} customName={customName} />
           <span className="flex-1" />
           {onOpenRecords && (
             <button type="button" onClick={onOpenRecords} className="sleeves-chip inline-flex items-center gap-1.5">
@@ -134,7 +120,7 @@ export const ArenaLadder: React.FC<ArenaLadderProps> = ({
                 <button
                   type="button"
                   disabled={!open}
-                  onClick={() => onChallenge(rung, useCustom)}
+                  onClick={() => onChallenge(rung, p1Choice)}
                   className="sleeves-chip sleeves-arena-challenge inline-flex items-center gap-1.5"
                   aria-label={open
                     ? `Challenge rung ${rung.rung}, ${rung.title}, against ${opponent?.name ?? rung.opponentId}`

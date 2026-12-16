@@ -59,9 +59,9 @@ check(!/fix(es)? the (world|planet)|restore the (world|planet)|planetary reset/i
 
 // Sensei first-to-3 nonlethal
 check(src('src/game/fighterMode.ts').includes('winsNeeded: sensei ? 3 : 2')
-  && engine.includes('duelRulesFor(this.fightState.p2Id, this.fightState.vsMode)'),
+  && engine.includes('duelRulesFor(this.fightState.p2Id, this.fightState.vsMode, this.fightState.p1Id)'),
   'Sensei bout is first to 3 (shared duel rules)');
-check(engine.includes('duelRulesFor(this.fightState.p2Id, this.fightState.vsMode).hpFloor')
+check(engine.includes('duelRulesFor(this.fightState.p2Id, this.fightState.vsMode, this.fightState.p1Id).hpFloor')
   && src('src/game/fighterMode.ts').includes('hpFloor: 1'),
   'every bout HP floor is the yield (Ajaye never kills)');
 check(m.ARENA_RUNGS.filter((r) => r.opponentId === 'sensei')
@@ -120,6 +120,21 @@ check(m.ATLAS_REGIONS.find((r) => r.affiliation === 'dark')?.domain === null, 'D
   check(/Water \(blue\), Earth \(amber-brown\), Fire \(red\)/.test(readme)
     && /Wind green/.test(plan) && /Spirit tower/.test(plan),
     'element colours + fifth Spirit tower pinned in docs');
+}
+
+// UNITY_SYNC reference docs carry current canon, not the stale copy
+{
+  const syncReadme = src('docs/UNITY_SYNC/README_UNITY_INSTALL.md');
+  const syncTypes = src('docs/UNITY_SYNC/FiveSleevesTypes.cs');
+  const syncLayout = src('docs/UNITY_SYNC/Sector01WorldLayout.cs');
+  check(/Cipher is reserved for Ajaye only/.test(syncReadme)
+    && /Dark is reserved for Kael only/.test(syncReadme)
+    && /Spirit/.test(syncReadme) && /cheat-only/.test(syncReadme),
+    'UNITY_SYNC README: Cipher Ajaye-only, Dark Kael-only, Spirit fifth, cheat-only');
+  check(!/3-Tower|3-tower|Normal Ballistic Gunfire|drivable vehicles/.test(syncReadme + syncLayout),
+    'UNITY_SYNC: no 3-tower / normal-guns / drivable-vehicles drift');
+  check(/Spirit/.test(syncTypes) && /cheat-only/i.test(syncTypes),
+    'UNITY_SYNC types: Spirit tower + cheat-only guns/vehicles noted');
 }
 
 console.log(`\ncanon checks: ${n}/${n} passed`);

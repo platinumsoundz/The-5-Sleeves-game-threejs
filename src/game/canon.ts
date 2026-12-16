@@ -678,28 +678,58 @@ export const AJAYE_CANON_CONFIG: CharacterConfig = {
   skinTone: '#8d5524',
 };
 
+// Fieldable P1 canon fighters (fighterMode.ts P1_FIGHTER_PROFILES carries
+// their arena stats/move names). Korb is the emerald Wind ally; Sensei is
+// the nonlethal trainer. Neither carries Cipher (Ajaye-only) or Dark
+// (Kael-only), and neither is a selectable element beyond Korb's Wind.
+export const KORB_CANON_CONFIG: CharacterConfig = {
+  id: 'korb',
+  name: 'Korb',
+  isAjaye: false,
+  bodyModel: 'procedural-ajaye',
+  hairModel: 'procedural-curls',
+  weaponModel: 'none',
+  sleeveDomain: 'wind',
+  outfitColor: '#3f6212',
+  skinTone: '#c68642',
+};
+
+export const SENSEI_CANON_CONFIG: CharacterConfig = {
+  id: 'sensei',
+  name: 'Sensei',
+  isAjaye: false,
+  bodyModel: '/assets/models/characters/q-basechars-superhero-male-fullbody.glb',
+  hairModel: '/assets/models/characters/q-basechars-hair-buzzed.glb',
+  weaponModel: 'none',
+  // Earth-toned trainer gear (roster parity); Sensei carries no selectable
+  // element and no spirit-AI bond — the label says so on the select screen.
+  sleeveDomain: 'earth',
+  outfitColor: '#713f12',
+  skinTone: '#8d5524',
+};
+
 export const FIGHTER_ROSTER: FighterOption[] = [
   {
     id: 'ajaye',
     name: 'Ajaye',
-    subtitle: 'Left-Forearm Blue Sleeve • Wind / Multi-Domain',
+    subtitle: 'Blue Sleeve (left forearm) until Cipher appears • Cipher companion only',
     domain: 'wind',
     bodyModel: 'procedural-ajaye',
     weaponModel: 'none',
     isAjaye: true,
-    accentColor: '#22c55e',
+    accentColor: '#2563eb',
   },
   {
     id: 'cipher',
     name: 'Cipher',
-    subtitle: 'Not Valerie. Not a copy. • Sparring hologram only — never playable',
+    subtitle: 'White/purple, blue holographs • Sparring hologram only — never playable, Ajaye-only',
     domain: 'cipher',
     bodyModel: 'procedural-cipher',
     weaponModel: 'none',
     isCipher: true,
     cpuOnly: true,
     spiritAi: 'cipher',
-    accentColor: '#38bdf8',
+    accentColor: '#a855f7',
   },
   {
     id: 'kael',
@@ -740,6 +770,16 @@ export const FIGHTER_ROSTER: FighterOption[] = [
     bodyModel: '/assets/models/characters/q-robot-robot.glb',
     weaponModel: '/assets/models/weapons/k-blaster-blaster-a.glb',
     accentColor: '#38bdf8',
+  },
+  {
+    id: 'korb',
+    name: 'Korb',
+    subtitle: 'Wind ally • Emerald Wind Sleeve • fast, lighter hits',
+    domain: 'wind',
+    bodyModel: 'procedural-ajaye',
+    hairModel: 'procedural-curls',
+    weaponModel: 'none',
+    accentColor: '#22c55e',
   },
   {
     id: 'sensei',

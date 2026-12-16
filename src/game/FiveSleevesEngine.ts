@@ -227,8 +227,8 @@ import {
 import { resolveFinalEnding, type FinalChoice } from './endingScenes';
 import {
   duelMatchOutcome, duelMoralityOutcome, duelResultNote, duelRoundWinner,
-  duelRulesFor, resolveDuelOpponentId, resolvePlayerFighterId,
-  sanitizePlayerSleeveDomain,
+  duelRulesFor, fighterProfileFor, isSenseiAjayePair, p1FighterIdFor,
+  resolveDuelOpponentId, resolvePlayerFighterId, sanitizePlayerSleeveDomain,
 } from './fighterMode';
 import {
   clearStorySave, loadStorySave, storySaveVersion,
@@ -3581,7 +3581,7 @@ export class FiveSleevesEngine {
         break;
       case 'heal':
       case 'heal-energy':
-        this.fightState.p1Hp = Math.min(100, this.fightState.p1Hp + effect.amount);
+        this.fightState.p1Hp = Math.min(this.fightState.p1MaxHp, this.fightState.p1Hp + effect.amount);
         this.fightState.p1Energy = Math.min(100, this.fightState.p1Energy + effect.energyAmount);
         break;
       case 'guard':
@@ -3698,6 +3698,22 @@ export class FiveSleevesEngine {
     }
   }
 
+  /**
+   * Fight phase transitions (intro -> fight, round-over -> next round)
+   * must not advance behind a pause / moves-modal: defer while paused
+   * and re-check, so closing the modal resumes the exact pending step.
+   */
+  private scheduleFightStep(step: () => void, delayMs: number, token: number): void {
+    setTimeout(() => {
+      if (this.disposed || this.matchToken !== token) return;
+      if (this.paused) {
+        this.scheduleFightStep(step, 120, token);
+        return;
+      }
+      step();
+    }, delayMs);
+  }
+
   public async startFightMatch(
     p1Config: CharacterConfig,
     opponentId: string,
@@ -3765,8 +3781,10 @@ export class FiveSleevesEngine {
     this.scene.add(this.fighter1Rig.root, this.fighter2Rig.root);
 
     const isTraining = vsMode === 'training';
-    const isSenseiBout = opp.id === 'sensei';
-    const duelRules = duelRulesFor(opp.id, vsMode);
+    const p1Id = p1FighterIdFor(safeP1Config.id);
+    const p1Profile = fighterProfileFor(p1Id);
+    const isSenseiBout = opp.id === 'sensei' || isSenseiAjayePair(p1Id, opp.id);
+    const duelRules = duelRulesFor(opp.id, vsMode, p1Id);
     const readyBanner =
       options?.bannerLabel ??
       (isSenseiBout && !isTraining
@@ -3793,8 +3811,9 @@ export class FiveSleevesEngine {
       bannerText: readyBanner,
       calloutText: '',
       p1Name: safeP1Config.name,
-      p1Hp: 100,
-      p1MaxHp: 100,
+      p1Id,
+      p1Hp: p1Profile.maxHp,
+      p1MaxHp: p1Profile.maxHp,
       p1Energy: isTraining ? 100 : this.fightOptions.p1StartEnergy,
       p1Wins: 0,
       p1Combo: 0,
@@ -3839,23 +3858,21 @@ export class FiveSleevesEngine {
     soundFX.playRoundChime();
     this.callbacks.onFightingChange({ ...this.fightState });
 
-    setTimeout(() => {
-      if (this.disposed || this.matchToken !== token) return;
+    this.scheduleFightStep(() => {
       if (this.mode === 'fighting' && this.fightState.phase === 'intro') {
         this.fightState.phase = 'fight';
         this.fightState.bannerText = isTraining ? '' : 'FIGHT!';
         this.callbacks.onFightingChange({ ...this.fightState });
         if (!isTraining) {
-          setTimeout(() => {
-            if (this.disposed || this.matchToken !== token) return;
+          this.scheduleFightStep(() => {
             if (this.fightState.phase === 'fight') {
               this.fightState.bannerText = '';
               this.callbacks.onFightingChange({ ...this.fightState });
             }
-          }, 900);
+          }, 900, token);
         }
       }
-    }, 1100);
+    }, 1100, token);
   }
 
   private resetFightRoundPositions(): void {
@@ -6012,6 +6029,12 @@ export class FiveSleevesEngine {
     const facing = isP1 ? this.f1Facing : this.f2Facing;
     const domain = isP1 ? this.fightState.p1Domain : this.fightState.p2Domain;
     const currentEnergy = isP1 ? this.fightState.p1Energy : this.fightState.p2Energy;
+    // Arena stat profile (fighterMode.ts): Korb lighter/faster, Sensei
+    // heavier/slower, Ajaye/custom baseline — both sides, so a CPU Korb
+    // or Sensei hits with their own profile too.
+    const damageScale = fighterProfileFor(
+      isP1 ? this.fightState.p1Id : this.fightState.p2Id).damageScale;
+    const scaled = (dmg: number) => Math.max(1, Math.round(dmg * damageScale));
 
     const setMoveState = (move: FightMoveKind, timer: number, cast = 0) => {
       if (isP1) {
@@ -6034,7 +6057,7 @@ export class FiveSleevesEngine {
       soundFX.playSuper();
       this.hitStopTimer = 0.085;
       this.addScreenShake(0.42);
-      this.setFightCallout('5-SLEEVES SUPER ART!');
+      this.setFightCallout(`${fighterProfileFor(isP1 ? this.fightState.p1Id : this.fightState.p2Id).superName.toUpperCase()}!`);
 
       const info = DOMAINS[domain];
       for (let i = 0; i < 3; i++) {
@@ -6054,7 +6077,7 @@ export class FiveSleevesEngine {
           mesh: proj,
           velocity: new THREE.Vector3(facing * (21 + i * 2), 0, 0),
           life: 1.4,
-          damage: 16,
+          damage: scaled(16),
           domain,
           fromPlayer: false,
           owner: who,
@@ -6071,7 +6094,7 @@ export class FiveSleevesEngine {
       setMoveState('special', 0.42, 0.35);
 
       soundFX.playSleeveCast(domain);
-      this.setFightCallout('EX SLEEVE SPECIAL!');
+      this.setFightCallout(`${fighterProfileFor(isP1 ? this.fightState.p1Id : this.fightState.p2Id).specialName.toUpperCase()}!`);
       const info = DOMAINS[domain];
       const proj = new THREE.Group();
       const sphere = new THREE.Mesh(
@@ -6085,7 +6108,7 @@ export class FiveSleevesEngine {
         mesh: proj,
         velocity: new THREE.Vector3(facing * 19, 0, 0),
         life: 1.4,
-        damage: 20,
+        damage: scaled(20),
         domain,
         fromPlayer: false,
         owner: who,
@@ -6103,7 +6126,7 @@ export class FiveSleevesEngine {
         this.setFightCallout('THROW! GUARD BROKEN');
         if (isP1) this.fighter2Vel.y = 4.6;
         else this.fighter1Vel.y = 4.6;
-        this.applyFightDamage(isP1 ? 'p2' : 'p1', 15, true, facing * 1.45);
+        this.applyFightDamage(isP1 ? 'p2' : 'p1', scaled(15), true, facing * 1.45);
       } else {
         soundFX.playMelee();
       }
@@ -6119,7 +6142,7 @@ export class FiveSleevesEngine {
         this.setFightCallout('BREAKER SLAM!');
         if (isP1) this.fighter2Vel.y = 7.4;
         else this.fighter1Vel.y = 7.4;
-        this.applyFightDamage(isP1 ? 'p2' : 'p1', 14, true, facing * 0.9);
+        this.applyFightDamage(isP1 ? 'p2' : 'p1', scaled(14), true, facing * 0.9);
       }
       return;
     }
@@ -6144,7 +6167,7 @@ export class FiveSleevesEngine {
       const defenderBlocking = isP1 ? this.f2Blocking : this.f1Blocking;
       const defenderAttacking = isP1 ? this.f2AttackTimer > 0.05 : this.f1AttackTimer > 0.05;
       const skillBonus = isP1 && this.stats.unlockedSkills.includes('critical-focus') ? 1.15 : 1;
-      const baseDmg = Math.round(rawNormalDmg * skillBonus);
+      const baseDmg = Math.round(rawNormalDmg * skillBonus * damageScale);
       let dmg = defenderBlocking ? Math.max(2, Math.round(baseDmg * 0.22)) : baseDmg;
 
       if (!defenderBlocking && defenderAttacking) {
@@ -6175,7 +6198,7 @@ export class FiveSleevesEngine {
     this.trainingRegenDelay = 1.65;
 
     // Ajaye never kills: every arena bout floors at the yield (hpFloor 1).
-    const hpFloor = duelRulesFor(this.fightState.p2Id, this.fightState.vsMode).hpFloor;
+    const hpFloor = duelRulesFor(this.fightState.p2Id, this.fightState.vsMode, this.fightState.p1Id).hpFloor;
     if (target === 'p2') {
       this.fightState.p2Hp = Math.max(hpFloor, this.fightState.p2Hp - dmg);
       this.fightState.p1Energy = Math.min(100, this.fightState.p1Energy + 14);
@@ -6198,7 +6221,7 @@ export class FiveSleevesEngine {
     }
 
     if (this.fightState.vsMode === 'training') {
-      if (this.fightState.p1Hp <= hpFloor) this.fightState.p1Hp = 100;
+      if (this.fightState.p1Hp <= hpFloor) this.fightState.p1Hp = this.fightState.p1MaxHp;
       if (this.fightState.p2Hp <= hpFloor) this.fightState.p2Hp = this.fightState.p2MaxHp;
       this.callbacks.onFightingChange({ ...this.fightState });
       return;
@@ -6213,10 +6236,11 @@ export class FiveSleevesEngine {
 
   private finishFightRound(): void {
     const token = this.matchToken;
-    const isSenseiBout = this.fightState.p2Id === 'sensei';
+    const isSenseiBout = this.fightState.p2Id === 'sensei'
+      || isSenseiAjayePair(this.fightState.p1Id, this.fightState.p2Id);
     // Shared duel rules: Sensei first-to-3 clean touches, others first-to-2;
     // every round ends at the yield or on the timer — never a kill.
-    const duelRules = duelRulesFor(this.fightState.p2Id, this.fightState.vsMode);
+    const duelRules = duelRulesFor(this.fightState.p2Id, this.fightState.vsMode, this.fightState.p1Id);
     soundFX.playRoundChime();
     this.fightState.phase = 'round-over';
     const roundWinner = duelRoundWinner(this.fightState.p1Hp, this.fightState.p2Hp);
@@ -6237,8 +6261,8 @@ export class FiveSleevesEngine {
     }
     this.callbacks.onFightingChange({ ...this.fightState });
 
-    setTimeout(() => {
-      if (this.disposed || this.matchToken !== token || this.mode !== 'fighting') return;
+    this.scheduleFightStep(() => {
+      if (this.mode !== 'fighting') return;
       const outcome = duelMatchOutcome({
         p1Wins: this.fightState.p1Wins,
         p2Wins: this.fightState.p2Wins,
@@ -6256,8 +6280,8 @@ export class FiveSleevesEngine {
           this.sealRecorder('p1');
           this.fightState.bannerText = `STAGE ${this.fightState.arcadeStage} CLEAR — NEXT CHALLENGER!`;
           this.callbacks.onFightingChange({ ...this.fightState });
-          setTimeout(() => {
-            if (this.disposed || this.matchToken !== token || this.mode !== 'fighting') return;
+          this.scheduleFightStep(() => {
+            if (this.mode !== 'fighting') return;
             void this.startFightMatch(
               this.arcadeP1Config,
               ARCADE_LADDER_IDS[nextStage - 1],
@@ -6265,7 +6289,7 @@ export class FiveSleevesEngine {
               this.fightState.stageId,
               nextStage,
             );
-          }, 1500);
+          }, 1500, token);
           return;
         }
 
@@ -6277,6 +6301,7 @@ export class FiveSleevesEngine {
         // first so pause-panel deeds are never clobbered.
         const moralityOutcome = duelMoralityOutcome({
           winner, vsMode: this.fightState.vsMode, opponentId: this.fightState.p2Id,
+          p1Id: this.fightState.p1Id,
         });
         let moralityRecorded = false;
         if (moralityOutcome) {
@@ -6297,11 +6322,14 @@ export class FiveSleevesEngine {
           opponentName: this.fightState.p2Name,
           moralityRecorded,
           moralityEligible: moralityOutcome !== null,
+          p1Id: this.fightState.p1Id,
         });
         if (winner === 'draw') {
           this.fightState.bannerText = `DRAWN BOUT ${this.fightState.p1Wins}–${this.fightState.p2Wins} · NONLETHAL`;
         } else if (isSenseiBout) {
-          if (winner === 'p1') this.autoRecordDeed('sensei-yield-honoured', 'sensei-first');
+          if (winner === 'p1' && this.fightState.p2Id === 'sensei') {
+            this.autoRecordDeed('sensei-yield-honoured', 'sensei-first');
+          }
           const winnerName = winner === 'p1' ? this.fightState.p1Name : this.fightState.p2Name;
           this.fightState.bannerText = `${winnerName.toUpperCase()} WINS THE BOUT ${Math.max(this.fightState.p1Wins, this.fightState.p2Wins)}–${Math.min(this.fightState.p1Wins, this.fightState.p2Wins)} · FIRST TO 3, NONLETHAL`;
         } else if (this.fightState.vsMode === 'arcade' && winner === 'p1') {
@@ -6315,7 +6343,7 @@ export class FiveSleevesEngine {
         this.callbacks.onFightingChange({ ...this.fightState });
       } else {
         this.fightState.round += 1;
-        this.fightState.p1Hp = 100;
+        this.fightState.p1Hp = this.fightState.p1MaxHp;
         this.fightState.p2Hp = this.fightOptions.p2MaxHp;
         this.fightState.timer = this.fightOptions.timerSeconds;
         this.fightState.p1Combo = 0;
@@ -6325,23 +6353,21 @@ export class FiveSleevesEngine {
         this.resetFightRoundPositions();
         soundFX.playRoundChime();
         this.callbacks.onFightingChange({ ...this.fightState });
-        setTimeout(() => {
-          if (this.disposed || this.matchToken !== token) return;
+        this.scheduleFightStep(() => {
           if (this.mode === 'fighting' && this.fightState.phase === 'intro') {
             this.fightState.phase = 'fight';
             this.fightState.bannerText = 'FIGHT!';
             this.callbacks.onFightingChange({ ...this.fightState });
-            setTimeout(() => {
-              if (this.disposed || this.matchToken !== token) return;
+            this.scheduleFightStep(() => {
               if (this.fightState.phase === 'fight') {
                 this.fightState.bannerText = '';
                 this.callbacks.onFightingChange({ ...this.fightState });
               }
-            }, 850);
+            }, 850, token);
           }
-        }, 1000);
+        }, 1000, token);
       }
-    }, 1800);
+    }, 1800, token);
   }
 
   private emitMissions(): void {
@@ -7676,7 +7702,7 @@ export class FiveSleevesEngine {
         if (this.trainingRegenDelay > 0) {
           this.trainingRegenDelay -= dt;
         } else {
-          this.fightState.p1Hp = Math.min(100, this.fightState.p1Hp + dt * 35);
+          this.fightState.p1Hp = Math.min(this.fightState.p1MaxHp, this.fightState.p1Hp + dt * 35);
           this.fightState.p2Hp = Math.min(this.fightState.p2MaxHp, this.fightState.p2Hp + dt * 35);
           this.fightState.p1Energy = Math.min(100, this.fightState.p1Energy + dt * 28);
           this.fightState.p2Energy = Math.min(100, this.fightState.p2Energy + dt * 28);
@@ -7697,7 +7723,8 @@ export class FiveSleevesEngine {
         this.keys['KeyS'] || (!isLocal2P && this.keys['ArrowDown']) || this.touchBlock || this.touchMove.z > 0.55 || gp.block || gp.crouch,
       );
       this.f1Crouching = this.f1Blocking && this.fighter1Pos.y <= 0.05;
-      const p1Speed = this.f1Blocking ? 2.2 : (this.keys['ShiftLeft'] || this.touchSprint || gp.sprint) ? 10.2 : 6.4;
+      const p1SpeedScale = fighterProfileFor(this.fightState.p1Id).speedScale;
+      const p1Speed = (this.f1Blocking ? 2.2 : (this.keys['ShiftLeft'] || this.touchSprint || gp.sprint) ? 10.2 : 6.4) * p1SpeedScale;
       if (this.f1DashTimer > 0) {
         this.fighter1Vel.x = THREE.MathUtils.damp(this.fighter1Vel.x, Math.sign(this.fighter1Vel.x || this.f1Facing) * 11, 6, dt);
       } else {
@@ -7708,7 +7735,7 @@ export class FiveSleevesEngine {
         const p2Dir = (this.keys['ArrowRight'] ? 1 : 0) - (this.keys['ArrowLeft'] ? 1 : 0);
         this.f2Blocking = Boolean(this.keys['ArrowDown']);
         this.f2Crouching = this.f2Blocking && this.fighter2Pos.y <= 0.05;
-        const p2Speed = this.f2Blocking ? 2.2 : 6.4;
+        const p2Speed = (this.f2Blocking ? 2.2 : 6.4) * fighterProfileFor(this.fightState.p2Id).speedScale;
         this.fighter2Vel.x = THREE.MathUtils.damp(this.fighter2Vel.x, p2Dir * p2Speed, 14, dt);
       } else if (isTraining) {
         this.f2Blocking = false;
@@ -8087,6 +8114,11 @@ export class FiveSleevesEngine {
     this.world.updateBlueprint(elapsed, {
       player: { x: this.controller.position.x, z: this.controller.position.z },
       quality: this.isSoftwareGl ? 'performance' : this.atmosphereQuality,
+      // Graphics profile detail radius drives scatter/detail culling
+      // (blueprintWorld cullDistancesForDetailDistance); software-GL
+      // pins the Performance radius like cameraFar above.
+      detailDistance: graphicsProfile(
+        this.isSoftwareGl ? 'performance' : this.atmosphereQuality).detailDistance,
       darkness: 1 - this.atmospherePlan.daylight,
       weather: this.atmospherePlan.weather,
       disasterKind: this.disasterState.kind,

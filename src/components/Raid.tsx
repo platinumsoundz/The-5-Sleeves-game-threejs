@@ -11,17 +11,19 @@ import {
 import { UnityBackground } from './UnityBackground';
 import { useI18n } from '../i18n/i18n';
 import { useFocusTrap } from './accessibility';
+import { P1FighterPicker, loadArenaP1Choice } from './P1FighterPicker';
+import { p1FighterDomain, type P1FighterChoice } from '../game/fighterMode';
 
 export interface RaidResultsView {
   result: RaidRunResult;
   /** Elapsed run-clock time at each phase clear, in order. */
   splitsMs: number[];
-  useCustom: boolean;
+  p1Choice: P1FighterChoice;
 }
 
 export interface RaidStartChoice {
   raidId: string;
-  useCustom: boolean;
+  p1Choice: P1FighterChoice;
   difficulty: DifficultyId;
   ngTier: number;
 }
@@ -62,7 +64,9 @@ export const Raid: React.FC<RaidProps> = ({
 }) => {
   const firstUnlocked = RAIDS.find((r) => raidUnlocked(records, r)) ?? RAIDS[0];
   const [raidId, setRaidId] = useState(results?.result.raid.id ?? firstUnlocked.id);
-  const [useCustom, setUseCustom] = useState(results?.useCustom ?? false);
+  const [p1Choice, setP1Choice] = useState<P1FighterChoice>(
+    () => results?.p1Choice ?? loadArenaP1Choice(),
+  );
   const [ngTier, setNgTier] = useState(
     Math.min(results?.result.ngTier ?? earnedNgTier, earnedNgTier),
   );
@@ -73,7 +77,7 @@ export const Raid: React.FC<RaidProps> = ({
   const raid: RaidDef = RAIDS.find((r) => r.id === raidId) ?? RAIDS[0];
   const unlocked = raidUnlocked(records, raid);
   const best = raidBest(records, raid);
-  const playerDomain: ElementDomain = useCustom ? customDomain : 'wind';
+  const playerDomain: ElementDomain = p1FighterDomain(p1Choice, customDomain);
   const profile = difficultyProfile(difficulty);
 
   const handleReset = () => {
@@ -184,7 +188,7 @@ export const Raid: React.FC<RaidProps> = ({
               type="button"
               onClick={() => onStart({
                 raidId: resultRaid.id,
-                useCustom: results.useCustom,
+                p1Choice: results.p1Choice,
                 difficulty: result.difficulty,
                 ngTier: result.ngTier,
               })}
@@ -280,24 +284,13 @@ export const Raid: React.FC<RaidProps> = ({
 
         {bestSummary}
 
-        <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Choose your fighter">
-          <span className="text-xs sleeves-hud-muted">Fighter:</span>
-          <button
-            type="button"
-            aria-pressed={!useCustom}
-            onClick={() => setUseCustom(false)}
-            className={`sleeves-chip ${!useCustom ? 'sleeves-chip-active' : ''}`}
-          >
-            Ajaye
-          </button>
-          <button
-            type="button"
-            aria-pressed={useCustom}
-            onClick={() => setUseCustom(true)}
-            className={`sleeves-chip ${useCustom ? 'sleeves-chip-active' : ''}`}
-          >
-            {customName || 'Custom operative'}
-          </button>
+        <div className="mt-3 flex flex-wrap items-start gap-2">
+          <P1FighterPicker
+            value={p1Choice}
+            onChange={setP1Choice}
+            customName={customName}
+            customDomain={customDomain}
+          />
           <span className="flex-1" />
           {onOpenRecords && (
             <button type="button" onClick={onOpenRecords} className="sleeves-chip inline-flex items-center gap-1.5">
@@ -308,7 +301,7 @@ export const Raid: React.FC<RaidProps> = ({
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Reset records
           </button>
         </div>
-        {useCustom && customDomain === 'cipher' && (
+        {p1Choice === 'custom' && customDomain === 'cipher' && (
           <p className="mt-2 text-[11px] leading-relaxed text-cyan-200" role="note">
             Cipher is a distinct ally, not a Sleeve domain, so your operative enters the raid
             attuned to Wind. Your saved character is unchanged.
@@ -407,7 +400,7 @@ export const Raid: React.FC<RaidProps> = ({
             disabled={!unlocked}
             onClick={() => onStart({
               raidId: raid.id,
-              useCustom,
+              p1Choice,
               difficulty,
               ngTier: Math.min(ngTier, earnedNgTier),
             })}

@@ -462,14 +462,45 @@ export function loadWardrobe(storage: WardrobeStorage = localStorage): WardrobeS
   }
 }
 
-/** Returns false when storage is unavailable (quota/private mode). */
+/** Returns false when storage is unavailable (quota/private mode) or the
+ *  write does not read back — a silent no-op write must never look saved. */
 export function saveWardrobe(state: WardrobeState, storage: WardrobeStorage = localStorage): boolean {
   try {
-    storage.setItem(WARDROBE_KEY, JSON.stringify(sanitizeWardrobe(state)));
-    return true;
+    const text = JSON.stringify(sanitizeWardrobe(state));
+    storage.setItem(WARDROBE_KEY, text);
+    return storage.getItem(WARDROBE_KEY) === text;
   } catch {
     return false;
   }
+}
+
+export function wardrobeStatesEqual(a: WardrobeState, b: WardrobeState): boolean {
+  return JSON.stringify(sanitizeWardrobe(a)) === JSON.stringify(sanitizeWardrobe(b));
+}
+
+export type WardrobeCommitStatus = 'saved' | 'stale' | 'write-failed';
+
+/**
+ * One wardrobe change (unlock banking or equip) as a transaction. The
+ * caller computes `next` from `base`; if the stored slot no longer
+ * matches `base`, another tab/window changed it, so refuse and hand
+ * back the stored state to adopt/rebase onto instead of overwriting
+ * its banked unlocks or equipped look. A failed write hands back
+ * `base`, so an unlock/equip is never announced as banked when a
+ * reload (or story reset) would silently re-lock/revert it.
+ * `state` is what the host should adopt in every outcome.
+ */
+export function commitWardrobeChange({ base, next, storage = localStorage }: {
+  base: WardrobeState;
+  next: WardrobeState;
+  storage?: WardrobeStorage;
+}): { status: WardrobeCommitStatus; state: WardrobeState } {
+  const stored = loadWardrobe(storage);
+  if (!wardrobeStatesEqual(stored, base)) return { status: 'stale', state: stored };
+  if (!saveWardrobe(next, storage)) {
+    return { status: 'write-failed', state: sanitizeWardrobe(base) };
+  }
+  return { status: 'saved', state: sanitizeWardrobe(next) };
 }
 
 // --- Emotes: display-only gestures with a shared cooldown. ---

@@ -331,6 +331,8 @@ export interface FightingState {
   bannerText: string;
   calloutText: string;
   p1Name: string;
+  /** Fielded P1 fighter id: ajaye | korb | sensei | custom (fighterMode.ts). */
+  p1Id?: string;
   p1Hp: number;
   p1MaxHp: number;
   p1Energy: number;

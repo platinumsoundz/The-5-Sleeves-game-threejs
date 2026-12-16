@@ -614,12 +614,50 @@ export function loadHomeBase(storage: HomeBaseStorage = localStorage): HomeBaseS
   }
 }
 
-/** Returns false when storage is unavailable (quota/private mode). */
+/** Returns false when storage is unavailable (quota/private mode) or the
+ *  write does not read back — a silent no-op write must never look saved. */
 export function saveHomeBase(state: HomeBaseState, storage: HomeBaseStorage = localStorage): boolean {
   try {
-    storage.setItem(HOME_BASE_KEY, JSON.stringify(sanitizeHomeBase(state)));
-    return true;
+    const text = JSON.stringify(sanitizeHomeBase(state));
+    storage.setItem(HOME_BASE_KEY, text);
+    return storage.getItem(HOME_BASE_KEY) === text;
   } catch {
     return false;
   }
+}
+
+export function homeBaseStatesEqual(a: HomeBaseState, b: HomeBaseState): boolean {
+  return JSON.stringify(sanitizeHomeBase(a)) === JSON.stringify(sanitizeHomeBase(b));
+}
+
+export type HomeBaseCommitStatus = 'saved' | 'stale' | 'write-failed' | 'charge-failed';
+
+/**
+ * One home-base change as a transaction. This slot carries both the
+ * display plot and the Shard-paid base building, so it is
+ * currency-bearing: the caller computes `next` from `base`; if the
+ * stored slot no longer matches `base`, another tab/window changed
+ * it, so refuse (charging nothing) and hand back the stored state
+ * instead of overwriting its placements/claim/pieces. Otherwise
+ * charge first, then save; a failed save refunds the charge, so a
+ * claim/build/upgrade can never eat Shards for a piece that vanishes
+ * on reload, and a demolish refund can never resurrect the piece to
+ * be demolished again. `state` is what the host adopts in every
+ * outcome.
+ */
+export function commitHomeBaseChange({ base, next, storage = localStorage, charge, refund }: {
+  base: HomeBaseState;
+  next: HomeBaseState;
+  storage?: HomeBaseStorage;
+  charge?: () => boolean;
+  refund?: () => boolean;
+}): { status: HomeBaseCommitStatus; state: HomeBaseState } {
+  const stored = loadHomeBase(storage);
+  if (!homeBaseStatesEqual(stored, base)) return { status: 'stale', state: stored };
+  if (charge && !charge()) return { status: 'charge-failed', state: sanitizeHomeBase(base) };
+  if (!saveHomeBase(next, storage)) {
+    refund?.();
+    return { status: 'write-failed', state: sanitizeHomeBase(base) };
+  }
+  return { status: 'saved', state: sanitizeHomeBase(next) };
 }

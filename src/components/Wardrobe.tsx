@@ -21,6 +21,8 @@ interface WardrobePanelProps {
   milestones: WardrobeMilestones;
   heroName: string;
   onEquip: (category: CosmeticCategory, cosmeticId: string) => void;
+  /** Unlock/equip outcome from the host (saved vs refused), aria-live. */
+  notice?: string;
   onClose: () => void;
 }
 
@@ -31,7 +33,7 @@ interface WardrobePanelProps {
  * changes colours, trim, an aura ring and the title/banner plaque only.
  */
 export const WardrobePanel: React.FC<WardrobePanelProps> = ({
-  state, milestones, heroName, onEquip, onClose,
+  state, milestones, heroName, onEquip, notice, onClose,
 }) => {
   const [category, setCategory] = useState<CosmeticCategory>('outfit');
   const closeRef = useRef<HTMLButtonElement | null>(null);
@@ -100,6 +102,9 @@ export const WardrobePanel: React.FC<WardrobePanelProps> = ({
           </span>
         </div>
 
+        {notice && (
+          <p className="mt-3 text-xs text-fuchsia-200" role="status" aria-live="polite">{notice}</p>
+        )}
         <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Wardrobe categories">
           {COSMETIC_CATEGORIES.map((c) => (
             <button

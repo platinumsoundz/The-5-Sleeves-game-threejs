@@ -4,13 +4,14 @@ using UnityEngine;
 namespace The5Sleeves
 {
     /// <summary>
-    /// Spacious 3-Tower Open World Layout &amp; Blockout Generator for Unity 6.7 (6000.7.0f1).
-    /// Mirrors /src/game/worldBuilder.ts:
-    /// - Sanctuary Settlement (0, 0, 26)
-    /// - North Citadel Tower 01 (0, 0, -96)
-    /// - West Relay Tower (-92, 0, -18)
-    /// - East Hydro-Forge Tower (92, 0, -18)
-    /// Plus wide wilderness expanses, 14 random Loot Chest anchors, 4 Elemental Pylons, Med-Pods, and rebalanced Enemy anchors.
+    /// Legacy sector blockout generator for Unity 6.7 (6000.7.0f1).
+    /// SUPERSEDED as a canon map: it places only three placeholder tower
+    /// structures. Canon is Blueprint A — four elemental towers (Wind
+    /// green / Water blue / Earth amber-brown / Fire red) plus the fifth
+    /// Spirit tower (spirit/AI/life/chakra + technology, linking the
+    /// four), with Dark as a region (Kael-only, black/red), not a tower
+    /// domain. Cipher is Ajaye-only and is not a tower/domain either.
+    /// Rebuild tower positions from the Blueprint A atlas before use.
     /// </summary>
     public class Sector01WorldLayout : MonoBehaviour
     {
@@ -38,7 +39,7 @@ namespace The5Sleeves
         public Material wallMaterial;
         public Material accentTrimMaterial;
 
-        [Header("Canonical 3-Tower World Landmarks")]
+        [Header("Legacy Blockout Landmarks (superseded — see canon note above)")]
         public Vector3 sanctuaryCenter = new Vector3(0f, 0f, 26f);
         public Vector3 trainingPadPosition = new Vector3(8.5f, 0.08f, 26f);
         public Vector3 cipherTerminalPosition = new Vector3(-7.5f, 0f, 24f);
@@ -146,7 +147,7 @@ namespace The5Sleeves
             ground.transform.localScale = new Vector3(320f, 1f, 320f);
             if (groundMaterial != null) ground.GetComponent<Renderer>().sharedMaterial = groundMaterial;
 
-            // Highway Spokes linking Sanctuary & All 3 Towers
+            // Highway spokes (legacy blockout; canon spokes link Sanctuary to the five towers)
             CreateBox(root.transform, "Highway_NorthSouth", new Vector3(0f, 0.02f, -34f), new Vector3(6.8f, 0.04f, 132f), layer, null);
             CreateBox(root.transform, "Highway_EastWest", new Vector3(0f, 0.02f, -18f), new Vector3(196f, 0.04f, 6.4f), layer, null);
 
@@ -155,7 +156,7 @@ namespace The5Sleeves
                 CreateBox(root.transform, spec.label, spec.center, spec.size, layer, spec.gliderDeck ? accentTrimMaterial : wallMaterial);
             }
 
-            // 3 Towers
+            // Legacy placeholder towers only — canon has five (Wind/Water/Earth/Fire/Spirit)
             CreateTowerStructure(root.transform, "Tower01_NorthCitadel", northTowerPosition, 16f, layer);
             CreateTowerStructure(root.transform, "Tower02_WestRelay", westRelayTowerPosition, 14f, layer);
             CreateTowerStructure(root.transform, "Tower03_EastHydroForge", eastForgeTowerPosition, 14f, layer);

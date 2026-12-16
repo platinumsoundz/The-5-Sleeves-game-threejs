@@ -18,6 +18,7 @@ import {
   rotateHomeBaseItem,
   unlockedHomeBaseIds,
   type HomeBaseAffinity,
+  type HomeBaseCommitStatus,
   type HomeBaseCategory,
   type HomeBaseMilestones,
   type HomeBaseResult,
@@ -35,15 +36,32 @@ import { useFocusTrap } from './accessibility';
 interface HomeBasePanelProps {
   state: HomeBaseState;
   milestones: HomeBaseMilestones;
-  /** Persist + apply a change; returns false if storage refused the write. */
-  onChange: (next: HomeBaseState) => boolean;
+  /**
+   * Commit a change transactionally (stale-tab guard, Shard charge,
+   * verified save, refund on a failed write). `shardDelta` is the
+   * judged charge (negative) or refund (positive) for base building;
+   * it is only ever applied inside the commit, never before it.
+   */
+  onChange: (next: HomeBaseState, shardDelta?: number) => HomeBaseCommitStatus;
   onClose: () => void;
   /** Shard balance for base building (never converts to credits). */
   shards?: number;
-  /** Apply a judged Shard charge/refund; false refuses the whole change. */
-  onAdjustShards?: (delta: number) => boolean;
   /** Morality/region till quoter: display = debit. */
   priceFor?: (base: number, side: 'buy' | 'sell', region: string) => number;
+}
+
+/** Plain-language refusal for a commit that did not save. */
+export function homeBaseRefusal(status: HomeBaseCommitStatus): string {
+  switch (status) {
+    case 'stale':
+      return 'Your home base changed in another tab or window, so this was not applied and nothing was charged. The latest plot is shown — try again.';
+    case 'write-failed':
+      return 'Storage unavailable, so this was not saved and nothing was charged or refunded. Free up space or leave private mode, then try again.';
+    case 'charge-failed':
+      return 'Shard balance could not be updated — nothing was built, changed or charged.';
+    default:
+      return '';
+  }
 }
 
 /**
@@ -58,7 +76,7 @@ interface HomeBasePanelProps {
  * reduced-motion needs no separate path.
  */
 export const HomeBasePanel: React.FC<HomeBasePanelProps> = ({
-  state, milestones, onChange, onClose, shards = 0, onAdjustShards, priceFor,
+  state, milestones, onChange, onClose, shards = 0, priceFor,
 }) => {
   const [category, setCategory] = useState<HomeBaseCategory | 'all'>('all');
   const [affinity, setAffinity] = useState<HomeBaseAffinity | 'all'>('all');
@@ -92,11 +110,9 @@ export const HomeBasePanel: React.FC<HomeBasePanelProps> = ({
       setNotice(result.error);
       return false;
     }
-    const persisted = onChange(result.state);
-    setNotice(persisted
-      ? success
-      : `${success} (Storage unavailable, so this may not persist on this device.)`);
-    return true;
+    const status = onChange(result.state);
+    setNotice(status === 'saved' ? success : homeBaseRefusal(status));
+    return status === 'saved';
   };
 
   const selectItem = (itemId: string) => {
@@ -162,12 +178,12 @@ export const HomeBasePanel: React.FC<HomeBasePanelProps> = ({
       setNotice('Clear the whole plot? Pieces return to the catalogue and every unlock stays banked. Press “Confirm clear” to do it.');
       return;
     }
-    const persisted = onChange(clearHomeBase(state));
+    const status = onChange(clearHomeBase(state));
     setConfirmClear(false);
-    setSelectedId(null);
-    setNotice(persisted
+    if (status === 'saved') setSelectedId(null);
+    setNotice(status === 'saved'
       ? 'Plot cleared. Every unlock stays banked — place pieces again any time.'
-      : 'Plot cleared. (Storage unavailable, so this may not persist on this device.)');
+      : homeBaseRefusal(status));
   };
 
   // Footprint preview under the hovered/focused cell for the selected piece.
@@ -412,7 +428,7 @@ export const HomeBasePanel: React.FC<HomeBasePanelProps> = ({
           state={state}
           onChange={onChange}
           shards={shards}
-          onAdjustShards={onAdjustShards} priceFor={priceFor}
+          priceFor={priceFor}
         />
         <p className="sleeves-note mt-4">
           The display plot above is a shell on this device: pieces never grant rest,
@@ -436,11 +452,10 @@ const BASE_ACTOR = { id: 'local-player', inParty: false } as const;
  */
 const BaseBuildingSection: React.FC<{
   state: HomeBaseState;
-  onChange: (next: HomeBaseState) => boolean;
+  onChange: (next: HomeBaseState, shardDelta?: number) => HomeBaseCommitStatus;
   shards: number;
-  onAdjustShards?: (delta: number) => boolean;
   priceFor?: (base: number, side: 'buy' | 'sell', region: string) => number;
-}> = ({ state, onChange, shards, onAdjustShards, priceFor }) => {
+}> = ({ state, onChange, shards, priceFor }) => {
   const [selectedPieceId, setSelectedPieceId] = useState<string | null>(null);
   const [confirmAbandon, setConfirmAbandon] = useState(false);
   const [memberId, setMemberId] = useState('');
@@ -453,17 +468,16 @@ const BaseBuildingSection: React.FC<{
       BASE_ACTOR, intent, { mode: 'offline', now: Date.now(), priceFor });
     if (!result.ok) { setNotice(result.message); return; }
     const delta = result.refunded - result.charged;
-    if (delta !== 0 && !(onAdjustShards?.(delta) ?? false)) {
-      setNotice('Shard balance could not be updated — nothing was built or charged.');
-      return;
-    }
     const next: HomeBaseState = { ...state };
     if (result.state.claim) next.base = result.state;
     else delete next.base;
-    const persisted = onChange(next);
+    // Shards move inside the commit only: a stale tab or a failed
+    // write charges/refunds nothing, so a build can never eat Shards
+    // for a piece that vanishes on reload (or resurrect a demolished
+    // piece whose refund was already banked).
+    const status = onChange(next, delta);
     setConfirmAbandon(false);
-    setNotice(persisted ? success
-      : `${success} (Storage unavailable, so this may not persist on this device.)`);
+    setNotice(status === 'saved' ? success : homeBaseRefusal(status));
   };
 
   const grid = baseGridForTier(base.tier);

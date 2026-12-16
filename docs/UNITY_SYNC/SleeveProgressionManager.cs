@@ -6,7 +6,8 @@ namespace The5Sleeves
     /// <summary>
     /// Drop-in Unity 6 manager for XP/Level-ups, 3-branch Skill Tree,
     /// Unarmed 4-hit Punch &amp; Kick Combos + Katana/Bo Staff/Blunt Maul hotbar [1-5],
-    /// Module-Activated Normal Ballistic Gunfire (Sidearm/SMG/Rifle/Shotgun/Rail, hold-to-fire &amp; [Q] reload),
+    /// Cheat-only gun modules (Sidearm/SMG/Rifle/Shotgun/Rail — gated behind
+    /// the cheat unlock, never default-unlocked/standard issue/arena kit),
     /// Sanctuary Training Drills, Combat Abilities ([R]/[U]/[X]/[Z]/[Y]), Cash ($) economy, and PlayerPrefs Save/Load.
     /// </summary>
     public class SleeveProgressionManager : MonoBehaviour
@@ -111,7 +112,7 @@ namespace The5Sleeves
             // Normal melee / unarmed combo [J] or [F]
             if (Input.GetKeyDown(KeyCode.J)) PerformMeleeCombo();
 
-            // Module-activated Gunfire [L] (supports hold-to-fire for SMG / Rifle)
+            // Cheat-only gunfire [L] (only reachable after the cheat unlock)
             var activeGun = FiveSleevesCatalog.GunModules[stats.activeGunModule];
             bool triggerGun = activeGun.automatic
                 ? (Input.GetKey(KeyCode.L) || (stats.activeWeapon == WeaponId.GunMode && Input.GetMouseButton(0)))
@@ -168,8 +169,17 @@ namespace The5Sleeves
             OnStatsChanged?.Invoke(stats);
         }
 
+        // Cheat-only: cash alone never unlocks a gun. The cheat system sets
+        // gunCheatUnlocked (latching cheat-assisted) before this can succeed.
+        public bool gunCheatUnlocked = false;
+
         public bool UnlockOrSelectGunModule(GunModuleId gunId)
         {
+            if (!gunCheatUnlocked)
+            {
+                OnCommsAlert?.Invoke("Guns are cheat-only past kit — locked.");
+                return false;
+            }
             if (stats.unlockedGunModules.Contains(gunId))
             {
                 SelectGunModule(gunId);

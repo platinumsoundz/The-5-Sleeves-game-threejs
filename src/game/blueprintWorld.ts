@@ -104,6 +104,30 @@ export interface BlueprintUpdateEnv {
   player?: { x: number; z: number } | null;
   quality?: string; darkness?: number; weather?: string;
   disasterKind?: string | null; reducedMotion?: boolean;
+  /**
+   * Graphics-profile detail radius (graphicsPost detailDistance:
+   * 72/96/124/156 by tier). When present it is the detail-tier cull
+   * limit and scatter culls proportionally closer; absent/invalid
+   * falls back to the legacy qualityScale tiers.
+   */
+  detailDistance?: number;
+}
+
+/**
+ * Cull limits for a graphics detailDistance. Detail props draw out to
+ * the profile radius; micro scatter keeps the WORLD_POLISH ratio
+ * (55/85) so it still sheds first. Clamped to a sane band so a forged
+ * settings value can neither blank the world nor disable culling.
+ */
+export function cullDistancesForDetailDistance(
+  detailDistance: unknown,
+): { scatter: number; detail: number } | null {
+  if (typeof detailDistance !== 'number' || !Number.isFinite(detailDistance)) return null;
+  const detail = Math.min(220, Math.max(36, detailDistance));
+  return {
+    detail,
+    scatter: detail * (WORLD_POLISH.cullDistance.scatter / WORLD_POLISH.cullDistance.detail),
+  };
 }
 
 const polar = dioramaPolar;
@@ -3291,8 +3315,12 @@ export function buildBlueprintWorld(options: {
       if (player && Number.isFinite(player.x) && Number.isFinite(player.z)) {
         const scale = (WORLD_POLISH.qualityScale as Record<string, number>)[
           env.quality ?? 'balanced'] ?? WORLD_POLISH.qualityScale.balanced;
+        // detailDistance (graphics profile) wins over the legacy quality
+        // scale — Sharp/Cinematic previously fell back to the Balanced
+        // scale here, so their longer detail radius never drew anything.
+        const cull = cullDistancesForDetailDistance(env.detailDistance);
         for (const entry of ctx.cullables) {
-          const limit = WORLD_POLISH.cullDistance[entry.tier] * scale
+          const limit = (cull ? cull[entry.tier] : WORLD_POLISH.cullDistance[entry.tier] * scale)
             + (entry.radius ?? 0); // chunk radius: near pieces never pop
           const d = Math.hypot(player.x - entry.x, player.z - entry.z);
           const visible = entry.visible

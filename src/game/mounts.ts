@@ -391,12 +391,42 @@ export function loadMounts(storage: MountStorage = localStorage): MountState {
   }
 }
 
-/** Returns false when storage is unavailable (quota/private mode). */
+/** Returns false when storage is unavailable (quota/private mode) or the
+ *  write does not read back — a silent no-op write must never look saved. */
 export function saveMounts(state: MountState, storage: MountStorage = localStorage): boolean {
   try {
-    storage.setItem(MOUNTS_KEY, JSON.stringify(sanitizeMounts(state)));
-    return true;
+    const text = JSON.stringify(sanitizeMounts(state));
+    storage.setItem(MOUNTS_KEY, text);
+    return storage.getItem(MOUNTS_KEY) === text;
   } catch {
     return false;
   }
+}
+
+export function mountStatesEqual(a: MountState, b: MountState): boolean {
+  return JSON.stringify(sanitizeMounts(a)) === JSON.stringify(sanitizeMounts(b));
+}
+
+export type MountCommitStatus = 'saved' | 'stale' | 'write-failed';
+
+/**
+ * One mounts change (unlock banking, select, summon record) as a
+ * transaction, mirroring commitWardrobeChange: a stored slot that no
+ * longer matches `base` was changed in another tab/window, so refuse
+ * and hand it back to adopt/rebase onto rather than overwriting its
+ * banked unlocks, selection or summon count. A failed write hands
+ * back `base`, so a mount is never announced unlocked/selected when
+ * a reload would silently re-lock/revert it.
+ */
+export function commitMountChange({ base, next, storage = localStorage }: {
+  base: MountState;
+  next: MountState;
+  storage?: MountStorage;
+}): { status: MountCommitStatus; state: MountState } {
+  const stored = loadMounts(storage);
+  if (!mountStatesEqual(stored, base)) return { status: 'stale', state: stored };
+  if (!saveMounts(next, storage)) {
+    return { status: 'write-failed', state: sanitizeMounts(base) };
+  }
+  return { status: 'saved', state: sanitizeMounts(next) };
 }

@@ -22,6 +22,8 @@ interface MountsPanelProps {
   mountStaminaMax: number;
   onSelect: (mountId: string) => void;
   onToggleMount: () => void;
+  /** Unlock/select outcome from the host (saved vs refused), aria-live. */
+  notice?: string;
   onClose: () => void;
 }
 
@@ -34,7 +36,7 @@ interface MountsPanelProps {
  */
 export const MountsPanel: React.FC<MountsPanelProps> = ({
   state, milestones, inStory, mountedId, mountStamina, mountStaminaMax,
-  onSelect, onToggleMount, onClose,
+  onSelect, onToggleMount, notice, onClose,
 }) => {
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -120,6 +122,9 @@ export const MountsPanel: React.FC<MountsPanelProps> = ({
           )}
         </div>
 
+        {notice && (
+          <p className="mt-3 text-xs text-emerald-200" role="status" aria-live="polite">{notice}</p>
+        )}
         <ul className="sleeves-wardrobe-grid">
           {MOUNTS.map((mount) => {
             const isUnlocked = unlocked.has(mount.id);

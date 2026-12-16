@@ -59,7 +59,9 @@ namespace The5Sleeves
 
     /// <summary>
     /// Drop-in Unity 6 autonomous AI handler for wildlife, story/tip NPCs (Villager, Lorekeeper, Scout, Medic, Quartermaster, Sentry),
-    /// 3-tower autonomous patrol vehicles + drivable vehicles ([E] enter/exit), and random Loot Chests.
+    /// Autonomous patrols around the five towers (Wind/Water/Earth/Fire/Spirit;
+    /// Dark is a region, not a domain), cheat-only vehicles ([E] enter/exit
+    /// only after the cheat unlock), and random Loot Chests.
     /// Mirrors /src/game/aiHandler.ts in the playable web build.
     /// </summary>
     public class WorldAIHandler : MonoBehaviour
@@ -76,6 +78,8 @@ namespace The5Sleeves
         public List<LootChestAgent> lootChests = new List<LootChestAgent>();
 
         [Header("Vehicle & Loot Controls")]
+        // Cheat-only: vehicles stay locked until the cheat unlock sets this.
+        public bool vehicleCheatUnlocked = false;
         public float enterVehicleRange = 4.2f;
         public float openChestRange = 3.2f;
         public float ramDamageThreshold = 7.5f;
@@ -87,10 +91,10 @@ namespace The5Sleeves
         private static readonly string[] UniverseLoreAndTips = new[]
         {
             "2036 Collapse Lore: Five Sleeves containment spires shattered the sky into Ashlands, Hydro-Basins, and Static Storms.",
-            "Cipher Tip: Hold [L] or the Shoot Pad with an SMG/Rifle Module installed for full-auto ballistic fire with zero Sleeve Energy drain.",
+            "Sleeve Tip: Cipher is Ajaye-only — nobody else wields her. Guns are cheat-only past kit, never standard issue.",
             "Combat Tip: Fight bare-handed [Slot 1] to chain a 4-hit Punch & Kick combo ending in a heavy Spinning Heel Finisher.",
-            "Exploration Tip: Loot Chests across the 3-tower wilderness drop Cash ($), Gun Modules, Skill Points, and Trauma Kits.",
-            "Lorekeeper Note: Ajaye carries the fifth dormant Cipher Sleeve — stabilize the West Relay, East Forge, and North Citadel."
+            "Exploration Tip: Loot Chests across the five-tower wilderness drop Cash ($), Skill Points, and Trauma Kits.",
+            "Lorekeeper Note: Ajaye's blue Sleeve (left forearm) is his until Cipher appears. Stabilise — never fix — the Wind, Water, Earth, Fire and Spirit towers."
         };
 
         public void NotifyGunshot(Vector3 origin)
@@ -141,6 +145,7 @@ namespace The5Sleeves
 
         private void TryToggleNearestVehicle()
         {
+            if (!vehicleCheatUnlocked && activeVehicle == null) return; // cheat-only
             if (activeVehicle != null)
             {
                 activeVehicle.occupied = false;
@@ -344,8 +349,8 @@ namespace The5Sleeves
                 return role switch
                 {
                     NpcRole.Medic => "Sanctuary Bio-Med: Sector air readings normalised after Tower 01 stabilised.",
-                    NpcRole.Quartermaster => "Armorer Kael: All firearm modules and melee weapons cleared for Cash requisition.",
-                    NpcRole.Sentry => "Sentry: Sector perimeter secure across all three towers.",
+                    NpcRole.Quartermaster => "Quartermaster: Melee weapons cleared for Cash requisition. Firearms are cheat-only past kit.",
+                    NpcRole.Sentry => "Sentry: Sector perimeter secure across all five towers — Wind, Water, Earth, Fire, Spirit.",
                     _ => "Scout: Wilderness trails and Loot Chest camps are open across the basin."
                 };
             }
@@ -353,9 +358,9 @@ namespace The5Sleeves
             return role switch
             {
                 NpcRole.Medic => "Sanctuary Bio-Med: Rest inside Sanctuary to clear spores, or carry Med-Packs & Trauma Kits.",
-                NpcRole.Quartermaster => "Armorer Kael: Spend Cash ($) in the Shop [B] for Katana, Bo Staff, Maul, or Gun Modules.",
+                NpcRole.Quartermaster => "Quartermaster: Spend Cash ($) in the Shop [B] for Katana, Bo Staff, or Maul. Guns are cheat-only past kit.",
                 NpcRole.Sentry => "Sentry: Stay clear of Warden plasma fire — I'll cover you inside range.",
-                _ => "Scout: Take the Hover-Rover [E] out along the 3-tower highways and hunt Loot Chests."
+                _ => "Scout: Wilderness trails and Loot Chest camps are open across the basin. Vehicles are cheat-only; taming and scarce repaired transport are the normal way."
             };
         }
     }

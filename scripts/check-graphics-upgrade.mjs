@@ -1,8 +1,10 @@
 // Graphics upgrade checks: quality profiles, governor bloom shedding,
 // post pipeline wiring, procedural textures, sky clouds, vegetation.
-import { readFileSync } from 'node:fs';
+import { build } from 'esbuild';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => readFileSync(join(root, rel), 'utf8');
@@ -62,5 +64,35 @@ check(blueprint.includes('sharedAsphaltTexture()'), 'blueprint roads asphalt-tex
 check(blueprint.includes('sharedWallTexture()') && blueprint.includes('sharedRoofTexture()'),
   'building walls/roofs textured');
 check(blueprint.includes('forest-canopies-top'), 'layered tree canopies');
+
+// detailDistance is consumed by the render/LOD path, not just declared:
+// graphics profile radius -> engine updateBlueprint -> blueprint culling.
+check(engine.includes('detailDistance: graphicsProfile(')
+  && blueprint.includes('cullDistancesForDetailDistance(env.detailDistance)'),
+  'detailDistance wired engine -> blueprint culling');
+{
+  const dir = mkdtempSync(join(tmpdir(), 'sleeves-gfx-'));
+  writeFileSync(join(dir, 'entry.ts'), [
+    `export * from '${root}/src/game/blueprintWorld.ts';`,
+    `export * as gfx from '${root}/src/game/graphicsPost.ts';`,
+  ].join('\n'));
+  const outfile = join(dir, 'bundle.mjs');
+  await build({ entryPoints: [join(dir, 'entry.ts')], bundle: true, platform: 'node', format: 'esm', outfile, logLevel: 'silent' });
+  const m = await import(pathToFileURL(outfile).href);
+  const tiers = ['performance', 'balanced', 'sharp', 'cinematic']
+    .map((t) => m.gfx.graphicsProfile(t).detailDistance);
+  check(tiers.join() === '72,96,124,156', 'detailDistance tiers 72/96/124/156');
+  const cull = tiers.map((d) => m.cullDistancesForDetailDistance(d));
+  check(cull.every((c, i) => c.detail === tiers[i] && c.scatter < c.detail)
+    && cull[0].detail < cull[1].detail && cull[1].detail < cull[2].detail
+    && cull[2].detail < cull[3].detail,
+    'cull limits follow detailDistance, scatter sheds before detail');
+  check(Math.abs(cull[1].scatter - 96 * 55 / 85) < 1e-9, 'scatter keeps WORLD_POLISH 55/85 ratio');
+  check(m.cullDistancesForDetailDistance(undefined) === null
+    && m.cullDistancesForDetailDistance(Number.NaN) === null
+    && m.cullDistancesForDetailDistance(99999).detail === 220
+    && m.cullDistancesForDetailDistance(1).detail === 36,
+    'invalid detailDistance falls back; forged values clamped');
+}
 
 console.log(`\n${n} graphics-upgrade checks passed`);

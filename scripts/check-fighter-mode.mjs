@@ -114,10 +114,90 @@ check(hud.includes('fighterInputPrompts(modality, padFamily)') && hud.includes('
   'HUD renders modality prompts and the morality result note');
 const engine = src('src/game/FiveSleevesEngine.ts');
 check(engine.includes('resolveDuelOpponentId(opponentId, vsMode)')
-  && engine.includes('duelRulesFor(this.fightState.p2Id, this.fightState.vsMode).hpFloor'),
+  && engine.includes('duelRulesFor(this.fightState.p2Id, this.fightState.vsMode, this.fightState.p1Id).hpFloor'),
   'engine applies opponent guard and yield floor');
 check(engine.includes('duelMoralityOutcome({') && engine.includes('duelMatchOutcome({'),
   'engine applies match outcome and morality deed');
 check(!engine.includes("'DOUBLE K.O.!'"), 'no K.O. framing left in arena results');
+
+// P1 fielding: Korb/Sensei selectable with stats/moves, Kael/Cipher never
+check(m.P1_FIGHTER_CHOICES.join() === 'ajaye,korb,sensei,custom', 'P1 choices exact');
+check(m.resolveP1FighterChoice('korb') === 'korb' && m.resolveP1FighterChoice('sensei') === 'sensei'
+  && m.resolveP1FighterChoice('kael') === 'ajaye' && m.resolveP1FighterChoice('cipher') === 'ajaye'
+  && m.resolveP1FighterChoice('dark') === 'ajaye' && m.resolveP1FighterChoice('nonsense') === 'ajaye'
+  && m.resolveP1FighterChoice(null) === 'ajaye', 'stored P1 pick sanitised: Kael/Cipher/Dark migrate to Ajaye');
+const korbProfile = m.P1_FIGHTER_PROFILES.korb;
+const senseiProfile = m.P1_FIGHTER_PROFILES.sensei;
+check(korbProfile.maxHp === 92 && korbProfile.damageScale < 1 && korbProfile.speedScale > 1
+  && /emerald Wind/.test(korbProfile.label) && korbProfile.specialName.includes('Gale'),
+  'Korb P1: emerald Wind, lighter/faster, Gale moves');
+check(senseiProfile.maxHp === 112 && senseiProfile.damageScale > 1 && senseiProfile.speedScale < 1
+  && /nonlethal clean touches vs Ajaye/.test(senseiProfile.label),
+  'Sensei P1: trainer profile, nonlethal vs Ajaye');
+check(m.fighterProfileFor('korb-companion').id === 'korb'
+  && m.fighterProfileFor('kael').id === 'custom' && m.p1FighterIdFor('ajaye-canon') === 'ajaye'
+  && m.p1FighterIdFor('custom-player') === 'custom', 'profile/id normalisation');
+check(m.canon.KORB_CANON_CONFIG.sleeveDomain === 'wind' && m.canon.KORB_CANON_CONFIG.weaponModel === 'none'
+  && m.canon.SENSEI_CANON_CONFIG.weaponModel === 'none' && !m.canon.SENSEI_CANON_CONFIG.isAjaye,
+  'canon P1 configs: Korb Wind unarmed, Sensei unarmed trainer');
+const korbRoster = m.canon.FIGHTER_ROSTER.find((f) => f.id === 'korb');
+check(Boolean(korbRoster) && korbRoster.domain === 'wind' && korbRoster.accentColor === '#22c55e'
+  && !korbRoster.cpuOnly, 'Korb roster entry: emerald Wind, fieldable both sides');
+check(m.resolveDuelOpponentId('korb', 'ai') === 'korb'
+  && m.resolveDuelOpponentId('korb', 'local-2p') === 'korb'
+  && m.resolveDuelOpponentId('sensei', 'local-2p') === 'sensei',
+  'Korb/Sensei legal CPU and local-2P opponents');
+check(m.duelRulesFor('ajaye', 'ai', 'sensei').winsNeeded === 3
+  && m.duelRulesFor('ajaye', 'ai', 'sensei').maxRounds === 5
+  && m.duelRulesFor('kael', 'ai', 'sensei').winsNeeded === 2
+  && m.duelRulesFor('sensei', 'ai', 'korb').winsNeeded === 3,
+  'first-to-3 only for Sensei training (vs Ajaye either side, or as opponent)');
+check(m.duelMoralityOutcome({ winner: 'p1', vsMode: 'ai', opponentId: 'ajaye', p1Id: 'sensei' }) === null
+  && m.duelMoralityOutcome({ winner: 'p1', vsMode: 'ai', opponentId: 'kael', p1Id: 'korb' })?.instanceId === 'fighter-duel-spare:kael',
+  'Sensei-vs-Ajaye training records no mercy deed; Korb CPU win still does');
+check(!m.duelResultNote({ winner: 'p1', opponentName: 'Kael', moralityRecorded: false, moralityEligible: false, p1Id: 'korb' }).includes('Ajaye never kills')
+  && m.duelResultNote({ winner: 'p1', opponentName: 'Kael', moralityRecorded: false, moralityEligible: false, p1Id: 'ajaye' }).includes('Ajaye never kills'),
+  'result note: never-kills line is Ajaye-only');
+const picker = src('src/components/P1FighterPicker.tsx');
+check(hud.includes('P1_FIGHTER_CHOICES.map') && hud.includes('loadArenaP1Choice')
+  && hud.includes('saveArenaP1Choice')
+  && hud.includes('KORB_CANON_CONFIG') && hud.includes('SENSEI_CANON_CONFIG')
+  && picker.includes("ARENA_P1_STORAGE_KEY = 'five_sleeves_arena_p1_v1'")
+  && picker.includes('resolveP1FighterChoice(localStorage.getItem(ARENA_P1_STORAGE_KEY))')
+  && picker.includes('role="radiogroup"') && picker.includes('P1_FIGHTER_CHOICES.map'),
+  'HUD fields Ajaye/Korb/Sensei/Custom as P1 and persists the sanitised pick');
+check(m.p1FighterDomain('korb', 'fire') === 'wind'
+  && m.p1FighterDomain('ajaye', 'fire') === 'wind'
+  && m.p1FighterDomain('sensei', 'fire') === 'earth'
+  && m.p1FighterDomain('custom', 'fire') === 'fire'
+  && m.p1FighterDomain('custom', 'cipher') === 'wind'
+  && m.p1FighterDomain('kael', 'fire') === 'wind',
+  'P1 attunement: Korb/Ajaye Wind, Sensei earth-toned gear, custom four-only, Kael migrates');
+const ladderUi = src('src/components/ArenaLadder.tsx');
+const bossUi = src('src/components/BossRush.tsx');
+const raidUi = src('src/components/Raid.tsx');
+check([ladderUi, bossUi, raidUi].every((ui) => ui.includes('P1FighterPicker')
+  && ui.includes('loadArenaP1Choice') && !ui.includes('useCustom')),
+  'Ladder/Boss Rush/Raid field Korb/Sensei via the shared persisted picker');
+check(raidUi.includes('p1FighterDomain(p1Choice, customDomain)'),
+  'raid attunement preview matches the fielded fighter domain');
+check(engine.includes('p1Hp: p1Profile.maxHp') && engine.includes('fighterProfileFor(this.fightState.p1Id).speedScale')
+  && engine.includes('damageScale'), 'engine applies P1 HP/speed/damage profile');
+check(src('src/App.tsx').includes('p1ConfigFor(p1Choice, customConfig)')
+  && src('src/App.tsx').includes('bossRushFighterConfig(p1ConfigFor(p1Choice, customConfig))')
+  && src('src/App.tsx').includes('raidFighterConfig(p1ConfigFor(choice.p1Choice, customConfig))')
+  && src('src/App.tsx').includes('resolveP1FighterChoice(p1ChoiceIn)'),
+  'App fields the sanitised P1 config in ladder, boss rush and raid');
+
+// Moves modal pauses the bout
+check(hud.includes('onMovesOpenChange') && hud.includes('Bout paused while this is open')
+  && hud.includes('aria-haspopup="dialog"') && hud.includes('useFocusTrap(movesRef'),
+  'moves modal reports open state, labelled paused, focus-trapped');
+const app = src('src/App.tsx');
+check(app.includes("holdPause('moves-modal')") && app.includes('const paused = pauseOpen || movesOpen') && app.includes('setPaused(paused)')
+  && app.includes('onMovesOpenChange={handleMovesOpenChange}'),
+  'App pauses engine while moves modal open (holder-tracked with pause menu)');
+check(engine.includes('scheduleFightStep') && engine.includes('if (this.paused) {'),
+  'fight phase transitions defer while paused (no advance behind modal)');
 
 console.log(`\nfighter-mode checks passed: ${n}`);
