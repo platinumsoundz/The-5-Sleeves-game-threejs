@@ -78,4 +78,29 @@ const forged = m.sanitizeProgression({ level: 999999999, experience: 1e15, count
 check(forged.level === m.MAX_PROGRESSION_LEVEL && forged.experience === m.MAX_PROGRESSION_COUNT
   && forged.counters.raids === m.MAX_PROGRESSION_COUNT, 'forged level/xp/counters sanity-capped (display-only)');
 
+// Slice B: every sibling game is a valid source, identity/morality
+// refuse, and the bundle cloud attempt fails closed with no fetch.
+for (const g of ['3d', 'playfield']) {
+  check(m.importCrossGameBundle(m.exportCrossGameBundle(prog, g, '2026-12-16T00:00:00.000Z')).ok,
+    `source game ${g} bundle round-trips`);
+}
+for (const field of ['morality', 'element', 'identity', 'operative', 'alignment']) {
+  const poisoned = JSON.parse(text); poisoned.progression[field] = 'x';
+  check(!m.importCrossGameBundle(JSON.stringify(poisoned)).ok, `${field} key rejected`);
+}
+let fetchCalls = 0;
+const fetchImpl = async () => { fetchCalls++; throw new Error('must not be called'); };
+check((await m.attemptCloudSync(imp.bundle, { fetchImpl })).error === 'endpoint-not-configured',
+  'attemptCloudSync endpoint null refuses');
+check((await m.attemptCloudSync(imp.bundle,
+  { endpoint: 'https://evil.example/sync', fetchImpl })).error === 'endpoint-not-allowed',
+  'attemptCloudSync off-allowlist endpoint refuses');
+check((await m.attemptCloudSync(imp.bundle, {
+  endpoint: 'https://guild-world.vercel.app/sync',
+  endpointAllowlist: ['https://guild-world.vercel.app'], fetchImpl,
+})).error === 'sync-not-implemented', 'attemptCloudSync never sends (not implemented)');
+check(fetchCalls === 0, 'attemptCloudSync made zero network calls');
+check((await m.attemptCloudSync({ forged: true }, { fetchImpl })).synced === false,
+  'attemptCloudSync invalid bundle refuses');
+
 console.log(`\n${passed}/${passed} cloud-save-bridge checks passed`);

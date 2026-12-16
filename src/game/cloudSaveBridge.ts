@@ -33,7 +33,7 @@ export const MAX_ID_LENGTH = 96;
 export const CLOUD_SAVE_ENDPOINT: string | null = null;
 export const CLOUD_SAVE_ENABLED = false;
 
-export const SOURCE_GAMES = ['threejs', 'roblox', '2d', 'fighting'] as const;
+export const SOURCE_GAMES = ['threejs', 'roblox', '2d', 'fighting', '3d', 'playfield'] as const;
 export type SourceGame = (typeof SOURCE_GAMES)[number];
 
 export interface CrossGameProgression {
@@ -68,6 +68,9 @@ const FORBIDDEN_KEYS = new Set([
   // game's cloud-save guard. Nothing here may map to a paid balance.
   'balance', 'credits', 'currency', 'payment', 'entitlement',
   'entitlements', 'reward', 'rewards', 'claim', 'claims',
+  // Identity/morality are earned on-device and never transfer (parity
+  // with the other games' cloud-save clients): refuse, never honour.
+  'morality', 'element', 'identity', 'operative', 'alignment',
 ]);
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -782,6 +785,44 @@ export function planHostSaveClaim(rawSave: unknown, opts: {
     creditsExcluded: true,
     creditsConvertToPaidBalance: false,
   };
+}
+
+/**
+ * Cross-game bundle cloud attempt: same fail-closed contract as the
+ * other games' attemptCloudSync. Endpoint is null and no allowlist
+ * exists, so this always refuses before any network call; even a
+ * caller-supplied endpoint/allowlist/fetch never sends anything —
+ * real sync belongs behind approved Sanctuary/SmartHub auth and this
+ * client never invents or carries credentials.
+ */
+export async function attemptCloudSync(
+  bundle: unknown,
+  opts: { endpoint?: string | null; endpointAllowlist?: readonly string[];
+    fetchImpl?: unknown } = {},
+): Promise<{ ok: false; synced: false; error: string }> {
+  const checked = importCrossGameBundle(
+    typeof bundle === 'string' ? bundle : JSON.stringify(bundle ?? null));
+  if (!checked.ok) return { ok: false, synced: false, error: checked.error };
+  const endpoint = opts.endpoint ?? CLOUD_SAVE_ENDPOINT;
+  if (!endpoint) return { ok: false, synced: false, error: 'endpoint-not-configured' };
+  let origin: string;
+  try {
+    const url = new URL(endpoint);
+    if (url.protocol !== 'https:' || url.username || url.password) {
+      throw new Error('bad endpoint');
+    }
+    origin = url.origin;
+  } catch {
+    return { ok: false, synced: false, error: 'endpoint-not-allowed' };
+  }
+  if (!Array.isArray(opts.endpointAllowlist)
+    || !opts.endpointAllowlist.includes(origin)) {
+    return { ok: false, synced: false, error: 'endpoint-not-allowed' };
+  }
+  if (typeof opts.fetchImpl !== 'function') {
+    return { ok: false, synced: false, error: 'transport-unavailable' };
+  }
+  return { ok: false, synced: false, error: 'sync-not-implemented' };
 }
 
 /** Email-cloud sync prep: refuses while the endpoint is disabled. */
