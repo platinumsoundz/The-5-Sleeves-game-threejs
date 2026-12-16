@@ -161,12 +161,14 @@ import {
   type MarketplaceState,
 } from './game/marketplace';
 import {
-  EMPTY_EMOTE_STATE, activeEmote, emoteCooldownRemainingMs, equipCosmetic,
-  loadWardrobe, mergeWardrobeUnlocks, saveWardrobe, tryTriggerEmote,
+  EMPTY_EMOTE_STATE, activeEmote, commitWardrobeChange, emoteCooldownRemainingMs,
+  equipCosmetic, loadWardrobe, mergeWardrobeUnlocks, saveWardrobe,
+  tryTriggerEmote, wardrobeStatesEqual,
   wardrobeSummary as wardrobeSummaryText, wardrobeVisual,
   type CosmeticCategory, type EmoteState, type WardrobeMilestones, type WardrobeState,
 } from './game/wardrobe';
 import {
+  commitHomeBaseChange, homeBaseStatesEqual,
   homeBaseSummary as homeBaseSummaryText, loadHomeBase, mergeHomeBaseUnlocks,
   saveHomeBase, type HomeBaseState,
 } from './game/homeBase';
@@ -176,7 +178,8 @@ import {
 } from './game/armourAccessories';
 import { baseHomeMarker } from './game/baseBuilding';
 import {
-  effectiveSelectedMount, loadMounts, mergeMountUnlocks, mountSummary as mountSummaryText,
+  commitMountChange, effectiveSelectedMount, loadMounts, mergeMountUnlocks,
+  mountStatesEqual, mountSummary as mountSummaryText,
   recordSummon, saveMounts, selectMount, type MountState,
 } from './game/mounts';
 import {
@@ -818,14 +821,28 @@ export function App() {
 
   // Bank milestone-derived unlocks into the persisted wardrobe slot so a
   // later story reset can never re-lock them; announce each batch once.
+  // Banking merges from the STORED slot and commits transactionally: a
+  // stale tab must never overwrite another tab's banked unlocks/look,
+  // and a failed write is announced as session-only, never as banked.
   useEffect(() => {
-    const { state: next, newlyUnlocked } = mergeWardrobeUnlocks(wardrobe, wardrobeMilestones);
-    if (newlyUnlocked.length === 0) return;
-    saveWardrobe(next);
-    setWardrobe(next);
+    const stored = loadWardrobe();
+    const { state: next, newlyUnlocked } = mergeWardrobeUnlocks(stored, wardrobeMilestones);
+    if (newlyUnlocked.length === 0) {
+      if (!wardrobeStatesEqual(stored, wardrobe)) setWardrobe(stored);
+      return;
+    }
+    const result = commitWardrobeChange({ base: stored, next });
+    if (result.status === 'stale') { setWardrobe(result.state); return; }
     const names = newlyUnlocked.map((c) => c.name).join(', ');
-    setWardrobeNotice(`Wardrobe unlocked: ${names} (display-only).`);
-    appendCipherLog('REBIND', `Wardrobe unlocked: ${names}. Display-only — no stats, no cost.`);
+    if (result.status === 'saved') {
+      setWardrobe(result.state);
+      setWardrobeNotice(`Wardrobe unlocked: ${names} (display-only).`);
+      appendCipherLog('REBIND', `Wardrobe unlocked: ${names}. Display-only — no stats, no cost.`);
+    } else {
+      if (!wardrobeStatesEqual(result.state, wardrobe)) setWardrobe(result.state);
+      setWardrobeNotice(`Wardrobe unlocked: ${names} (display-only). Storage unavailable, so the unlock could not be banked on this device yet — it stays usable while its milestone holds.`);
+      appendCipherLog('REBIND', `Wardrobe unlocked: ${names}. Display-only — no stats, no cost. Storage unavailable, so it could not be banked yet.`);
+    }
     // wardrobeMilestones is rebuilt each render; its primitive fields are
     // the real dependencies.
   }, [wardrobe, wardrobeAchievementKey, ladder.highestCleared, bossBest.bestBossesCleared,
@@ -839,14 +856,28 @@ export function App() {
 
   // Bank milestone-derived home-base unlocks into the persisted slot so a
   // later story reset can never re-lock them; announce each batch once.
+  // Merges from the STORED slot and commits transactionally — this slot
+  // also carries the Shard-paid base, so a stale tab overwriting it (or
+  // a failed write announced as banked) would eat real progress.
   useEffect(() => {
-    const { state: next, newlyUnlocked } = mergeHomeBaseUnlocks(homeBase, wardrobeMilestones);
-    if (newlyUnlocked.length === 0) return;
-    saveHomeBase(next);
-    setHomeBase(next);
+    const stored = loadHomeBase();
+    const { state: next, newlyUnlocked } = mergeHomeBaseUnlocks(stored, wardrobeMilestones);
+    if (newlyUnlocked.length === 0) {
+      if (!homeBaseStatesEqual(stored, homeBase)) setHomeBase(stored);
+      return;
+    }
+    const result = commitHomeBaseChange({ base: stored, next });
+    if (result.status === 'stale') { setHomeBase(result.state); return; }
     const names = newlyUnlocked.map((item) => item.name).join(', ');
-    setHomeBaseNotice(`Home Base unlocked: ${names} (display-only).`);
-    appendCipherLog('REBIND', `Home Base unlocked: ${names}. Display-only — no stats, no cost.`);
+    if (result.status === 'saved') {
+      setHomeBase(result.state);
+      setHomeBaseNotice(`Home Base unlocked: ${names} (display-only).`);
+      appendCipherLog('REBIND', `Home Base unlocked: ${names}. Display-only — no stats, no cost.`);
+    } else {
+      if (!homeBaseStatesEqual(result.state, homeBase)) setHomeBase(result.state);
+      setHomeBaseNotice(`Home Base unlocked: ${names} (display-only). Storage unavailable, so the unlock could not be banked on this device yet — it stays usable while its milestone holds.`);
+      appendCipherLog('REBIND', `Home Base unlocked: ${names}. Display-only — no stats, no cost. Storage unavailable, so it could not be banked yet.`);
+    }
     // wardrobeMilestones is rebuilt each render; its primitive fields are
     // the real dependencies.
   }, [homeBase, wardrobeAchievementKey, ladder.highestCleared, bossBest.bestBossesCleared,
@@ -860,15 +891,32 @@ export function App() {
 
   // Bank milestone-derived mount unlocks into the persisted slot so a
   // later story reset can never re-lock them; announce each batch once.
+  // Merges from the STORED slot and commits transactionally, so a stale
+  // tab never overwrites another tab's unlocks/selection/summons and a
+  // failed write is never announced as banked.
   useEffect(() => {
-    const { state: next, newlyUnlocked } = mergeMountUnlocks(mounts, wardrobeMilestones);
-    if (newlyUnlocked.length === 0 && next === mounts) return;
-    saveMounts(next);
-    setMounts(next);
-    if (newlyUnlocked.length > 0) {
-      const names = newlyUnlocked.map((m) => m.name).join(', ');
-      setMountNotice(`Mount unlocked: ${names} — summon with [,] in Story Mode.`);
-      appendCipherLog('REBIND', `Mount unlocked: ${names}. Select it in Mounts, summon with [,] in Story Mode.`);
+    const stored = loadMounts();
+    const { state: next, newlyUnlocked } = mergeMountUnlocks(stored, wardrobeMilestones);
+    if (mountStatesEqual(next, stored)) {
+      if (!mountStatesEqual(stored, mounts)) setMounts(stored);
+      return;
+    }
+    const result = commitMountChange({ base: stored, next });
+    if (result.status === 'stale') { setMounts(result.state); return; }
+    if (result.status === 'saved') {
+      setMounts(result.state);
+      if (newlyUnlocked.length > 0) {
+        const names = newlyUnlocked.map((m) => m.name).join(', ');
+        setMountNotice(`Mount unlocked: ${names} — summon with [,] in Story Mode.`);
+        appendCipherLog('REBIND', `Mount unlocked: ${names}. Select it in Mounts, summon with [,] in Story Mode.`);
+      }
+    } else {
+      if (!mountStatesEqual(result.state, mounts)) setMounts(result.state);
+      if (newlyUnlocked.length > 0) {
+        const names = newlyUnlocked.map((m) => m.name).join(', ');
+        setMountNotice(`Mount unlocked: ${names} — summon with [,] in Story Mode. Storage unavailable, so the unlock could not be banked on this device yet — it stays usable while its milestone holds.`);
+        appendCipherLog('REBIND', `Mount unlocked: ${names}. Storage unavailable, so it could not be banked yet.`);
+      }
     }
     // wardrobeMilestones is rebuilt each render; its primitive fields are
     // the real dependencies.
@@ -889,28 +937,46 @@ export function App() {
   }, [selectedMountId, mountReducedMotion]);
 
   const handleSelectMount = useCallback((mountId: string) => {
-    setMounts((prev) => {
-      const { state: next, selected } = selectMount(prev, wardrobeMilestones, mountId);
-      if (selected) {
-        saveMounts(next);
+    // Transactional select: rebase once onto a newer stored slot (another
+    // tab) instead of overwriting it; a failed write reverts the pick
+    // and says so, instead of showing a selection a reload undoes.
+    let base = mounts;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const { state: next, selected } = selectMount(base, wardrobeMilestones, mountId);
+      if (!selected) { setMounts(base); return; }
+      const result = commitMountChange({ base, next });
+      if (result.status === 'stale' && attempt === 0) { base = result.state; continue; }
+      setMounts(result.state);
+      if (result.status === 'saved') {
         soundFX.playCipherBlip();
+        setMountNotice('');
+      } else {
+        setMountNotice(result.status === 'stale'
+          ? 'Mounts changed in another tab or window, so that selection was not applied. The latest mounts are shown — try again.'
+          : 'Storage unavailable, so that mount selection was not saved. Free up space or leave private mode, then try again.');
       }
-      return next;
-    });
+      return;
+    }
     // wardrobeMilestones is rebuilt each render; select reads the latest.
-  }, [wardrobeAchievementKey, ladder.highestCleared, bossBest.bestBossesCleared,
+  }, [mounts, wardrobeAchievementKey, ladder.highestCleared, bossBest.bestBossesCleared,
     bossBest.clears, prestige.highestTier, seasonalBadges]);
 
   const handleToggleMount = useCallback(() => {
     const result = engineRef.current?.toggleMount();
-    if (result?.mounted) {
-      setMounts((prev) => {
-        const next = recordSummon(prev);
-        saveMounts(next);
-        return next;
-      });
+    if (!result?.mounted) return;
+    // Summon record commits like select; a failed/stale write keeps the
+    // ride (gameplay already happened) but never fakes the record.
+    let base = mounts;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const commit = commitMountChange({ base, next: recordSummon(base) });
+      if (commit.status === 'stale' && attempt === 0) { base = commit.state; continue; }
+      setMounts(commit.state);
+      if (commit.status !== 'saved') {
+        setMountNotice('Summoned — but storage unavailable, so this summon could not be recorded on this device.');
+      }
+      return;
     }
-  }, []);
+  }, [mounts]);
 
   // Push the equipped look onto the player-side rigs whenever it changes.
   useEffect(() => {
@@ -920,16 +986,27 @@ export function App() {
     wardrobeVisualNow.paletteSecondary, wardrobeVisualNow.auraColor]);
 
   const handleEquipCosmetic = useCallback((category: CosmeticCategory, cosmeticId: string) => {
-    setWardrobe((prev) => {
-      const { state: next, equipped } = equipCosmetic(prev, wardrobeMilestones, category, cosmeticId);
-      if (equipped) {
-        saveWardrobe(next);
+    // Transactional equip, mirroring mount select: rebase once onto a
+    // newer stored slot; a failed write reverts the look and says so.
+    let base = wardrobe;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const { state: next, equipped } = equipCosmetic(base, wardrobeMilestones, category, cosmeticId);
+      if (!equipped) { setWardrobe(base); return; }
+      const result = commitWardrobeChange({ base, next });
+      if (result.status === 'stale' && attempt === 0) { base = result.state; continue; }
+      setWardrobe(result.state);
+      if (result.status === 'saved') {
         soundFX.playCipherBlip();
+        setWardrobeNotice('');
+      } else {
+        setWardrobeNotice(result.status === 'stale'
+          ? 'Wardrobe changed in another tab or window, so that equip was not applied. The latest look is shown — try again.'
+          : 'Storage unavailable, so that equip was not saved. Free up space or leave private mode, then try again.');
       }
-      return next;
-    });
+      return;
+    }
     // wardrobeMilestones is rebuilt each render; equip reads the latest.
-  }, [wardrobeAchievementKey, ladder.highestCleared, bossBest.bestBossesCleared,
+  }, [wardrobe, wardrobeAchievementKey, ladder.highestCleared, bossBest.bestBossesCleared,
     bossBest.clears, prestige.highestTier, seasonalBadges]);
 
   const handleEmote = useCallback((emoteId: string) => {
@@ -2054,7 +2131,12 @@ export function App() {
     // Checkpoint live story progress first so the bundle is current.
     engineRef.current?.saveStoryProgress();
     saveRaidRecords(raidRecords);
-    saveWardrobe(wardrobe);
+    // Wardrobe/home-base/mounts: adopt a newer stored slot (another tab)
+    // instead of overwriting it with this tab's stale copy before
+    // exporting; refresh the slot only when this tab's copy is current.
+    const storedWardrobe = loadWardrobe();
+    if (!wardrobeStatesEqual(storedWardrobe, wardrobe)) setWardrobe(storedWardrobe);
+    else saveWardrobe(wardrobe);
     saveGuildSocial(guildSocial);
     saveSocialDaily(socialDaily);
     saveMarketplace(marketplace);
@@ -2067,8 +2149,12 @@ export function App() {
     } else if (armoury.owned.length) {
       saveArmoury(armoury);
     }
-    saveHomeBase(homeBase);
-    saveMounts(mounts);
+    const storedHomeBase = loadHomeBase();
+    if (!homeBaseStatesEqual(storedHomeBase, homeBase)) setHomeBase(storedHomeBase);
+    else saveHomeBase(homeBase);
+    const storedMounts = loadMounts();
+    if (!mountStatesEqual(storedMounts, mounts)) setMounts(storedMounts);
+    else saveMounts(mounts);
     // Dialogue/chapter progress travels once any exists; a fresh device
     // exports no npc-story slot, exactly like pre-dialogue bundles.
     if (npcStory.seenNodeIds.length || npcStory.readChapterIds.length) saveNpcStory(npcStory);
@@ -2436,11 +2522,21 @@ export function App() {
           state={homeBase}
           milestones={wardrobeMilestones}
           shards={stats.coins}
-          onAdjustShards={(delta) => engineRef.current?.adjustShards(delta) ?? false}
           priceFor={(base, side, region) => engineRef.current?.shopTill(base, side, 'settlement', region).price ?? base}
-          onChange={(next) => {
-            setHomeBase(next);
-            return saveHomeBase(next);
+          onChange={(next, shardDelta = 0) => {
+            // Transactional: stale-tab guard, Shard charge, verified
+            // save, refund if the write fails — never Shards eaten for
+            // a base piece that vanishes on reload.
+            const result = commitHomeBaseChange({
+              base: homeBase,
+              next,
+              charge: shardDelta === 0 ? undefined
+                : () => engineRef.current?.adjustShards(shardDelta) ?? false,
+              refund: shardDelta === 0 ? undefined
+                : () => engineRef.current?.adjustShards(-shardDelta) ?? false,
+            });
+            setHomeBase(result.state);
+            return result.status;
           }}
           onClose={() => setHomeBaseOpen(false)}
         />
@@ -2485,6 +2581,7 @@ export function App() {
           mountStamina={stats.mountStamina}
           mountStaminaMax={stats.mountStaminaMax}
           onSelect={handleSelectMount}
+          notice={mountNotice}
           onToggleMount={() => { handleToggleMount(); setMountsOpen(false); }}
           onClose={() => setMountsOpen(false)}
         />
@@ -2521,6 +2618,7 @@ export function App() {
           milestones={wardrobeMilestones}
           heroName={activeHeroName}
           onEquip={handleEquipCosmetic}
+          notice={wardrobeNotice}
           onClose={() => setWardrobeOpen(false)}
         />
       )}

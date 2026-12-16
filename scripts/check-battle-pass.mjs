@@ -86,6 +86,6 @@ check(panel.includes('claimed-session-only') && panel.includes('may not persist 
   'panel notice distinguishes session-only claims');
 check(panel.includes('role="tablist"') && panel.includes('useFocusTrap'),
   'panel keeps tab keyboard nav + focus trap (touch/mouse/keys)');
-check(src('public/sw.js').includes("const VERSION = 'v9'"), 'service worker cache bumped to v9 (armoury commit)');
+check(src('public/sw.js').includes("const VERSION = 'v10'"), 'service worker cache bumped to v10 (unlock-banking commit)');
 
 console.log(`battle-pass: ${n} checks passed`);
