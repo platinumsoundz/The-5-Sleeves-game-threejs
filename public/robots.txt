@@ -1,0 +1,12 @@
+# Public site. AdSense review needs to crawl pages, /ads.txt and the privacy page.
+User-agent: *
+Allow: /
+
+User-agent: Mediapartners-Google
+Allow: /
+
+User-agent: AdsBot-Google
+Allow: /
+
+User-agent: AdsBot-Google-Mobile
+Allow: /
