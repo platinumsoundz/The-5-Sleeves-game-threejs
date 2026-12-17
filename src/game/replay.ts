@@ -182,6 +182,9 @@ const COLOR_RE = /^#[0-9a-f]{6}$/i;
 function sanitizeModelPath(raw: unknown, fallback: string, allowNone = false): string {
   const value = String(raw ?? '');
   if (value === 'procedural-ajaye' || value === 'procedural-cipher' || value === 'procedural-curls') return value;
+  // KayKit operative ids resolve to the pinned CDN in kaykitOperatives.ts;
+  // whitelisted ids only, so an import still cannot point the loader off-site.
+  if (/^kaykit:(vanguard|bruiser|signal|scout|fogline-scout)$/.test(value)) return value;
   if (allowNone && value === 'none') return value;
   return MODEL_PATH_RE.test(value) ? value : fallback;
 }

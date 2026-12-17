@@ -19,6 +19,10 @@ import {
 import { BuiltInterior, buildInteriors } from './interiors';
 import { BlueprintWorldHandle, buildBlueprintWorld, type BlueprintUpdateEnv } from './blueprintWorld';
 import { buildCharacterFromConfig } from './characterBuilder';
+import { buildOperativeCharacter } from './operativeCharacter';
+import {
+  defaultOperativeConfig, type OperativeBodyVariant, type OperativeDomain,
+} from './kaykitOperatives';
 import { PARTICLE_KINDS, seedParticleField, type ParticleKind } from './worldAtmosphere';
 import { createWildlifeAgent, type WildlifeRegionId } from './wildlife';
 import { createEnemyCombat, type EnemyCombatState } from './combatDepth';
@@ -917,23 +921,41 @@ export async function buildWorlds(
     skin: string;
     weapon: string;
     speed: number;
+    /** KayKit CC0 operative body for uniformed roles; named story
+     *  characters keep the procedural identity rig. Offline the
+     *  builder falls back to procedural automatically. */
+    body?: string;
   }[] = [
-    { id: 'npc-scout', name: 'Settlement Scout', role: 'scout', domain: 'wind', x: 5.5, z: 14.5, outfit: '#334155', skin: '#8d5524', weapon: 'procedural:bo-staff', speed: 1.9 },
+    { id: 'npc-scout', name: 'Settlement Scout', role: 'scout', domain: 'wind', x: 5.5, z: 14.5, outfit: '#334155', skin: '#8d5524', weapon: 'procedural:bo-staff', speed: 1.9, body: 'kaykit:scout' },
     { id: 'npc-medic', name: 'Dr. Sera (Bio-Medic)', role: 'medic', domain: 'water', x: -7.5, z: 17.5, outfit: '#10b981', skin: '#c68642', weapon: 'none', speed: 1.6 },
     { id: 'npc-armorer', name: 'Armorer Kael', role: 'quartermaster', domain: 'earth', x: 7.5, z: 10.5, outfit: '#f59e0b', skin: '#5c3818', weapon: MODEL_CATALOG.weapons[2].path, speed: 1.5 },
-    { id: 'npc-sentry-w', name: 'Sanctuary West Sentry', role: 'sentry', domain: 'wind', x: -10.5, z: 8.5, outfit: '#15803d', skin: '#8d5524', weapon: MODEL_CATALOG.weapons[4].path, speed: 2.2 },
-    { id: 'npc-sentry-e', name: 'Sanctuary East Sentry', role: 'sentry', domain: 'wind', x: 10.5, z: 8.5, outfit: '#15803d', skin: '#8d5524', weapon: MODEL_CATALOG.weapons[4].path, speed: 2.2 },
+    { id: 'npc-sentry-w', name: 'Sanctuary West Sentry', role: 'sentry', domain: 'wind', x: -10.5, z: 8.5, outfit: '#15803d', skin: '#8d5524', weapon: MODEL_CATALOG.weapons[4].path, speed: 2.2, body: 'kaykit:vanguard' },
+    { id: 'npc-sentry-e', name: 'Sanctuary East Sentry', role: 'sentry', domain: 'wind', x: 10.5, z: 8.5, outfit: '#15803d', skin: '#8d5524', weapon: MODEL_CATALOG.weapons[4].path, speed: 2.2, body: 'kaykit:vanguard' },
     { id: 'npc-sensei', name: 'Sensei', role: 'scout', domain: 'fire', x: 7.4, z: 17.5, outfit: '#7c2d12', skin: '#d2a679', weapon: 'procedural:katana', speed: 1.4 },
     // Regional Settlement NPCs across the 5 Spoke Settlements (r ~ 75m)
-    { id: 'npc-wind-watch', name: 'Windstep Watchman', role: 'sentry', domain: 'wind', x: 5.5, z: -72, outfit: '#166534', skin: '#8d5524', weapon: MODEL_CATALOG.weapons[3].path, speed: 2.0 },
-    { id: 'npc-water-envoy', name: 'Rilldock Envoy', role: 'medic', domain: 'water', x: 67, z: -26, outfit: '#0284c7', skin: '#c68642', weapon: 'none', speed: 1.6 },
-    { id: 'npc-earth-warden', name: 'Quarry Ledger Warden', role: 'quartermaster', domain: 'earth', x: 40, z: 57, outfit: '#a16207', skin: '#5c3818', weapon: 'procedural:blunt-maul', speed: 1.5 },
-    { id: 'npc-fire-outrider', name: 'Ashwatch Outrider', role: 'scout', domain: 'fire', x: -40, z: 57, outfit: '#b91c1c', skin: '#8d5524', weapon: MODEL_CATALOG.weapons[1].path, speed: 2.1 },
-    { id: 'npc-dark-ranger', name: 'Shadecairn Ranger', role: 'sentry', domain: 'wind', x: -67, z: -26, outfit: '#312e81', skin: '#c68642', weapon: MODEL_CATALOG.weapons[4].path, speed: 2.0 },
+    { id: 'npc-wind-watch', name: 'Windstep Watchman', role: 'sentry', domain: 'wind', x: 5.5, z: -72, outfit: '#166534', skin: '#8d5524', weapon: MODEL_CATALOG.weapons[3].path, speed: 2.0, body: 'kaykit:scout' },
+    { id: 'npc-water-envoy', name: 'Rilldock Envoy', role: 'medic', domain: 'water', x: 67, z: -26, outfit: '#0284c7', skin: '#c68642', weapon: 'none', speed: 1.6, body: 'kaykit:signal' },
+    { id: 'npc-earth-warden', name: 'Quarry Ledger Warden', role: 'quartermaster', domain: 'earth', x: 40, z: 57, outfit: '#a16207', skin: '#5c3818', weapon: 'procedural:blunt-maul', speed: 1.5, body: 'kaykit:vanguard' },
+    { id: 'npc-fire-outrider', name: 'Ashwatch Outrider', role: 'scout', domain: 'fire', x: -40, z: 57, outfit: '#b91c1c', skin: '#8d5524', weapon: MODEL_CATALOG.weapons[1].path, speed: 2.1, body: 'kaykit:bruiser' },
+    { id: 'npc-dark-ranger', name: 'Shadecairn Ranger', role: 'sentry', domain: 'wind', x: -67, z: -26, outfit: '#312e81', skin: '#c68642', weapon: MODEL_CATALOG.weapons[4].path, speed: 2.0, body: 'kaykit:fogline-scout' },
   ];
 
-  for (const nc of npcConfigs) {
-    const rig = await buildCharacterFromConfig({
+  // Build rigs in parallel: KayKit bodies share the loader's in-flight
+  // cache per file, so distinct operatives download concurrently
+  // instead of serialising world load behind each CDN fetch.
+  const npcRigs = await Promise.all(npcConfigs.map((nc) => {
+    if (nc.body?.startsWith('kaykit:')) {
+      // Uniformed roles build through the reusable operative API:
+      // variant body, NPC domain/clothing/skin, canon left Sleeve.
+      const cfg = defaultOperativeConfig(
+        nc.body.replace('kaykit:', '') as OperativeBodyVariant);
+      cfg.name = nc.name;
+      cfg.domain = nc.domain as OperativeDomain;
+      cfg.colours.clothing = nc.outfit;
+      cfg.colours.skin = nc.skin;
+      return buildOperativeCharacter(cfg, nc.id, { weaponModel: nc.weapon });
+    }
+    return buildCharacterFromConfig({
       id: nc.id,
       name: nc.name,
       isAjaye: false,
@@ -944,6 +966,9 @@ export async function buildWorlds(
       outfitColor: nc.outfit,
       skinTone: nc.skin,
     });
+  }));
+  for (const [npcIndex, nc] of npcConfigs.entries()) {
+    const rig = npcRigs[npcIndex];
     const npcShadow = new THREE.Mesh(
       new THREE.PlaneGeometry(1.25, 1.25),
       new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false }),

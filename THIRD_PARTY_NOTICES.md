@@ -62,7 +62,7 @@ intake gate enforces that, and refuses raw animation-library files.
 | Bunker | MIT | fixed post-effect shed order, mobile budget | no code, art, names or world |
 | Siege | MIT | interrupt states overriding locomotion | no code, art, names or world |
 | Kenney | CC0-1.0 | flat-shaded low-poly surface treatment | no assets bundled |
-| KayKit | CC0-1.0 | cloth/metal PBR separation | no assets bundled |
+| KayKit | CC0-1.0 | cloth/metal PBR separation | pattern only here; operative models below |
 | Poly Haven | CC0-1.0 | albedo/normal/roughness/AO slot layout | slots empty, nothing downloaded |
 | ambientCG | CC0-1.0 | tileable slot repeat/colour-space rules | slots empty, nothing downloaded |
 | Quaternius | CC0-1.0 | baked-clip blending by state weight | baked only; raw Universal Animation Library files never ship |
@@ -90,6 +90,22 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+## KayKit operative models (2026-12-17)
+
+- Source: https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0
+- Creator: Kay Lousberg (KayKit) — https://kaylousberg.itch.io/kaykit-adventurers
+- Pinned commit: `672074b73ba276876a19e8816ecdc5241817ab47`
+- Licence: CC0-1.0 (public domain; attribution not required, credited here anyway)
+- Used here: the five character GLBs under
+  `addons/kaykit_character_pack_adventures/Characters/gltf/` are loaded
+  at runtime from the pinned commit via jsDelivr
+  (`src/game/kaykitOperatives.ts`) and presented as Sleeves operatives
+  with domain recolour and a left-forearm Sleeve band. No binary is
+  bundled in this repo (text-only snapshot); the service worker
+  runtime-caches the pinned files after first load, and every load
+  failure falls back to the procedural rig. Held-prop variants baked
+  into each GLB are hidden at load; no other modification.
 
 ## Traverse Yard inspirations (2026-12-17)
 

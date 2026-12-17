@@ -34,7 +34,7 @@ check(read('src/game/graphicsPost.ts').includes('POST_TIERS'),
   'post profiles source from shared POST_TIERS');
 check(read('src/game/FiveSleevesEngine.ts').includes('regionWeatherAt'),
   'engine spreads weather fronts by region');
-check(read('public/sw.js').includes("const VERSION = 'v25'"), 'SW cache bumped');
+check(read('public/sw.js').includes("const VERSION = 'v26'"), 'SW cache bumped');
 
 const dir = mkdtempSync(join(tmpdir(), 'sleeves-visual-'));
 writeFileSync(join(dir, 'entry.ts'),

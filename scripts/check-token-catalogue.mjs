@@ -69,6 +69,6 @@ check(panelSrc.includes('Checkout not open yet') && panelSrc.includes('disabled'
 check(mainMenuSrc.includes('onOpenTokenShop') && appSrc.includes('<TokenShopPanel'),
   'shop wired into main menu + App');
 check(!/fetch\(|XMLHttpRequest/.test(shopSrc), 'shop model makes no endpoint calls');
-check(readFileSync('public/sw.js', 'utf8').includes("const VERSION = 'v25'"),
+check(readFileSync('public/sw.js', 'utf8').includes("const VERSION = 'v26'"),
   'service worker cache bumped to v17 (token shop screen)');
 console.log(`token-shop: ${passed}/${passed} checks passed (cumulative)`);

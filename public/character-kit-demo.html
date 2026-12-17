@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The 5 Sleeves — Character Kit Demo</title>
+<style>
+  *{box-sizing:border-box} body{margin:0;font:14px/1.45 system-ui,sans-serif;background:#0d1120;color:#eef1f8;overflow:hidden}
+  #scene{position:fixed;inset:0}
+  /* Panel sits top-right and stops well above the bottom edge:
+     BOTH bottom corners stay free for touch controls / HUD. */
+  #panel{position:fixed;top:12px;right:12px;width:min(320px,92vw);max-height:calc(100dvh - 140px);
+    overflow:auto;background:rgba(16,20,32,.93);border:1px solid #39445c;border-radius:14px;padding:14px}
+  #panel h1{font-size:16px;margin:0 0 4px} #panel p{color:#aab6cc;font-size:12px;margin:4px 0 10px}
+  label{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px}
+  select{min-height:44px;min-width:140px;background:#1d2436;color:#eef1f8;border:1px solid #39445c;border-radius:8px;padding:6px 8px}
+  input[type=color]{width:56px;height:44px;border:1px solid #39445c;border-radius:8px;background:#1d2436;padding:2px}
+  input[type=checkbox]{width:24px;height:24px}
+  button{min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid #4a5a7d;background:#274b8f;color:#fff;cursor:pointer}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  #status{position:fixed;top:12px;left:12px;max-width:min(420px,60vw);background:rgba(16,20,32,.85);
+    border:1px solid #39445c;border-radius:12px;padding:10px 12px;font-size:13px}
+  #swatches{display:flex;gap:6px;margin-top:8px}
+  #swatches span{width:28px;height:28px;border-radius:7px;border:1px solid #39445c}
+  :focus-visible{outline:3px solid #b9a7ff;outline-offset:2px}
+</style>
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<div id="scene" aria-hidden="true"></div>
+<div id="status" role="status">Loading character…<div id="swatches"></div></div>
+
+<section id="panel" aria-label="Character customizer">
+  <h1>Sleeves Character Kit</h1>
+  <p>KayKit CC0 body + left-arm Sleeve. Spirit/Dark are story-only and never
+     offered here. Layer colours show as palette swatches until the Blender
+     material split lands (KayKit bodies are single-texture).</p>
+  <label>Preset <select id="preset">
+    <option value="operative-wind">Wind Operative</option>
+    <option value="operative-water">Water Operative</option>
+    <option value="operative-earth">Earth Operative</option>
+    <option value="operative-fire">Fire Operative</option>
+    <option value="ajaye">Ajaye (preview)</option>
+    <option value="ella">Ella (preview)</option>
+    <option value="oscar">Oscar (preview)</option>
+    <option value="korb">Korb (preview)</option>
+    <option value="reegan">Reegan (preview)</option>
+    <option value="sensei">Sensei (preview)</option>
+    <option value="lex">Lex (preview)</option>
+  </select></label>
+  <label>Body <select id="body">
+    <option value="rogue">Operative</option>
+    <option value="rogue-hooded">Scout</option>
+    <option value="knight">Guardian</option>
+    <option value="barbarian">Guardian (heavy)</option>
+  </select></label>
+  <label>Domain <select id="domain">
+    <option value="wind">Wind</option><option value="water">Water</option>
+    <option value="earth">Earth</option><option value="fire">Fire</option>
+  </select></label>
+  <label>Skin <input type="color" id="skin" value="#c98d64"></label>
+  <label>Hair <input type="color" id="hair" value="#2b2118"></label>
+  <label>Top <input type="color" id="top" value="#2f6b45"></label>
+  <label>Bottom <input type="color" id="bottom" value="#2e3444"></label>
+  <label>Boots <input type="color" id="boots" value="#4a3524"></label>
+  <label>Sleeve (left) <input type="color" id="sleeve" value="#3fae5a"></label>
+  <label>Hood <input type="checkbox" id="hood"></label>
+  <label>Cape <input type="checkbox" id="cape"></label>
+  <label>Weapon <select id="weapon">
+    <option value="none">None</option><option value="sword">Sword</option>
+    <option value="axe">Axe</option><option value="dagger">Dagger</option>
+    <option value="crossbow">Crossbow</option>
+  </select></label>
+  <label>Shield <input type="checkbox" id="shield"></label>
+  <label>Animation <select id="anim">
+    <option>Idle</option><option>Walking_A</option><option>Running_A</option>
+    <option>Running_B</option><option>Jump_Full_Short</option>
+    <option>1H_Melee_Attack_Slice_Horizontal</option><option>Hit_A</option>
+    <option>Death_A</option><option>Cheer</option>
+  </select></label>
+  <div class="row">
+    <button id="random" type="button">Randomize</button>
+    <button id="save" type="button">Save slot 1</button>
+    <button id="load" type="button">Load slot 1</button>
+    <button id="export" type="button">Download JSON</button>
+  </div>
+</section>
+
+<script type="module">
+// Self-contained demo: config logic is inlined (mirrors character-kit.ts v1)
+// so this file works from file:// or any static host; only Three.js and the
+// KayKit GLB come from CDN. If either fails, a capsule fallback + palette
+// still render — gameplay must never block on a character download.
+const COMMIT = "672074b73ba276876a19e8816ecdc5241817ab47";
+const BASE = "https://cdn.jsdelivr.net/gh/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0@"
+  + COMMIT + "/addons/kaykit_character_pack_adventures/Characters/gltf/";
+const BODIES = { knight:"Knight.glb", rogue:"Rogue.glb",
+                 "rogue-hooded":"Rogue_Hooded.glb", barbarian:"Barbarian.glb" };
+const DOMAIN_COLOUR = { wind:"#3fae5a", water:"#2f7fd0", earth:"#c08a3e", fire:"#d04a2f",
+                        spirit:"#e8e4ff", dark:"#17121f" };
+const PRESETS = {
+  "operative-wind":{body:"rogue",domain:"wind",top:"#2f6b45",sleeve:"#3fae5a"},
+  "operative-water":{body:"rogue",domain:"water",top:"#24507e",sleeve:"#2f7fd0"},
+  "operative-earth":{body:"rogue",domain:"earth",top:"#7a5a30",sleeve:"#c08a3e"},
+  "operative-fire":{body:"rogue",domain:"fire",top:"#8f3524",sleeve:"#d04a2f"},
+  ajaye:{body:"rogue",domain:"water",top:"#274b8f",sleeve:"#2f7fd0",cape:true,weapon:"sword"},
+  ella:{body:"rogue",domain:"wind",top:"#2f6b45",sleeve:"#3fae5a",skin:"#e0b08c",hair:"#7a3b1e",weapon:"dagger"},
+  oscar:{body:"knight",domain:"fire",top:"#8f3524",sleeve:"#d04a2f",cape:true,weapon:"sword",shield:true},
+  korb:{body:"barbarian",domain:"earth",top:"#6b4a2a",sleeve:"#c08a3e",skin:"#a06a42",cape:true,weapon:"axe",shield:true},
+  reegan:{body:"rogue-hooded",domain:"water",top:"#24507e",sleeve:"#2f7fd0",skin:"#b57a52",hood:true,weapon:"crossbow"},
+  sensei:{body:"knight",domain:"wind",top:"#f0ece2",sleeve:"#e8e4ff",hair:"#d8d4cc",cape:true},
+  lex:{body:"rogue",domain:"wind",top:"#3a5a4a",sleeve:"#3fae5a",skin:"#e8c39c",hair:"#c8a24a",weapon:"dagger"},
+};
+const $ = (id) => document.getElementById(id);
+const status = (msg) => { $("status").firstChild.textContent = msg; };
+
+function readConfig() {
+  return {
+    schemaVersion: 1, id: $("preset").value, name: $("preset").selectedOptions[0].textContent,
+    selectable: $("preset").value.startsWith("operative"), nonCanon: false,
+    body: $("body").value, domain: $("domain").value,
+    proportions: { height: 1, build: 1, headScale: 1 },
+    colours: { skin: $("skin").value, hair: $("hair").value, eyes: "#3a2a1a" },
+    hairStyle: $("hood").checked ? "hooded" : "short",
+    clothing: { top: $("top").value, bottom: $("bottom").value, boots: $("boots").value,
+      gloves: "#333333", hood: $("top").value, cape: $("sleeve").value,
+      showHood: $("hood").checked, showCape: $("cape").checked, showGloves: true },
+    sleeve: { side: "left", colour: $("sleeve").value, altColour: null, glow: 0.8,
+      moduleElement: $("domain").value },
+    accessories: { weapon: $("weapon").value === "none" ? "none" : $("weapon").value + "-1h",
+      shield: $("shield").checked ? "shield-round" : "none", backpack: "none",
+      hat: $("hood").checked ? "hood" : "none" },
+    facePreset: "determined", voiceBarkSet: "operative-generic",
+    animations: { idle:"Idle", walk:"Walking_A", run:"Running_A", sprint:"Running_B",
+      jump:"Jump_Full_Short", crouch:"Sit_Floor_Idle",
+      attack:"1H_Melee_Attack_Slice_Horizontal", hit:"Hit_A", death:"Death_A", emote:"Cheer" },
+  };
+}
+function applyPreset(id) {
+  const p = PRESETS[id]; if (!p) return;
+  $("body").value = p.body; $("domain").value = p.domain;
+  $("top").value = p.top; $("sleeve").value = p.sleeve;
+  if (p.skin) $("skin").value = p.skin;
+  if (p.hair) $("hair").value = p.hair;
+  $("hood").checked = !!p.hood; $("cape").checked = !!p.cape;
+  $("shield").checked = !!p.shield; $("weapon").value = p.weapon || "none";
+}
+function swatches() {
+  const c = readConfig();
+  $("swatches").innerHTML = [c.colours.skin, c.colours.hair, c.clothing.top,
+    c.clothing.bottom, c.clothing.boots, c.sleeve.colour]
+    .map((hex) => `<span style="background:${hex}" title="${hex}"></span>`).join("");
+}
+
+let THREE, GLTFLoader, renderer, scene, camera, model, mixer, clips = [], band;
+async function initThree() {
+  THREE = await import("three");
+  ({ GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js"));
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setSize(innerWidth, innerHeight);
+  $("scene").appendChild(renderer.domElement);
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x141a2e);
+  camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 100);
+  camera.position.set(2.4, 1.7, 3.6); camera.lookAt(0, 0.95, 0);
+  scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x2a2438, 1.15));
+  const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+  sun.position.set(3, 5, 4); scene.add(sun);
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(2.2, 40),
+    new THREE.MeshStandardMaterial({ color: 0x232c44, roughness: 1 }));
+  ground.rotation.x = -Math.PI / 2; scene.add(ground);
+  addEventListener("resize", () => {
+    camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+  });
+  const clock = new THREE.Clock();
+  renderer.setAnimationLoop(() => {
+    mixer?.update(clock.getDelta());
+    if (model) model.rotation.y += 0.0035; // slow turntable preview
+    renderer.render(scene, camera);
+  });
+}
+function capsuleFallback() {
+  const c = readConfig();
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.34, 0.85, 6, 14),
+    new THREE.MeshStandardMaterial({ color: c.clothing.top, roughness: 0.8 }));
+  body.position.y = 0.95; g.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 20, 16),
+    new THREE.MeshStandardMaterial({ color: c.colours.skin, roughness: 0.7 }));
+  head.position.y = 1.78; g.add(head);
+  band = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.34, 14, 1, true),
+    new THREE.MeshStandardMaterial({ color: c.sleeve.colour, emissive: c.sleeve.colour,
+      emissiveIntensity: 0.7, side: THREE.DoubleSide }));
+  band.position.set(0.44, 1.12, 0); band.rotation.z = 0.25; g.add(band); // left side
+  return g;
+}
+async function loadBody() {
+  if (!THREE) return;
+  if (model) { scene.remove(model); model = null; mixer = null; }
+  const body = $("body").value;
+  try {
+    status("Loading " + BODIES[body] + " from pinned KayKit CDN…");
+    const gltf = await new GLTFLoader().loadAsync(BASE + BODIES[body]);
+    model = gltf.scene; clips = gltf.animations || [];
+    scene.add(model);
+    mixer = new THREE.AnimationMixer(model);
+    playClip($("anim").value);
+    status("Loaded " + BODIES[body] + " (" + clips.length + " clips). Sleeve band on left forearm.");
+  } catch (err) {
+    console.warn(err);
+    model = capsuleFallback(); clips = [];
+    scene.add(model);
+    status("GLB unavailable (offline/CDN) — capsule fallback with your palette. Config still exports.");
+  }
+  applyLook();
+}
+function playClip(name) {
+  if (!mixer) return;
+  const clip = clips.find((c) => c.name === name) || clips.find((c) => c.name === "Idle");
+  if (!clip) return;
+  mixer.stopAllAction();
+  mixer.clipAction(clip).reset().fadeIn(0.18).play();
+}
+function applyLook() {
+  swatches();
+  if (!model || !THREE) return;
+  const c = readConfig();
+  const weaponRe = { sword:/sword/i, axe:/axe/i, dagger:/dagger/i, crossbow:/crossbow/i }[$("weapon").value];
+  model.traverse((node) => {
+    if (!node.isMesh) return;
+    const n = node.name || "";
+    if (/cape/i.test(n)) node.visible = c.clothing.showCape;
+    else if (/hood/i.test(n)) node.visible = c.clothing.showHood;
+    else if (/helmet|_hat/i.test(n)) node.visible = false;
+    else if (/shield/i.test(n)) node.visible = $("shield").checked && /round|badge/i.test(n);
+    else if (/sword|axe|dagger|crossbow|mug/i.test(n)) node.visible = !!weaponRe && weaponRe.test(n) && !/offhand/i.test(n);
+  });
+  const arm = model.getObjectByName("lowerarm.l");
+  if (arm) {
+    if (!arm.getObjectByName("sleeves-band")) {
+      band = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 0.34, 16, 1, true),
+        new THREE.MeshStandardMaterial({ roughness: 0.4, side: THREE.DoubleSide }));
+      band.name = "sleeves-band"; band.position.y = 0.12;
+      arm.add(band);
+    } else band = arm.getObjectByName("sleeves-band");
+    band.material.color.set(c.sleeve.colour);
+    band.material.emissive.set(c.sleeve.colour);
+    band.material.emissiveIntensity = 0.75;
+  } else if (band) { // capsule fallback band
+    band.material.color.set(c.sleeve.colour);
+    band.material.emissive.set(c.sleeve.colour);
+  }
+}
+
+$("preset").addEventListener("change", () => { applyPreset($("preset").value); loadBody(); });
+$("body").addEventListener("change", loadBody);
+$("domain").addEventListener("change", () => {
+  $("sleeve").value = DOMAIN_COLOUR[$("domain").value]; applyLook();
+});
+for (const id of ["skin","hair","top","bottom","boots","sleeve","hood","cape","weapon","shield"])
+  $(id).addEventListener("input", applyLook);
+$("anim").addEventListener("change", () => playClip($("anim").value));
+$("random").addEventListener("click", () => {
+  const domains = ["wind","water","earth","fire"];
+  const bodies = Object.keys(BODIES);
+  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  const hex = () => "#" + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, "0");
+  $("domain").value = pick(domains);
+  $("sleeve").value = DOMAIN_COLOUR[$("domain").value];
+  $("top").value = hex(); $("bottom").value = hex(); $("hair").value = hex();
+  $("cape").checked = Math.random() < 0.4; $("shield").checked = Math.random() < 0.4;
+  $("weapon").value = pick(["none","sword","axe","dagger","crossbow"]);
+  const body = pick(bodies);
+  if (body !== $("body").value) { $("body").value = body; loadBody(); } else applyLook();
+});
+$("save").addEventListener("click", () => {
+  try { localStorage.setItem("sleeves-character-kit:v1:slot:1", JSON.stringify(readConfig()));
+        status("Saved to slot 1."); }
+  catch { status("Save unavailable here (storage blocked) — use Download JSON."); }
+});
+$("load").addEventListener("click", () => {
+  try {
+    const raw = localStorage.getItem("sleeves-character-kit:v1:slot:1");
+    if (!raw) return status("Slot 1 is empty.");
+    const c = JSON.parse(raw);
+    $("body").value = c.body; $("domain").value = c.domain;
+    $("skin").value = c.colours.skin; $("hair").value = c.colours.hair;
+    $("top").value = c.clothing.top; $("bottom").value = c.clothing.bottom;
+    $("boots").value = c.clothing.boots; $("sleeve").value = c.sleeve.colour;
+    $("hood").checked = !!c.clothing.showHood; $("cape").checked = !!c.clothing.showCape;
+    loadBody(); status("Loaded slot 1.");
+  } catch { status("Slot 1 could not be read."); }
+});
+$("export").addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify(readConfig(), null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = "sleeves-character.json"; a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+applyPreset("operative-wind");
+swatches();
+initThree().then(loadBody).catch((err) => {
+  console.warn(err);
+  status("Three.js CDN unavailable — palette/config still work; open online for the 3D preview.");
+});
+</script>
+</body>
+</html>

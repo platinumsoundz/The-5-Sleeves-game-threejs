@@ -1,0 +1,44 @@
+{
+  "pack": "KayKit Adventurers Character Pack 1.0",
+  "author": "Kay Lousberg",
+  "licence": "CC0-1.0",
+  "commit": "672074b73ba276876a19e8816ecdc5241817ab47",
+  "baseUrl": "https://cdn.jsdelivr.net/gh/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0@672074b73ba276876a19e8816ecdc5241817ab47/addons/kaykit_character_pack_adventures",
+  "bodies": {
+    "knight": "https://cdn.jsdelivr.net/gh/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0@672074b73ba276876a19e8816ecdc5241817ab47/addons/kaykit_character_pack_adventures/Characters/gltf/Knight.glb",
+    "rogue": "https://cdn.jsdelivr.net/gh/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0@672074b73ba276876a19e8816ecdc5241817ab47/addons/kaykit_character_pack_adventures/Characters/gltf/Rogue.glb",
+    "rogue-hooded": "https://cdn.jsdelivr.net/gh/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0@672074b73ba276876a19e8816ecdc5241817ab47/addons/kaykit_character_pack_adventures/Characters/gltf/Rogue_Hooded.glb",
+    "barbarian": "https://cdn.jsdelivr.net/gh/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0@672074b73ba276876a19e8816ecdc5241817ab47/addons/kaykit_character_pack_adventures/Characters/gltf/Barbarian.glb"
+  },
+  "textures": {
+    "knight": "https://cdn.jsdelivr.net/gh/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0@672074b73ba276876a19e8816ecdc5241817ab47/addons/kaykit_character_pack_adventures/Characters/gltf/knight_texture.png",
+    "rogue": "https://cdn.jsdelivr.net/gh/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0@672074b73ba276876a19e8816ecdc5241817ab47/addons/kaykit_character_pack_adventures/Characters/gltf/rogue_texture.png",
+    "rogue-hooded": "https://cdn.jsdelivr.net/gh/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0@672074b73ba276876a19e8816ecdc5241817ab47/addons/kaykit_character_pack_adventures/Characters/gltf/rogue_texture.png",
+    "barbarian": "https://cdn.jsdelivr.net/gh/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0@672074b73ba276876a19e8816ecdc5241817ab47/addons/kaykit_character_pack_adventures/Characters/gltf/barbarian_texture.png"
+  },
+  "accessories": {
+    "sword-1h": "sword_1handed",
+    "sword-2h": "sword_2handed",
+    "axe-1h": "axe_1handed",
+    "axe-2h": "axe_2handed",
+    "dagger": "dagger",
+    "crossbow-1h": "crossbow_1handed",
+    "crossbow-2h": "crossbow_2handed",
+    "shield-badge": "shield_badge",
+    "shield-round": "shield_round",
+    "shield-square": "shield_square",
+    "shield-spikes": "shield_spikes",
+    "quiver": "quiver"
+  },
+  "licenceUrl": "https://cdn.jsdelivr.net/gh/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0@672074b73ba276876a19e8816ecdc5241817ab47/addons/kaykit_character_pack_adventures/LICENSE.txt",
+  "fallback": {
+    "body": "rogue",
+    "rules": [
+      "body GLB fails -> rogue body -> procedural capsule + Sleeve band",
+      "accessory fails -> hide slot",
+      "clip missing -> fallback chain -> static pose",
+      "offline/file -> capsule + palette"
+    ]
+  },
+  "credit": "Character models: KayKit Adventurers Character Pack 1.0 by Kay Lousberg (www.kaylousberg.com), CC0 1.0 — credit appreciated, not required. Pinned source commit 672074b73ba276876a19e8816ecdc5241817ab47."
+}

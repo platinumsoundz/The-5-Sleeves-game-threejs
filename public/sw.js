@@ -8,7 +8,7 @@
 // every tab closes, or until the page posts { type: 'SKIP_WAITING' } (wire
 // that to an explicit "update ready — reload" prompt, never silently, so a
 // session is never swapped mid-game).
-const VERSION = 'v25'; // v25: HUD declutter (voice/privacy/perf in Settings, bottom corners touch-only); v24: visual overhaul (kit instancing/face/sockets/weather spread); v23: Traverse Yard universal tailoring; v22: controller fine-tune slice C (split HUD/smoothing/host layout); v21: phone-controller page + local co-op splitscreen; v20: // Spirit convergence spoke + PBR registry expansion (overnight round 28); v19: lighting-rig engine wiring; v18: rig animation blend wiring
+const VERSION = 'v26'; // v26: KayKit CC0 operative GLBs runtime-cached from pinned CDN (offline after first load, procedural fallback before); v25: HUD declutter (voice/privacy/perf in Settings, bottom corners touch-only); v24: visual overhaul (kit instancing/face/sockets/weather spread); v23: Traverse Yard universal tailoring; v22: controller fine-tune slice C (split HUD/smoothing/host layout); v21: phone-controller page + local co-op splitscreen; v20: // Spirit convergence spoke + PBR registry expansion (overnight round 28); v19: lighting-rig engine wiring; v18: rig animation blend wiring
 const SHELL_CACHE = `sleeves-threejs-shell-${VERSION}`;
 const RUNTIME_CACHE = `sleeves-threejs-runtime-${VERSION}`;
 const KNOWN_CACHES = [SHELL_CACHE, RUNTIME_CACHE];
@@ -90,6 +90,20 @@ self.addEventListener('fetch', (event) => {
   // woff2 files are immutable. Other cross-origin hosts (Guild etc.)
   // keep their own caching.
   if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
+    event.respondWith(
+      caches.match(request).then(
+        (cached) => cached || fetch(request).then((response) => put(RUNTIME_CACHE, request, response)),
+      ),
+    );
+    return;
+  }
+  // KayKit CC0 operative models: pinned-commit CDN files are immutable,
+  // so cache-first like the fonts — after the first online load the
+  // animated operatives work offline; before it, the game falls back
+  // to procedural rigs. Only the pinned pack path is cached, no other
+  // cross-origin host.
+  if (url.hostname === 'cdn.jsdelivr.net'
+    && url.pathname.includes('/KayKit-Character-Pack-Adventures-1.0@672074b73ba276876a19e8816ecdc5241817ab47/')) {
     event.respondWith(
       caches.match(request).then(
         (cached) => cached || fetch(request).then((response) => put(RUNTIME_CACHE, request, response)),

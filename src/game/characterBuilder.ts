@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import { CharacterConfig, ElementDomain } from '../types/game';
 import { DOMAINS } from './canon';
 import { modelManager } from './assetLoader';
+import {
+  KaykitAnimator, isKaykitHiddenNode, kaykitModelUrl, kaykitOperative,
+  type KaykitAnimState,
+} from './kaykitOperatives';
 import type { EmotePose, WardrobeVisual } from './wardrobe';
 import {
   blendPoseValue, createAnimationBlend, createBlendWeights, locomotionWeightsInto,
@@ -34,6 +38,10 @@ export interface ArticulatedCharacter {
   outfitMaterials: THREE.MeshStandardMaterial[];
   /** Canon/Character Studio outfit colour, restored by the default outfit. */
   baseOutfitColor: string;
+  /** Set only for KayKit CC0 operative bodies (kaykitOperatives.ts):
+   *  drives the embedded idle/walk/run/jump/combat clips. Null/absent
+   *  for procedural and local-GLB rigs, which pose procedurally. */
+  kaykitAnimator?: KaykitAnimator | null;
 }
 
 export interface RigAnimInput {
@@ -537,7 +545,28 @@ export function createCipherOrbMesh(): THREE.Group {
   return orbGroup;
 }
 
-export async function buildCharacterFromConfig(config: CharacterConfig): Promise<ArticulatedCharacter> {
+/** Reusable operative build options (kaykitOperatives.ts
+ *  OperativeCharacterConfig maps onto these; see operativeCharacter.ts).
+ *  All optional — defaults are the canon Sleeves presentation. */
+export interface OperativeBuildOptions {
+  sleeveSide?: 'left' | 'right';
+  sleeveColorHex?: number;
+  sleeveGlow?: boolean;
+  /** Standing height in metres (default 1.68). */
+  heightM?: number;
+  /** Horizontal bulk multiplier (default 1). */
+  bulk?: number;
+  accessories?: { cape?: boolean; headgear?: boolean; heldProps?: boolean };
+  /** Clothing recolour hex; defaults to the domain colour. */
+  clothingColorHex?: number;
+  /** 0..1 recolour strength over the KayKit atlas (default 0.34). */
+  tintStrength?: number;
+  initialAnimState?: KaykitAnimState;
+}
+
+export async function buildCharacterFromConfig(
+  config: CharacterConfig, options: OperativeBuildOptions = {},
+): Promise<ArticulatedCharacter> {
   if (config.bodyModel === 'procedural-ajaye') {
     const rig = createAjayeRig(
       config.sleeveDomain,
@@ -567,24 +596,84 @@ export async function buildCharacterFromConfig(config: CharacterConfig): Promise
   const outfitMaterials: THREE.MeshStandardMaterial[] = [];
   const outfitTintHex = parseInt(config.outfitColor.replace('#', ''), 16) || 0x3b82f6;
 
-  const loaded = await modelManager.load(config.bodyModel, {
-    tintHex: parseInt(config.outfitColor.replace('#', ''), 16) || 0x3b82f6,
-  });
+  // KayKit CC0 operative bodies resolve to the pinned CDN GLB; every
+  // other bodyModel keeps its local path. Either way a failed/timed-out
+  // load falls back to the procedural rig below (offline-safe).
+  const kaykit = kaykitOperative(config.bodyModel);
+  const modelUrl = kaykit ? kaykitModelUrl(config.bodyModel) : config.bodyModel;
+  const loadedModel = modelUrl
+    ? await modelManager.loadWithAnimations(modelUrl, {
+      tintHex: outfitTintHex,
+      smoothTexture: Boolean(kaykit),
+    })
+    : null;
+  const loaded = loadedModel?.group ?? null;
+  let kaykitAnimator: KaykitAnimator | null = null;
+  let leftForearmBone: THREE.Object3D | null = null;
 
-  if (loaded) {
-    // Normalize height to ~1.68m
-    const box = new THREE.Box3().setFromObject(loaded);
-    const size = box.getSize(new THREE.Vector3());
-    const scaleFactor = size.y > 0.05 ? 1.68 / size.y : 1;
-    loaded.scale.multiplyScalar(scaleFactor);
-    const box2 = new THREE.Box3().setFromObject(loaded);
-    loaded.position.y -= box2.min.y;
+  if (loaded && loadedModel) {
+    if (kaykit) {
+      // Hide the baked held-prop variants (and the signal operative's
+      // pointed hat) so the Sleeves weapon socket reads clean, then
+      // scale by the measured posed height — bind-pose bounds include
+      // the hidden props and would shrink the operative.
+      const acc = options.accessories ?? {};
+      loaded.traverse((obj) => {
+        if (isKaykitHiddenNode(obj.name) && !acc.heldProps) obj.visible = false;
+        // The signal operative's pointed hat stays off for the Sleeves
+        // retheme unless headgear is explicitly requested with props.
+        if (obj.name === 'Mage_Hat' && !(acc.heldProps && acc.headgear)) {
+          obj.visible = false;
+        }
+        if (acc.cape === false && /_Cape$/.test(obj.name)) obj.visible = false;
+        if (acc.headgear === false && /_(Helmet|Hat)$/.test(obj.name)) {
+          obj.visible = false;
+        }
+      });
+      const heightScale = (options.heightM ?? 1.68) / kaykit.nativeHeight;
+      const bulk = options.bulk ?? 1;
+      loaded.scale.set(heightScale * bulk, heightScale, heightScale * bulk);
+      loaded.position.y = 0;
+      const sideSuffix = options.sleeveSide === 'right' ? 'r' : 'l';
+      leftForearmBone = loaded.getObjectByName(`lowerarm${sideSuffix}`)
+        ?? loaded.getObjectByName(`lowerarm.${sideSuffix}`) ?? null;
+      if (loadedModel.animations.length > 0) {
+        kaykitAnimator = new KaykitAnimator(loaded, loadedModel.animations);
+        if (!kaykitAnimator.hasClips) kaykitAnimator = null;
+        else kaykitAnimator.setState(options.initialAnimState ?? 'idle', 0.01);
+      }
+    } else {
+      // Normalize height to ~1.68m
+      const box = new THREE.Box3().setFromObject(loaded);
+      const size = box.getSize(new THREE.Vector3());
+      const scaleFactor = size.y > 0.05 ? 1.68 / size.y : 1;
+      loaded.scale.multiplyScalar(scaleFactor);
+      const box2 = new THREE.Box3().setFromObject(loaded);
+      loaded.position.y -= box2.min.y;
+    }
 
+    const domainTint = new THREE.Color(
+      options.clothingColorHex ?? DOMAINS[config.sleeveDomain].hex);
     loaded.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
         if (mesh.material && !Array.isArray(mesh.material)) {
           const mat = mesh.material as THREE.MeshStandardMaterial;
+          if (kaykit && mat.color) {
+            // Domain recolour over the atlas: a partial multiply keeps
+            // the painted detail while the operative reads Wind/Water/
+            // Earth/Fire (or Kael's Dark) at a glance. A whisper of
+            // domain emissive is the spirit glow; the hit-flash loop
+            // restores it via userData instead of zeroing it.
+            mat.color.copy(new THREE.Color(0xffffff)
+              .lerp(domainTint, options.tintStrength ?? 0.34));
+            if (mat.emissive) {
+              mat.emissive.copy(domainTint);
+              mat.emissiveIntensity = 0.07;
+              mat.userData.baseEmissiveHex = domainTint.getHex();
+              mat.userData.baseEmissiveIntensity = 0.07;
+            }
+          }
           hitMaterials.push(mat);
           // Parts the loader tinted with the outfit colour are the parts
           // a wardrobe outfit may recolour; textured/skin parts keep theirs.
@@ -594,12 +683,18 @@ export async function buildCharacterFromConfig(config: CharacterConfig): Promise
     });
     bodyGroup.add(loaded);
   } else {
-    // Fallback procedural rig if GLB fails
-    return createAjayeRig(config.sleeveDomain);
+    // Fallback procedural rig if GLB fails (incl. KayKit CDN offline),
+    // keeping the configured domain/outfit/skin so identity survives.
+    return createAjayeRig(
+      config.sleeveDomain,
+      parseInt(config.outfitColor.replace('#', ''), 16) || 0x27272a,
+      parseInt(config.skinTone.replace('#', ''), 16) || 0x8d5524,
+    );
   }
 
-  // Attach hair GLB if selected
-  if (config.hairModel && config.hairModel !== 'none' && config.hairModel !== 'procedural-curls') {
+  // Attach hair GLB if selected (KayKit operatives wear their modelled
+  // helmet/hood/cap — a floating hair GLB would clip through it)
+  if (!kaykit && config.hairModel && config.hairModel !== 'none' && config.hairModel !== 'procedural-curls') {
     const hair = await modelManager.load(config.hairModel, { tintHex: 0x18181b });
     if (hair) {
       hair.position.set(0, 1.38, 0);
@@ -610,23 +705,39 @@ export async function buildCharacterFromConfig(config: CharacterConfig): Promise
 
   // Add glowing Left-Forearm Sleeve Band overlay so every fighter/custom char carries a Sleeve!
   const domainInfo = DOMAINS[config.sleeveDomain];
+  const sleeveHex = options.sleeveColorHex ?? domainInfo.hex;
   const sleeveMesh = new THREE.Mesh(
     new THREE.CylinderGeometry(0.085, 0.075, 0.24, 12),
     new THREE.MeshStandardMaterial({
-      color: domainInfo.hex,
-      emissive: domainInfo.emissiveHex,
+      color: sleeveHex,
+      emissive: options.sleeveColorHex ?? domainInfo.emissiveHex,
       emissiveIntensity: 1.0,
       roughness: 0.25,
       metalness: 0.45,
     }),
   );
-  sleeveMesh.position.set(0.32, 0.92, 0.05);
-  sleeveMesh.rotation.z = -0.2;
-  bodyGroup.add(sleeveMesh);
-
-  const sleeveGlowLight = new THREE.PointLight(domainInfo.hex, 0.8, 2.2);
-  sleeveGlowLight.position.set(0.36, 0.94, 0.08);
-  bodyGroup.add(sleeveGlowLight);
+  const sleeveGlowLight = new THREE.PointLight(
+    sleeveHex, options.sleeveGlow === false ? 0 : 0.8, 2.2);
+  if (kaykit && leftForearmBone) {
+    // Canon: Sleeve on the LEFT forearm only — parented to the
+    // lowerarm.l bone so it tracks every clip. The forearm runs along
+    // the bone's local +Y toward wrist.l (0.26 model units), so the
+    // band cylinder needs no extra rotation in bone space; sizes are
+    // in model units and inherit the operative's 1.68m scale.
+    sleeveMesh.geometry.dispose();
+    sleeveMesh.geometry = new THREE.CylinderGeometry(0.105, 0.095, 0.24, 14);
+    sleeveMesh.position.set(0, 0.13, 0);
+    sleeveMesh.castShadow = true;
+    leftForearmBone.add(sleeveMesh);
+    sleeveGlowLight.position.set(0, 0.13, 0.12);
+    leftForearmBone.add(sleeveGlowLight);
+  } else {
+    sleeveMesh.position.set(0.32, 0.92, 0.05);
+    sleeveMesh.rotation.z = -0.2;
+    bodyGroup.add(sleeveMesh);
+    sleeveGlowLight.position.set(0.36, 0.94, 0.08);
+    bodyGroup.add(sleeveGlowLight);
+  }
 
   weaponAnchor.name = 'socket-right-hand';
   weaponAnchor.position.set(-0.34, 0.96, 0.24);
@@ -664,6 +775,7 @@ export async function buildCharacterFromConfig(config: CharacterConfig): Promise
         hitMaterials,
         outfitMaterials,
         baseOutfitColor: config.outfitColor,
+        kaykitAnimator,
       },
       config.weaponModel,
     );
@@ -691,6 +803,7 @@ export async function buildCharacterFromConfig(config: CharacterConfig): Promise
     hitMaterials,
     outfitMaterials,
     baseOutfitColor: config.outfitColor,
+    kaykitAnimator,
   };
 }
 
@@ -1009,6 +1122,11 @@ export function animateCharacterRig(rig: ArticulatedCharacter, anim: RigAnimInpu
       if (flash) {
         mat.emissive.setHex(0xffffff);
         mat.emissiveIntensity = 0.55;
+      } else if (typeof mat.userData.baseEmissiveHex === 'number') {
+        // KayKit domain spirit-glow survives the flash.
+        mat.emissive.setHex(mat.userData.baseEmissiveHex as number);
+        mat.emissiveIntensity =
+          (mat.userData.baseEmissiveIntensity as number | undefined) ?? 0;
       } else if (mat.color && mat.color.getHex() !== 0x38bdf8) {
         mat.emissiveIntensity = 0;
       }
@@ -1034,13 +1152,32 @@ export function animateCharacterRig(rig: ArticulatedCharacter, anim: RigAnimInpu
   if (!rig.isProcedural) {
     const moving = anim.speed > 0.25;
     const strideFreq = blendPoseValue(blendState.loco, STRIDE_FREQ_MODEL);
-    const bob = anim.isClimbing
+    // KayKit operative: the embedded clips carry the pose, so drive the
+    // mixer from the same state inputs and mute the procedural bob/yaw
+    // below that would double up with clip motion.
+    const kaykit = rig.kaykitAnimator ?? null;
+    if (kaykit) {
+      const clipState: KaykitAnimState = anim.hitFlashTimer > 0 ? 'hit'
+        : anim.attackTimer > 0 ? 'attack'
+        : anim.castTimer > 0 ? 'cast'
+        : anim.isBlocking ? 'block'
+        : anim.isSliding || anim.isVaulting ? 'dodge'
+        : anim.isClimbing || anim.isLedgeHanging || anim.isGliding
+          || !anim.isGrounded ? 'jump'
+        : blendState.loco.run >= blendState.loco.walk
+          && blendState.loco.run >= blendState.loco.idle && moving ? 'run'
+        : moving ? 'walk' : 'idle';
+      kaykit.setState(clipState, anim.reducedMotion ? 0.05 : 0.18);
+      kaykit.update(dt, anim.speed);
+    }
+    const bobScale = kaykit ? 0.25 : 1;
+    const bob = (anim.isClimbing
       ? Math.sin(anim.elapsed * 11) * 0.08
       : moving && anim.isGrounded && !anim.isSliding
         ? Math.abs(Math.sin(anim.elapsed * strideFreq)) * 0.075
         : !anim.isGrounded && !anim.isGliding
           ? 0.06
-          : Math.sin(anim.elapsed * 2.4) * 0.018;
+          : Math.sin(anim.elapsed * 2.4) * 0.018) * bobScale;
     const crouchDrop = anim.isCrouching || anim.isBlocking ? -0.22 : 0;
     const slideDrop = anim.isSliding ? -0.42 : crouchDrop;
     rig.bodyGroup.position.y = THREE.MathUtils.damp(rig.bodyGroup.position.y, bob + slideDrop, 14, dt);
@@ -1055,20 +1192,22 @@ export function animateCharacterRig(rig: ArticulatedCharacter, anim: RigAnimInpu
 
     if (isHeavySpin) {
       rig.bodyGroup.rotation.y += dt * (anim.fightMove === 'super' ? 14 : 18);
-    } else if (isAttacking && !isGunShot) {
+    } else if (isAttacking && !isGunShot && !kaykit) {
       const slashDir = anim.fightMove === 'mp' || step % 2 === 0 ? -0.48 : 0.44;
       rig.bodyGroup.rotation.y = THREE.MathUtils.damp(rig.bodyGroup.rotation.y, slashDir * (0.6 + 0.4 * Math.abs(swing)), 18, dt);
-    } else if (anim.castTimer > 0) {
+    } else if (anim.castTimer > 0 && !kaykit) {
       rig.bodyGroup.rotation.y = THREE.MathUtils.damp(rig.bodyGroup.rotation.y, -0.32, 14, dt);
-    } else if (anim.isBlocking) {
+    } else if (anim.isBlocking && !kaykit) {
       rig.bodyGroup.rotation.y = THREE.MathUtils.damp(rig.bodyGroup.rotation.y, -0.36, 12, dt);
-    } else if (moving && anim.isGrounded) {
+    } else if (moving && anim.isGrounded && !kaykit) {
       rig.bodyGroup.rotation.y = THREE.MathUtils.damp(rig.bodyGroup.rotation.y, Math.sin(anim.elapsed * strideFreq) * 0.07, 10, dt);
     } else {
       rig.bodyGroup.rotation.y = THREE.MathUtils.damp(rig.bodyGroup.rotation.y, 0, 12, dt);
     }
 
-    const targetLungeZ = isAttacking && !isGunShot
+    const targetLungeZ = kaykit && !isGunShot
+      ? 0
+      : isAttacking && !isGunShot
       ? 0.22
       : isGunShot
         ? -0.09 * Math.abs(swing)

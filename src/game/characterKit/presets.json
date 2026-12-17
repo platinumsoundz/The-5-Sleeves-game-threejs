@@ -1,0 +1,701 @@
+{
+  "schemaVersion": 1,
+  "presets": {
+    "ajaye": {
+      "schemaVersion": 1,
+      "id": "ajaye",
+      "name": "Ajaye",
+      "selectable": false,
+      "nonCanon": false,
+      "body": "rogue",
+      "proportions": {
+        "height": 1,
+        "build": 1,
+        "headScale": 1
+      },
+      "colours": {
+        "skin": "#8a5a3b",
+        "hair": "#14100c",
+        "eyes": "#2a1c10"
+      },
+      "hairStyle": "short",
+      "clothing": {
+        "top": "#274b8f",
+        "bottom": "#1d2436",
+        "boots": "#2a2a2e",
+        "gloves": "#333333",
+        "hood": "#39445c",
+        "cape": "#f2efff",
+        "showHood": false,
+        "showCape": true,
+        "showGloves": true
+      },
+      "domain": "spirit",
+      "sleeve": {
+        "side": "left",
+        "colour": "#2f7fd0",
+        "altColour": "#b9a7ff",
+        "glow": 1,
+        "moduleElement": "cipher"
+      },
+      "accessories": {
+        "weapon": "sword-1h",
+        "shield": "none",
+        "backpack": "lantern",
+        "hat": "none"
+      },
+      "facePreset": "determined",
+      "voiceBarkSet": "ajaye",
+      "animations": {
+        "idle": "Idle",
+        "walk": "Walking_A",
+        "run": "Running_A",
+        "sprint": "Running_B",
+        "jump": "Jump_Full_Short",
+        "crouch": "Sit_Floor_Idle",
+        "attack": "1H_Melee_Attack_Slice_Horizontal",
+        "hit": "Hit_A",
+        "death": "Death_A",
+        "emote": "Cheer"
+      }
+    },
+    "korb": {
+      "schemaVersion": 1,
+      "id": "korb",
+      "name": "Korb",
+      "selectable": false,
+      "nonCanon": false,
+      "body": "barbarian",
+      "proportions": {
+        "height": 1.08,
+        "build": 1.18,
+        "headScale": 0.96
+      },
+      "colours": {
+        "skin": "#a06a42",
+        "hair": "#1c1410",
+        "eyes": "#241708"
+      },
+      "hairStyle": "mohawk",
+      "clothing": {
+        "top": "#6b4a2a",
+        "bottom": "#4a3826",
+        "boots": "#3a2a1a",
+        "gloves": "#333333",
+        "hood": "#39445c",
+        "cape": "#c08a3e",
+        "showHood": false,
+        "showCape": true,
+        "showGloves": true
+      },
+      "domain": "earth",
+      "sleeve": {
+        "side": "left",
+        "colour": "#c08a3e",
+        "altColour": null,
+        "glow": 0.8,
+        "moduleElement": "earth"
+      },
+      "accessories": {
+        "weapon": "axe-1h",
+        "shield": "shield-round",
+        "backpack": "none",
+        "hat": "none"
+      },
+      "facePreset": "stern",
+      "voiceBarkSet": "korb",
+      "animations": {
+        "idle": "Idle",
+        "walk": "Walking_A",
+        "run": "Running_A",
+        "sprint": "Running_B",
+        "jump": "Jump_Full_Short",
+        "crouch": "Sit_Floor_Idle",
+        "attack": "1H_Melee_Attack_Slice_Horizontal",
+        "hit": "Hit_A",
+        "death": "Death_A",
+        "emote": "Cheer"
+      }
+    },
+    "ella": {
+      "schemaVersion": 1,
+      "id": "ella",
+      "name": "Ella",
+      "selectable": false,
+      "nonCanon": false,
+      "body": "rogue",
+      "proportions": {
+        "height": 0.97,
+        "build": 0.92,
+        "headScale": 1.02
+      },
+      "colours": {
+        "skin": "#e0b08c",
+        "hair": "#7a3b1e",
+        "eyes": "#2e5a34"
+      },
+      "hairStyle": "long",
+      "clothing": {
+        "top": "#2f6b45",
+        "bottom": "#33413a",
+        "boots": "#4a3524",
+        "gloves": "#333333",
+        "hood": "#27573a",
+        "cape": "#2c3550",
+        "showHood": false,
+        "showCape": false,
+        "showGloves": true
+      },
+      "domain": "wind",
+      "sleeve": {
+        "side": "left",
+        "colour": "#3fae5a",
+        "altColour": null,
+        "glow": 0.85,
+        "moduleElement": "wind"
+      },
+      "accessories": {
+        "weapon": "dagger",
+        "shield": "none",
+        "backpack": "quiver",
+        "hat": "none"
+      },
+      "facePreset": "cheerful",
+      "voiceBarkSet": "ella",
+      "animations": {
+        "idle": "Idle",
+        "walk": "Walking_A",
+        "run": "Running_A",
+        "sprint": "Running_B",
+        "jump": "Jump_Full_Short",
+        "crouch": "Sit_Floor_Idle",
+        "attack": "1H_Melee_Attack_Slice_Horizontal",
+        "hit": "Hit_A",
+        "death": "Death_A",
+        "emote": "Cheer"
+      }
+    },
+    "oscar": {
+      "schemaVersion": 1,
+      "id": "oscar",
+      "name": "Oscar",
+      "selectable": false,
+      "nonCanon": false,
+      "body": "knight",
+      "proportions": {
+        "height": 1.03,
+        "build": 1.06,
+        "headScale": 1
+      },
+      "colours": {
+        "skin": "#d9a878",
+        "hair": "#3a2415",
+        "eyes": "#4a2c14"
+      },
+      "hairStyle": "short",
+      "clothing": {
+        "top": "#8f3524",
+        "bottom": "#3c3230",
+        "boots": "#33241c",
+        "gloves": "#333333",
+        "hood": "#39445c",
+        "cape": "#d04a2f",
+        "showHood": false,
+        "showCape": true,
+        "showGloves": true
+      },
+      "domain": "fire",
+      "sleeve": {
+        "side": "left",
+        "colour": "#d04a2f",
+        "altColour": null,
+        "glow": 0.85,
+        "moduleElement": "fire"
+      },
+      "accessories": {
+        "weapon": "sword-1h",
+        "shield": "shield-badge",
+        "backpack": "none",
+        "hat": "none"
+      },
+      "facePreset": "determined",
+      "voiceBarkSet": "oscar",
+      "animations": {
+        "idle": "Idle",
+        "walk": "Walking_A",
+        "run": "Running_A",
+        "sprint": "Running_B",
+        "jump": "Jump_Full_Short",
+        "crouch": "Sit_Floor_Idle",
+        "attack": "1H_Melee_Attack_Slice_Horizontal",
+        "hit": "Hit_A",
+        "death": "Death_A",
+        "emote": "Cheer"
+      }
+    },
+    "reegan": {
+      "schemaVersion": 1,
+      "id": "reegan",
+      "name": "Reegan",
+      "selectable": false,
+      "nonCanon": false,
+      "body": "rogue-hooded",
+      "proportions": {
+        "height": 1,
+        "build": 0.95,
+        "headScale": 1
+      },
+      "colours": {
+        "skin": "#b57a52",
+        "hair": "#101418",
+        "eyes": "#1e3a5a"
+      },
+      "hairStyle": "hooded",
+      "clothing": {
+        "top": "#24507e",
+        "bottom": "#26303e",
+        "boots": "#2c2622",
+        "gloves": "#333333",
+        "hood": "#1d4268",
+        "cape": "#2c3550",
+        "showHood": true,
+        "showCape": false,
+        "showGloves": true
+      },
+      "domain": "water",
+      "sleeve": {
+        "side": "left",
+        "colour": "#2f7fd0",
+        "altColour": null,
+        "glow": 0.85,
+        "moduleElement": "water"
+      },
+      "accessories": {
+        "weapon": "crossbow-1h",
+        "shield": "none",
+        "backpack": "quiver",
+        "hat": "none"
+      },
+      "facePreset": "neutral",
+      "voiceBarkSet": "reegan",
+      "animations": {
+        "idle": "Idle",
+        "walk": "Walking_A",
+        "run": "Running_A",
+        "sprint": "Running_B",
+        "jump": "Jump_Full_Short",
+        "crouch": "Sit_Floor_Idle",
+        "attack": "1H_Melee_Attack_Slice_Horizontal",
+        "hit": "Hit_A",
+        "death": "Death_A",
+        "emote": "Cheer"
+      }
+    },
+    "sensei": {
+      "schemaVersion": 1,
+      "id": "sensei",
+      "name": "Sensei",
+      "selectable": false,
+      "nonCanon": false,
+      "body": "knight",
+      "proportions": {
+        "height": 1.02,
+        "build": 0.98,
+        "headScale": 1
+      },
+      "colours": {
+        "skin": "#c99a72",
+        "hair": "#d8d4cc",
+        "eyes": "#3a3a3a"
+      },
+      "hairStyle": "bun",
+      "clothing": {
+        "top": "#f0ece2",
+        "bottom": "#ddd6c6",
+        "boots": "#6b5a44",
+        "gloves": "#333333",
+        "hood": "#39445c",
+        "cape": "#e8e4ff",
+        "showHood": false,
+        "showCape": true,
+        "showGloves": true
+      },
+      "domain": "spirit",
+      "sleeve": {
+        "side": "left",
+        "colour": "#e8e4ff",
+        "altColour": "#b9a7ff",
+        "glow": 0.6,
+        "moduleElement": "spirit"
+      },
+      "accessories": {
+        "weapon": "none",
+        "shield": "none",
+        "backpack": "none",
+        "hat": "none"
+      },
+      "facePreset": "stern",
+      "voiceBarkSet": "sensei",
+      "animations": {
+        "idle": "Idle",
+        "walk": "Walking_A",
+        "run": "Running_A",
+        "sprint": "Running_B",
+        "jump": "Jump_Full_Short",
+        "crouch": "Sit_Floor_Idle",
+        "attack": "1H_Melee_Attack_Slice_Horizontal",
+        "hit": "Hit_A",
+        "death": "Death_A",
+        "emote": "Cheer"
+      }
+    },
+    "lex": {
+      "schemaVersion": 1,
+      "id": "lex",
+      "name": "Lex",
+      "selectable": false,
+      "nonCanon": false,
+      "body": "rogue",
+      "proportions": {
+        "height": 1.01,
+        "build": 0.94,
+        "headScale": 1.01
+      },
+      "colours": {
+        "skin": "#e8c39c",
+        "hair": "#c8a24a",
+        "eyes": "#3a5a7a"
+      },
+      "hairStyle": "short",
+      "clothing": {
+        "top": "#3a5a4a",
+        "bottom": "#2e3a34",
+        "boots": "#3a2e22",
+        "gloves": "#333333",
+        "hood": "#39445c",
+        "cape": "#2c3550",
+        "showHood": false,
+        "showCape": false,
+        "showGloves": true
+      },
+      "domain": "wind",
+      "sleeve": {
+        "side": "left",
+        "colour": "#3fae5a",
+        "altColour": null,
+        "glow": 0.75,
+        "moduleElement": "wind"
+      },
+      "accessories": {
+        "weapon": "dagger",
+        "shield": "none",
+        "backpack": "pack-small",
+        "hat": "none"
+      },
+      "facePreset": "cheerful",
+      "voiceBarkSet": "lex",
+      "animations": {
+        "idle": "Idle",
+        "walk": "Walking_A",
+        "run": "Running_A",
+        "sprint": "Running_B",
+        "jump": "Jump_Full_Short",
+        "crouch": "Sit_Floor_Idle",
+        "attack": "1H_Melee_Attack_Slice_Horizontal",
+        "hit": "Hit_A",
+        "death": "Death_A",
+        "emote": "Cheer"
+      }
+    },
+    "kael": {
+      "schemaVersion": 1,
+      "id": "kael",
+      "name": "Kael",
+      "selectable": false,
+      "nonCanon": true,
+      "body": "rogue-hooded",
+      "proportions": {
+        "height": 1.05,
+        "build": 1,
+        "headScale": 0.98
+      },
+      "colours": {
+        "skin": "#9a7a68",
+        "hair": "#0c0a10",
+        "eyes": "#7a1e2e"
+      },
+      "hairStyle": "hooded",
+      "clothing": {
+        "top": "#17121f",
+        "bottom": "#120e18",
+        "boots": "#0e0b12",
+        "gloves": "#333333",
+        "hood": "#1e1628",
+        "cape": "#241a33",
+        "showHood": true,
+        "showCape": true,
+        "showGloves": true
+      },
+      "domain": "dark",
+      "sleeve": {
+        "side": "left",
+        "colour": "#3a1e5a",
+        "altColour": "#7a1e2e",
+        "glow": 1,
+        "moduleElement": "dark"
+      },
+      "accessories": {
+        "weapon": "sword-1h",
+        "shield": "none",
+        "backpack": "none",
+        "hat": "none"
+      },
+      "facePreset": "masked",
+      "voiceBarkSet": "kael",
+      "animations": {
+        "idle": "Idle",
+        "walk": "Walking_A",
+        "run": "Running_A",
+        "sprint": "Running_B",
+        "jump": "Jump_Full_Short",
+        "crouch": "Sit_Floor_Idle",
+        "attack": "1H_Melee_Attack_Slice_Horizontal",
+        "hit": "Hit_A",
+        "death": "Death_A",
+        "emote": "Cheer"
+      }
+    },
+    "operative-wind": {
+      "schemaVersion": 1,
+      "id": "operative-wind",
+      "name": "Wind Operative",
+      "selectable": true,
+      "nonCanon": false,
+      "body": "rogue",
+      "proportions": {
+        "height": 1,
+        "build": 1,
+        "headScale": 1
+      },
+      "colours": {
+        "skin": "#c98d64",
+        "hair": "#2b2118",
+        "eyes": "#3a2a1a"
+      },
+      "hairStyle": "short",
+      "clothing": {
+        "top": "#2f6b45",
+        "bottom": "#2e3444",
+        "boots": "#4a3524",
+        "gloves": "#333333",
+        "hood": "#27573a",
+        "cape": "#2c3550",
+        "showHood": false,
+        "showCape": false,
+        "showGloves": true
+      },
+      "domain": "wind",
+      "sleeve": {
+        "side": "left",
+        "colour": "#3fae5a",
+        "altColour": null,
+        "glow": 0.7,
+        "moduleElement": "wind"
+      },
+      "accessories": {
+        "weapon": "none",
+        "shield": "none",
+        "backpack": "none",
+        "hat": "none"
+      },
+      "facePreset": "determined",
+      "voiceBarkSet": "operative-generic",
+      "animations": {
+        "idle": "Idle",
+        "walk": "Walking_A",
+        "run": "Running_A",
+        "sprint": "Running_B",
+        "jump": "Jump_Full_Short",
+        "crouch": "Sit_Floor_Idle",
+        "attack": "1H_Melee_Attack_Slice_Horizontal",
+        "hit": "Hit_A",
+        "death": "Death_A",
+        "emote": "Cheer"
+      }
+    },
+    "operative-water": {
+      "schemaVersion": 1,
+      "id": "operative-water",
+      "name": "Water Operative",
+      "selectable": true,
+      "nonCanon": false,
+      "body": "rogue",
+      "proportions": {
+        "height": 1,
+        "build": 1,
+        "headScale": 1
+      },
+      "colours": {
+        "skin": "#c98d64",
+        "hair": "#2b2118",
+        "eyes": "#3a2a1a"
+      },
+      "hairStyle": "short",
+      "clothing": {
+        "top": "#24507e",
+        "bottom": "#2e3444",
+        "boots": "#4a3524",
+        "gloves": "#333333",
+        "hood": "#1d4268",
+        "cape": "#2c3550",
+        "showHood": false,
+        "showCape": false,
+        "showGloves": true
+      },
+      "domain": "water",
+      "sleeve": {
+        "side": "left",
+        "colour": "#2f7fd0",
+        "altColour": null,
+        "glow": 0.7,
+        "moduleElement": "water"
+      },
+      "accessories": {
+        "weapon": "none",
+        "shield": "none",
+        "backpack": "none",
+        "hat": "none"
+      },
+      "facePreset": "determined",
+      "voiceBarkSet": "operative-generic",
+      "animations": {
+        "idle": "Idle",
+        "walk": "Walking_A",
+        "run": "Running_A",
+        "sprint": "Running_B",
+        "jump": "Jump_Full_Short",
+        "crouch": "Sit_Floor_Idle",
+        "attack": "1H_Melee_Attack_Slice_Horizontal",
+        "hit": "Hit_A",
+        "death": "Death_A",
+        "emote": "Cheer"
+      }
+    },
+    "operative-earth": {
+      "schemaVersion": 1,
+      "id": "operative-earth",
+      "name": "Earth Operative",
+      "selectable": true,
+      "nonCanon": false,
+      "body": "rogue",
+      "proportions": {
+        "height": 1,
+        "build": 1,
+        "headScale": 1
+      },
+      "colours": {
+        "skin": "#c98d64",
+        "hair": "#2b2118",
+        "eyes": "#3a2a1a"
+      },
+      "hairStyle": "short",
+      "clothing": {
+        "top": "#7a5a30",
+        "bottom": "#2e3444",
+        "boots": "#4a3524",
+        "gloves": "#333333",
+        "hood": "#644a28",
+        "cape": "#2c3550",
+        "showHood": false,
+        "showCape": false,
+        "showGloves": true
+      },
+      "domain": "earth",
+      "sleeve": {
+        "side": "left",
+        "colour": "#c08a3e",
+        "altColour": null,
+        "glow": 0.7,
+        "moduleElement": "earth"
+      },
+      "accessories": {
+        "weapon": "none",
+        "shield": "none",
+        "backpack": "none",
+        "hat": "none"
+      },
+      "facePreset": "determined",
+      "voiceBarkSet": "operative-generic",
+      "animations": {
+        "idle": "Idle",
+        "walk": "Walking_A",
+        "run": "Running_A",
+        "sprint": "Running_B",
+        "jump": "Jump_Full_Short",
+        "crouch": "Sit_Floor_Idle",
+        "attack": "1H_Melee_Attack_Slice_Horizontal",
+        "hit": "Hit_A",
+        "death": "Death_A",
+        "emote": "Cheer"
+      }
+    },
+    "operative-fire": {
+      "schemaVersion": 1,
+      "id": "operative-fire",
+      "name": "Fire Operative",
+      "selectable": true,
+      "nonCanon": false,
+      "body": "rogue",
+      "proportions": {
+        "height": 1,
+        "build": 1,
+        "headScale": 1
+      },
+      "colours": {
+        "skin": "#c98d64",
+        "hair": "#2b2118",
+        "eyes": "#3a2a1a"
+      },
+      "hairStyle": "short",
+      "clothing": {
+        "top": "#8f3524",
+        "bottom": "#2e3444",
+        "boots": "#4a3524",
+        "gloves": "#333333",
+        "hood": "#74301f",
+        "cape": "#2c3550",
+        "showHood": false,
+        "showCape": false,
+        "showGloves": true
+      },
+      "domain": "fire",
+      "sleeve": {
+        "side": "left",
+        "colour": "#d04a2f",
+        "altColour": null,
+        "glow": 0.7,
+        "moduleElement": "fire"
+      },
+      "accessories": {
+        "weapon": "none",
+        "shield": "none",
+        "backpack": "none",
+        "hat": "none"
+      },
+      "facePreset": "determined",
+      "voiceBarkSet": "operative-generic",
+      "animations": {
+        "idle": "Idle",
+        "walk": "Walking_A",
+        "run": "Running_A",
+        "sprint": "Running_B",
+        "jump": "Jump_Full_Short",
+        "crouch": "Sit_Floor_Idle",
+        "attack": "1H_Melee_Attack_Slice_Horizontal",
+        "hit": "Hit_A",
+        "death": "Death_A",
+        "emote": "Cheer"
+      }
+    }
+  }
+}

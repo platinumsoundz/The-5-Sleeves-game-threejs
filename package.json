@@ -97,7 +97,8 @@
     "check:traverse-yard": "node scripts/check-traverse-yard.mjs",
     "check:splitscreen-controllers": "node scripts/check-splitscreen-controllers.mjs",
     "check:phone-controller-layout": "node scripts/check-phone-controller-layout.mjs",
-    "check:visual-overhaul": "node scripts/check-visual-overhaul.mjs"
+    "check:visual-overhaul": "node scripts/check-visual-overhaul.mjs",
+    "check:kaykit-operatives": "node scripts/check-kaykit-operatives.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.475.0",

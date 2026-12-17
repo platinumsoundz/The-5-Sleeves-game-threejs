@@ -255,7 +255,11 @@ for (const needle of [
 ]) {
   check(sw.includes(needle), `sw.js wires ${needle}`);
 }
-check(!sw.includes('cdn.jsdelivr') && !sw.includes('unpkg'),
+// No donor CDN engine (Vite bundles Three.js); the only jsDelivr use is
+// runtime-caching the pinned KayKit CC0 operative GLBs (not precached).
+check(!sw.includes('unpkg')
+  && (sw.match(/cdn\.jsdelivr\.net/g) ?? []).length === 1
+  && sw.includes('KayKit-Character-Pack-Adventures-1.0@672074b'),
   'sw.js precaches no donor CDN engine (Vite bundles Three.js)');
 // index.html lives at the repo root (Vite emits dist/index.html); the rest
 // are public/ files copied verbatim next to sw.js in dist/.

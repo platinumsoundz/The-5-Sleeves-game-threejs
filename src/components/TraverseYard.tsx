@@ -521,7 +521,13 @@ export const TraverseYard: React.FC<TraverseYardProps> = ({
     const mount = mountRef.current;
     if (!mount) return undefined;
     const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    // Match the main engine's colour pipeline (ACES + sRGB) so the yard
+    // does not read washed-out beside the story world; pixel ratio is
+    // capped like the engine governor's balanced tier.
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.setPixelRatio(Math.min(1.75, window.devicePixelRatio || 1));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     mount.appendChild(renderer.domElement);
