@@ -99,7 +99,9 @@
     "check:phone-controller-layout": "node scripts/check-phone-controller-layout.mjs",
     "check:visual-overhaul": "node scripts/check-visual-overhaul.mjs",
     "check:kaykit-operatives": "node scripts/check-kaykit-operatives.mjs",
-    "check:kaykit-environment": "node scripts/check-kaykit-environment.mjs"
+    "check:kaykit-environment": "node scripts/check-kaykit-environment.mjs",
+    "check:realistic-animation": "node scripts/check-realistic-animation.mjs",
+    "check:realistic-cast": "node scripts/check-realistic-cast.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.475.0",

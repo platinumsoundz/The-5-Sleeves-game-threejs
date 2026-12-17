@@ -1850,6 +1850,8 @@ export class FiveSleevesEngine {
         isGliding: ctrl.isGliding,
         isSliding: ctrl.isSliding,
         isVaulting: ctrl.vaultTimer > 0,
+        isSprinting: sprinting,
+        verticalSpeed: ctrl.velocity.y,
         wallSide: ctrl.wallSide,
         attackTimer: guest.attackTimer,
         castTimer: guest.castTimer,
@@ -7838,8 +7840,7 @@ export class FiveSleevesEngine {
       animateCharacterRig(
         this.playerRig,
         {
-          // Seated rider: no run cycle while mounted (pose applied below).
-          speed: this.mountedMount ? 0 : horizSpeed,
+          speed: horizSpeed,
           isGrounded: this.controller.isGrounded,
           isWallRunning: this.controller.gluedToWall,
           isClimbing: this.controller.isClimbing,
@@ -7847,6 +7848,12 @@ export class FiveSleevesEngine {
           isGliding: this.controller.isGliding,
           isSliding: this.controller.isSliding,
           isVaulting: this.controller.vaultTimer > 0,
+          isSprinting: wantsSprint && horizSpeed > 1.2,
+          isRiding: Boolean(this.mountedMount),
+          isSeated: Boolean(this.activeVehicle),
+          isSwimming: terrainSample.swimmable && !this.activeVehicle
+            && !this.mountedMount,
+          verticalSpeed: this.controller.velocity.y,
           wallSide: this.controller.wallSide,
           attackTimer: this.playerAttackTimer,
           castTimer: this.playerCastTimer,
@@ -8708,6 +8715,7 @@ export class FiveSleevesEngine {
         castTimer: this.f1CastTimer,
         isBlocking: this.f1Blocking,
         isCrouching: this.f1Crouching,
+        verticalSpeed: this.fighter1Vel.y,
         fightMove: this.f1AttackTimer > 0 ? this.f1FightMove : null,
         hitFlashTimer: this.f1HitFlash,
         elapsed,
@@ -8727,6 +8735,7 @@ export class FiveSleevesEngine {
         castTimer: this.f2CastTimer,
         isBlocking: this.f2Blocking,
         isCrouching: this.f2Crouching,
+        verticalSpeed: this.fighter2Vel.y,
         fightMove: this.f2AttackTimer > 0 ? this.f2FightMove : null,
         hitFlashTimer: this.f2HitFlash,
         elapsed,

@@ -8,7 +8,7 @@ import {
 } from './kaykitOperatives';
 import {
   RealisticAnimator, isRealisticBodyModel, loadRealisticCharacter,
-  type RealisticAnimState,
+  resolveRealisticAnimState,
 } from './realisticCharacters';
 import type { EmotePose, WardrobeVisual } from './wardrobe';
 import {
@@ -66,6 +66,12 @@ export interface RigAnimInput {
   comboStyle?: 'unarmed' | 'katana' | 'bo-staff' | 'blunt-maul' | 'gun';
   fightMove?: 'lp' | 'mp' | 'hp' | 'lk' | 'mk' | 'hk' | 'throw' | 'special' | 'super' | null;
   isCrouching?: boolean;
+  isSprinting?: boolean;
+  isRiding?: boolean;
+  isSeated?: boolean;
+  isSwimming?: boolean;
+  isAiming?: boolean;
+  verticalSpeed?: number;
   isBlocking: boolean;
   hitFlashTimer: number;
   elapsed: number;
@@ -1197,17 +1203,36 @@ export function animateCharacterRig(rig: ArticulatedCharacter, anim: RigAnimInpu
     }
     const realisticAnim = rig.realisticAnimator ?? null;
     if (realisticAnim) {
-      const st: RealisticAnimState = anim.hitFlashTimer > 0 ? 'hit'
-        : anim.attackTimer > 0 ? 'attack'
-        : anim.castTimer > 0 ? 'cast'
-        : anim.isBlocking ? 'block'
-        : anim.isSliding || anim.isVaulting ? 'dodge'
-        : anim.isClimbing || anim.isLedgeHanging || anim.isGliding
-          || !anim.isGrounded ? 'jump'
-        : moving && anim.speed > 4.5 ? 'run'
-        : moving ? 'walk' : 'idle';
-      realisticAnim.setState(st);
-      realisticAnim.update(dt, anim.speed);
+      // Full shared movement set (realisticCharacters.ts): sprint,
+      // crouch, climb/ledge/glide/slide/vault/wall-run, swim, ride,
+      // sit, fall/land and combo/kick/throw/cast/block/hit poses.
+      const input = {
+        speed: anim.speed,
+        grounded: anim.isGrounded,
+        sprinting: anim.isSprinting,
+        crouching: anim.isCrouching,
+        climbing: anim.isClimbing,
+        ledgeHanging: anim.isLedgeHanging,
+        gliding: anim.isGliding,
+        sliding: anim.isSliding,
+        vaulting: anim.isVaulting,
+        wallRunning: anim.isWallRunning,
+        wallSide: anim.wallSide,
+        swimming: anim.isSwimming,
+        mounted: anim.isRiding,
+        seated: anim.isSeated,
+        aiming: anim.isAiming,
+        verticalSpeed: anim.verticalSpeed,
+        attackAnim: anim.attackTimer,
+        castAnim: anim.castTimer,
+        blockActive: anim.isBlocking,
+        hitAnim: anim.hitFlashTimer,
+        comboStep: anim.comboStep,
+        fightMove: anim.fightMove,
+        reducedMotion: anim.reducedMotion,
+      };
+      realisticAnim.setState(resolveRealisticAnimState(input), input);
+      realisticAnim.update(dt, anim.speed, input);
     }
     const bobScale = kaykit || realisticAnim ? 0.25 : 1;
     const bob = (anim.isClimbing
@@ -1217,8 +1242,9 @@ export function animateCharacterRig(rig: ArticulatedCharacter, anim: RigAnimInpu
         : !anim.isGrounded && !anim.isGliding
           ? 0.06
           : Math.sin(anim.elapsed * 2.4) * 0.018) * bobScale;
-    const crouchDrop = anim.isCrouching || anim.isBlocking ? -0.22 : 0;
-    const slideDrop = anim.isSliding ? -0.42 : crouchDrop;
+    const crouchDrop = realisticAnim ? 0
+      : anim.isCrouching || anim.isBlocking ? -0.22 : 0;
+    const slideDrop = realisticAnim ? 0 : anim.isSliding ? -0.42 : crouchDrop;
     rig.bodyGroup.position.y = THREE.MathUtils.damp(rig.bodyGroup.position.y, bob + slideDrop, 14, dt);
 
     const style = anim.comboStyle ?? 'unarmed';
@@ -1256,11 +1282,11 @@ export function animateCharacterRig(rig: ArticulatedCharacter, anim: RigAnimInpu
     rig.bodyGroup.position.z = THREE.MathUtils.damp(rig.bodyGroup.position.z, targetLungeZ, 18, dt);
 
     const targetTiltX = anim.isSliding
-      ? -0.68
+      ? (realisticAnim ? -0.35 : -0.68)
       : anim.isGliding
-        ? 0.3
+        ? (realisticAnim ? 0.18 : 0.3)
         : anim.isVaulting
-          ? 0.65
+          ? (realisticAnim ? 0.35 : 0.65)
           : !anim.isGrounded
             ? 0.16
             : isGunShot

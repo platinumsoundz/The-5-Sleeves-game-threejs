@@ -72,3 +72,16 @@ bob/sway, arm swing + adduction, foot toe-off, timed jump/attack.
 Verified numerically in Three.js on all 20 GLBs (head/foot bone
 heights, foot swing 0.80-1.01m, hand swing 0.32-0.37m across
 idle/walk/run/jump/attack/block). Not playtested on device yet.
+
+## Shared animation set (2026-12-17, fluid movement)
+
+One `RealisticAnimator` in `realisticCharacters.ts` (identical file in
+Three.js + Multiverse) drives all 20 bodies: idle/walk/run/sprint,
+crouch/crouch-walk, jump/fall/land-absorb, climb, ledge hang, glide,
+slide, vault, wall-run, swim, ride (mount), sit (vehicle/BMX/chair),
+dodge/dash, attack combo variants/kick/throw/cast/aim/block/hit/emote.
+Poses are slerp-blended targets at per-state rates; stride/climb/swim
+phase follows real speed. `resolveRealisticAnimState` maps the rich
+movement input both games compute to one state — no dead states, no
+dropped crouch/climb/glide/ride fields. Guard:
+`scripts/check-realistic-animation.mjs`.
