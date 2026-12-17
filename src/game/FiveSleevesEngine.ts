@@ -259,9 +259,11 @@ import {
 import {
   DEFAULT_SLOTS, P2_ATTACK_DAMAGE, P2_CAST_DAMAGE, P2_CAST_ENERGY_COST,
   SLOT_ELEMENT_COLOURS, activeGuestCount, activeGuests, awaitingRejoinSlots,
-  freshP2Vitals, glViewport, localPlayerCount, sanitiseSlotsState,
+  createPadSmoother, freshP2Vitals, glViewport, localPlayerCount,
+  sanitiseSlotsState,
   splitActive, splitGeometry, splitQuality, tickP2Vitals,
-  type ControllerSlotsState, type P2Vitals, type SlotIndex, type SplitGeometry,
+  type ControllerSlotsState, type P2Vitals, type PadSmoother,
+  type SlotIndex, type SplitGeometry,
 } from './splitscreen';
 
 interface Projectile {
@@ -340,6 +342,8 @@ interface GuestOperative {
   shadow: THREE.Mesh | null;
   input: PadInput;
   prevInput: PadInput;
+  smoother: PadSmoother;
+  lastPushedInput: PadInput | null;
   vitals: P2Vitals;
   attackTimer: number; castTimer: number;
   attackCooldown: number; castCooldown: number; dashCooldown: number;
@@ -404,8 +408,8 @@ export class FiveSleevesEngine {
   // own controller, camera, rig and vitals — P1 sim/save untouched.
   private slotsState: ControllerSlotsState = sanitiseSlotsState(DEFAULT_SLOTS);
   private guests = new Map<SlotIndex, GuestOperative>();
-  private p1GuildInput: PadInput = neutralPadInput();
   private p1GuildPrevInput: PadInput = neutralPadInput();
+  private p1Smoother = createPadSmoother();
   private coopSyncTimer = 0;
   private splitGeometryCache: SplitGeometry | null = null;
   private splitPlayerCount = 1;
@@ -1274,6 +1278,7 @@ export class FiveSleevesEngine {
         camera,
         rig: null, rigKey: '', shadow: null,
         input: neutralPadInput(), prevInput: neutralPadInput(),
+        smoother: createPadSmoother(), lastPushedInput: null,
         vitals: freshP2Vitals(),
         attackTimer: 0, castTimer: 0, attackCooldown: 0,
         castCooldown: 0, dashCooldown: 0, hitFlash: 0,
@@ -1382,6 +1387,8 @@ export class FiveSleevesEngine {
         // Disconnect/drop neutralises immediately: no stale movement.
         guest.input = neutralPadInput();
         guest.prevInput = neutralPadInput();
+        guest.smoother.reset();
+        guest.lastPushedInput = null;
       }
       const present = slot.connected || slot.awaitingRejoin;
       if (present && !guest.spawned) this.spawnGuest(guest);
@@ -1424,7 +1431,7 @@ export class FiveSleevesEngine {
   /** Per-slot input from Guild bridge / standalone phone / keyboard. */
   public setSlotInput(slot: SlotIndex, input: PadInput): void {
     if (slot === 1) {
-      this.p1GuildInput = input;
+      this.p1Smoother.push(input, performance.now());
       return;
     }
     const slotState = this.slotsState.slots[slot - 1];
@@ -1575,6 +1582,14 @@ export class FiveSleevesEngine {
       input = kb;
       guest.input = kb;
     }
+    // Slice C: axes smoothed/predicted, buttons pass through raw so
+    // edges fire once; stale pads fade to neutral (see splitscreen).
+    const nowMs = performance.now();
+    if (input !== guest.lastPushedInput) {
+      guest.smoother.push(input, nowMs);
+      guest.lastPushedInput = input;
+    }
+    input = guest.smoother.sample(nowMs);
     const edges = padButtonEdges(input, guest.prevInput);
     guest.prevInput = input;
     const ctrl = guest.controller;
@@ -3960,7 +3975,7 @@ export class FiveSleevesEngine {
     }
     if (nextMode !== 'story') {
       for (const guest of this.guests.values()) guest.input = neutralPadInput();
-      this.p1GuildInput = neutralPadInput();
+      this.p1Smoother.reset();
     }
     this.emitLocalCoop();
     this.cipherCompanionOrb.visible = nextMode === 'story' && this.stats.towerStabilized; // Cipher appears only after the first tower
@@ -3995,7 +4010,7 @@ export class FiveSleevesEngine {
       this.keys = {};
       this.clearTouchInput();
       for (const guest of this.guests.values()) guest.input = neutralPadInput();
-      this.p1GuildInput = neutralPadInput();
+      this.p1Smoother.reset();
       this.isDraggingCamera = false;
     } else {
       this.elapsedOffsetSec += (performance.now() - this.pauseStartedMs) / 1000;
@@ -7196,7 +7211,7 @@ export class FiveSleevesEngine {
       ? { ...this.gamepadFrame, moveX: 0, moveZ: 0, camX: 0, camY: 0,
           sprint: false, block: false }
       : this.gamepadFrame;
-    const guildP1 = this.p1GuildInput;
+    const guildP1 = this.p1Smoother.sample(performance.now());
     const moveX = THREE.MathUtils.clamp(
       keyX + this.touchMove.x + gp.moveX + guildP1.axes.moveX, -1, 1);
     const moveZ = THREE.MathUtils.clamp(

@@ -174,7 +174,9 @@ for (const referrer of [
   check(h.sent.length === 2 && h.sent.every((entry) => entry.origin === 'https://guild-world.vercel.app'), 'ready + controllers.ready posted to exact parent origin');
   check(h.sent[1].msg.protocol === 'guild.controllers'
     && h.sent[1].msg.type === 'controllers.ready'
-    && h.sent[1].msg.maxPlayers === 4, 'controllers.ready envelope');
+    && h.sent[1].msg.maxPlayers === 4
+    && h.sent[1].msg.hostLayoutId === 'sleeves-three-dual-stick',
+  'controllers.ready envelope + host layout id');
   const ready = h.sent[0].msg;
   check(ready.channel === 'guild.game' && ready.version === 1
     && ready.gameId === 'the-5-sleeves-threejs' && ready.type === 'ready', 'ready envelope is guild.game v1');

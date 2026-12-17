@@ -1,6 +1,6 @@
 import type { GuildBgmStateInput, GuildBgmStateSnapshot } from './audio';
 import {
-  parseGuildControllersMessage,
+  HOST_PHONE_LAYOUT_ID, parseGuildControllersMessage,
   type ControllerSlotsState,
 } from './splitscreen';
 import type { PadInput } from './phonePad';
@@ -287,6 +287,7 @@ export function createGuildBridge(options: {
     parent.postMessage({
       protocol: 'guild.controllers', version: 1, gameId: GUILD_GAME_ID,
       type: 'controllers.ready', maxPlayers: 4,
+      layoutId: HOST_PHONE_LAYOUT_ID, hostLayoutId: HOST_PHONE_LAYOUT_ID,
     }, parentOrigin);
   } catch { /* host gone */ }
 

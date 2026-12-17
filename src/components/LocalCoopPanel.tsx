@@ -232,7 +232,7 @@ export function LocalCoopPanel({
                             slot.awaitingRejoin)}
                           style={{
                             width: 28, height: 28, borderRadius: '50%', background: colour,
-                            border: slot.colour === colour ? '3px solid #fff' : '1px solid #555',
+                            border: slot.colour === colour ? '3px solid #f6ecd4' : '1px solid #555',
                             cursor: 'pointer',
                           }}
                         />

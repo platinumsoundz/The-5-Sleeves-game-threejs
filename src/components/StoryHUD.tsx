@@ -181,6 +181,8 @@ interface StoryHUDProps {
   activeEmote?: EmoteDef | null;
   emoteCooldownRemainingMs?: number;
   reducedMotion?: boolean;
+  /** Splitscreen: scale minimap to fit P1 viewport (splitHudLayout). */
+  minimapScale?: number;
 }
 
 type EdgeWheelTab = 'arms' | 'belt' | 'tools' | null;
@@ -266,6 +268,7 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
   activeEmote = null,
   emoteCooldownRemainingMs = 0,
   reducedMotion = false,
+  minimapScale = 1,
 }) => {
   const [edgeWheel, setEdgeWheel] = useState<EdgeWheelTab>(null);
   const [vitalsOpen, setVitalsOpen] = useState(false);
@@ -690,7 +693,14 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
               )}
             </div>
 
-            <div className="sleeves-hud-minimap"><Minimap snapshot={minimap} homeMarker={homeMarker} missions={missions} /></div>
+            <div
+              className="sleeves-hud-minimap"
+              style={minimapScale !== 1 ? {
+                transform: `scale(${minimapScale})`,
+                transformOrigin: 'top right',
+                transition: reducedMotion ? 'none' : undefined,
+              } : undefined}
+            ><Minimap snapshot={minimap} homeMarker={homeMarker} missions={missions} /></div>
 
             {/* Compact 1-line Mission Pill (expands dropdown on tap) */}
             <div

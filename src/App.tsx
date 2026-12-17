@@ -48,7 +48,9 @@ import { MainMenu } from './components/MainMenu';
 import { TitleScreen } from './components/TitleScreen';
 import { GUILD_PARENT_ORIGIN, isGuildBridgeActive, reportGuildScreenState, requestGuildExit, requestGuildQuickSettings, setGuildControllersHandlers, setGuildHostCommandHandler } from './game/guildBridge';
 import { LocalCoopPanel } from './components/LocalCoopPanel';
-import { splitGeometry, type SlotIndex } from './game/splitscreen';
+import {
+  slotHudIdentities, splitGeometry, splitHudLayout, type SlotIndex,
+} from './game/splitscreen';
 type LocalCoopView = import('./game/FiveSleevesEngine').LocalCoopView;
 import { homeGuideDestination } from './game/universalUi';
 import { PauseMenu } from './components/PauseMenu';
@@ -3033,45 +3035,85 @@ export function App() {
         const geometry = splitGeometry(
           window.innerWidth, window.innerHeight,
           coopView.state.layout, 4, active.length);
+        const identities = slotHudIdentities(coopView.state);
+        const largeText = settings.textSize === 'large'
+          || settings.textSize === 'extra-large';
         return active.map((slot, index) => {
           const vp = geometry.viewports[index];
+          const identity = identities[slot.slot - 1];
+          const hud = splitHudLayout(vp, active.length, null, { largeText });
           const guest = coopView.guests.find((g) => g.slot === slot.slot);
           const hp = slot.slot === 1 ? stats.hp : guest?.hp ?? 100;
           const maxHp = slot.slot === 1 ? stats.maxHp : guest?.maxHp ?? 100;
           const stamina = slot.slot === 1 ? stats.stamina : guest?.stamina ?? 100;
           const energy = slot.slot === 1 ? stats.energy : guest?.energy ?? 100;
-          const bars: [string, number, number, string][] = [
-            ['HP', hp, maxHp, '#4ade80'], ['ST', stamina, 100, '#facc15'],
-            ['EN', energy, 100, '#38bdf8'],
+          const bars: [string, string, number, number, string][] = [
+            ['HP', 'Health', hp, maxHp, '#4ade80'],
+            ['ST', 'Stamina', stamina, 100, '#facc15'],
+            ['EN', 'Energy', energy, 100, '#38bdf8'],
           ];
           return (
             <div
               key={slot.slot}
-              aria-label={`P${slot.slot} ${slot.name} HUD`}
+              role="group"
+              aria-label={identity.ariaLabel}
+              data-slot={slot.slot}
               style={{
-                position: 'fixed', left: vp.x + 10, top: vp.y + 10,
-                zIndex: 35, pointerEvents: 'none', minWidth: 150,
-                background: 'rgba(5,8,20,.72)', borderRadius: 12,
-                border: `2px solid ${slot.colour}`, padding: '6px 10px',
+                position: 'fixed',
+                left: vp.x === 0
+                  ? `calc(${hud.chip.x}px + env(safe-area-inset-left))`
+                  : hud.chip.x,
+                top: vp.y === 0
+                  ? `calc(${hud.chip.y}px + env(safe-area-inset-top))`
+                  : hud.chip.y,
+                width: hud.chip.width, boxSizing: 'border-box',
+                zIndex: 35, pointerEvents: 'none',
+                background: 'rgba(5,8,20,.78)', borderRadius: 12,
+                border: `2px solid ${identity.colour}`, padding: '6px 10px',
                 color: '#f6ecd4', fontFamily: 'system-ui, sans-serif',
+                fontSize: Math.round(13 * hud.fontScale),
+                transition: effectiveReducedMotion(settings)
+                  ? 'none' : 'left .2s ease, top .2s ease',
               }}
             >
-              <strong style={{ color: slot.colour }}>
-                P{slot.slot} {slot.name}
+              <span
+                aria-hidden="true"
+                style={{
+                  display: 'inline-grid', placeItems: 'center',
+                  width: 20, height: 20, borderRadius: '50%',
+                  background: identity.colour, color: identity.textColour,
+                  marginRight: 6, fontSize: 11,
+                }}
+              >{identity.glyph}</span>
+              <strong style={{ color: identity.colour }}>
+                {identity.label}
               </strong>
-              {slot.awaitingRejoin && <span> · reconnecting…</span>}
-              {bars.map(([label, value, max, colour]) => (
-                <div key={label} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11 }}>
-                  <span style={{ width: 20 }}>{label}</span>
-                  <div style={{ flex: 1, height: 7, background: 'rgba(255,255,255,.18)', borderRadius: 99 }}>
-                    <div style={{
-                      width: `${Math.max(0, Math.min(100, (value / Math.max(1, max)) * 100))}%`,
-                      height: '100%', background: colour, borderRadius: 99,
-                    }} />
+              {' '}
+              <span style={{ color: identity.elementColour, fontSize: 11 }}>
+                {slot.element}
+              </span>
+              {slot.awaitingRejoin && <span role="status"> · reconnecting…</span>}
+              {bars.map(([label, name, value, max, colour]) => {
+                const pct = Math.max(0, Math.min(100,
+                  Math.round((value / Math.max(1, max)) * 100)));
+                return (
+                  <div key={label} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11 }}>
+                    <span aria-hidden="true" style={{ width: 20 }}>{label}</span>
+                    <div
+                      role="meter"
+                      aria-label={`P${slot.slot} ${name}`}
+                      aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}
+                      style={{ flex: 1, height: 7, background: 'rgba(246,236,212,.18)', borderRadius: 99 }}
+                    >
+                      <div style={{
+                        width: `${pct}%`,
+                        height: '100%', background: colour, borderRadius: 99,
+                      }} />
+                    </div>
+                    <span aria-hidden="true">{Math.round(value)}</span>
                   </div>
-                  <span>{Math.round(value)}</span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           );
         });
@@ -3143,6 +3185,13 @@ export function App() {
           bossStatus={bossStatus}
           damageNumbers={damageNumbers}
           minimap={minimap}
+          minimapScale={coopView?.split ? splitHudLayout(
+            splitGeometry(window.innerWidth, window.innerHeight,
+              coopView.state.layout, 4,
+              1 + coopView.guests.filter(
+                (g) => g.connected || g.awaitingRejoin).length).viewports[0],
+            1 + coopView.guests.filter(
+              (g) => g.connected || g.awaitingRejoin).length).minimap.scale : 1}
           homeMarker={baseHomeMarker(homeBase.base)}
           cipherLogs={cipherLogs}
           cipherOpen={cipherOpen && cipherAvailable(stats.towerStabilized)}

@@ -430,3 +430,255 @@ export const P2_CAST_DAMAGE = 24;
 export const P2_ACTION_BUTTONS: readonly PadButton[] = [
   'jump', 'attack', 'cast', 'dash', 'interact',
 ];
+
+/* ---- Controller fine-tune slice C (2026-12-17): HUD identity,
+   safe-area/minimap scaling, input smoothing/prediction. Pure and
+   mirrored in the legacy 3D game (src/splitscreen.js). ---- */
+
+/** Phone-pad layout this host game wants the Guild hub to present. */
+export const HOST_PHONE_LAYOUT_ID = 'sleeves-three-dual-stick';
+
+/** Shape per slot so identity never relies on colour alone. */
+export const SLOT_GLYPHS: Record<SlotIndex, string> = {
+  1: '●', 2: '▲', 3: '■', 4: '◆',
+};
+export const SLOT_FALLBACK_COLOURS: Record<SlotIndex, string> = {
+  1: '#e8b13c', 2: '#38bdf8', 3: '#4ade80', 4: '#fb7185',
+};
+
+export function contrastTextColour(hex: string): '#111827' | '#f8fafc' {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex ?? '');
+  if (!m) return '#f8fafc';
+  const n = parseInt(m[1], 16);
+  const lin = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  const lum = 0.2126 * lin(n >> 16 & 255) + 0.7152 * lin(n >> 8 & 255)
+    + 0.0722 * lin(n & 255);
+  return lum > 0.35 ? '#111827' : '#f8fafc';
+}
+
+export interface SlotHudIdentity {
+  slot: SlotIndex; label: string; shortLabel: string; glyph: string;
+  colour: string; elementColour: string; textColour: string;
+  status: 'host' | 'connected' | 'reconnecting' | 'empty';
+  ariaLabel: string;
+}
+
+export function slotHudIdentity(
+  slot: PlayerSlot, colourOverride?: string,
+): SlotHudIdentity {
+  const colour = colourOverride && COLOUR_PATTERN.test(colourOverride)
+    ? colourOverride.toLowerCase()
+    : COLOUR_PATTERN.test(slot.colour) ? slot.colour.toLowerCase()
+      : SLOT_FALLBACK_COLOURS[slot.slot];
+  const status = slot.slot === 1 ? 'host'
+    : slot.awaitingRejoin ? 'reconnecting'
+      : slot.connected ? 'connected' : 'empty';
+  const element = slot.element[0].toUpperCase() + slot.element.slice(1);
+  return {
+    slot: slot.slot,
+    label: `P${slot.slot} · ${slot.name}`,
+    shortLabel: `P${slot.slot}`,
+    glyph: SLOT_GLYPHS[slot.slot],
+    colour,
+    elementColour: SLOT_ELEMENT_COLOURS[slot.element],
+    textColour: contrastTextColour(colour),
+    status,
+    ariaLabel: `Player ${slot.slot}, ${slot.name}, ${element} Sleeve, ${status}`,
+  };
+}
+
+/** Identities for all slots; duplicate colours fall back per-slot. */
+export function slotHudIdentities(
+  state: ControllerSlotsState,
+): SlotHudIdentity[] {
+  const seen = new Set<string>();
+  return state.slots.map((slot) => {
+    let identity = slotHudIdentity(slot);
+    if (seen.has(identity.colour)) {
+      identity = slotHudIdentity(slot, SLOT_FALLBACK_COLOURS[slot.slot]);
+      // Fallback could itself collide with an earlier custom colour.
+      if (seen.has(identity.colour)) {
+        const alt = SLOT_INDEXES.map((i) => SLOT_FALLBACK_COLOURS[i])
+          .find((c) => !seen.has(c));
+        if (alt) identity = slotHudIdentity(slot, alt);
+      }
+    }
+    seen.add(identity.colour);
+    return identity;
+  });
+}
+
+export interface SafeInsets { top: number; right: number; bottom: number; left: number }
+export const sanitiseSafeInsets = (
+  raw?: Partial<SafeInsets> | null,
+): SafeInsets => {
+  const one = (v: unknown) => (typeof v === 'number' && Number.isFinite(v)
+    ? Math.max(0, Math.min(64, v)) : 0);
+  return {
+    top: one(raw?.top), right: one(raw?.right),
+    bottom: one(raw?.bottom), left: one(raw?.left),
+  };
+};
+
+export interface SplitHudLayout {
+  chip: { x: number; y: number; width: number };
+  minimap: { x: number; y: number; size: number; scale: number };
+  fontScale: number; compact: boolean;
+}
+
+/**
+ * Per-viewport HUD geometry: chip top-left and minimap top-right,
+ * both inside the viewport and the device safe area (notch/home
+ * bar), scaled down as player count grows so 3-4P quadrants and
+ * small windows stay readable instead of overflowing.
+ */
+export function splitHudLayout(
+  viewport: SplitViewport, players = 2,
+  safeInsets?: Partial<SafeInsets> | null,
+  options: { largeText?: boolean } = {},
+): SplitHudLayout {
+  const count = Math.max(1, Math.min(MAX_LOCAL_PLAYERS,
+    Number.isFinite(players) ? Math.floor(players) : 2));
+  const insets = sanitiseSafeInsets(safeInsets);
+  const compact = count >= 3 || viewport.width < 520 || viewport.height < 380;
+  const pad = compact ? 8 : 12;
+  const availW = Math.max(48, viewport.width - insets.left - insets.right - pad * 2);
+  const chipWidth = Math.round(Math.max(48, Math.min(
+    availW, compact ? 168 : 196,
+    Math.max(120, viewport.width * 0.42) * (options.largeText ? 1.12 : 1),
+  )));
+  const baseMinimap = 112;
+  const playerFactor = count === 1 ? 1 : count === 2 ? 0.8 : 0.66;
+  const fit = Math.min(viewport.width, viewport.height) * 0.34;
+  const size = Math.round(Math.max(48, Math.min(
+    baseMinimap * playerFactor, fit,
+    Math.max(48, availW - chipWidth - pad) > 56
+      ? availW - chipWidth - pad : baseMinimap * playerFactor,
+  )));
+  return {
+    chip: {
+      x: Math.round(viewport.x + insets.left + pad),
+      y: Math.round(viewport.y + insets.top + pad),
+      width: chipWidth,
+    },
+    minimap: {
+      x: Math.round(viewport.x + viewport.width - insets.right - pad - size),
+      y: Math.round(viewport.y + insets.top + pad),
+      size, scale: Math.round((size / baseMinimap) * 1000) / 1000,
+    },
+    fontScale: (compact ? 0.92 : 1) * (options.largeText ? 1.15 : 1),
+    compact,
+  };
+}
+
+/* ---- Input smoothing / prediction (simulated-pad friendly) ---- */
+
+export interface PadSmootherOptions {
+  moveTauMs?: number; camTauMs?: number; deadzone?: number;
+  predictionMs?: number; staleMs?: number;
+}
+export interface PadSmoother {
+  push(input: PadInput, nowMs: number): void;
+  sample(nowMs: number): PadInput;
+  reset(): void;
+}
+
+const clampAxisValue = (v: number) => Math.max(-1, Math.min(1,
+  Number.isFinite(v) ? v : 0));
+
+/** Frame-rate independent exponential approach; never overshoots. */
+export function smoothAxis(
+  prev: number, target: number, dtMs: number, tauMs: number,
+): number {
+  const dt = Math.max(0, Math.min(250, Number.isFinite(dtMs) ? dtMs : 0));
+  const tau = Math.max(1, Number.isFinite(tauMs) ? tauMs : 45);
+  const alpha = 1 - Math.exp(-dt / tau);
+  return clampAxisValue(prev + (clampAxisValue(target) - prev) * alpha);
+}
+
+function applyDeadzone(input: PadInput, deadzone: number): PadInput {
+  const out = sanitisePadInput(input);
+  const dz = Math.max(0, Math.min(0.45, deadzone));
+  const mag = Math.hypot(out.axes.moveX, out.axes.moveY);
+  if (mag <= dz) { out.axes.moveX = 0; out.axes.moveY = 0; }
+  else {
+    const scaled = Math.min(1, (mag - dz) / (1 - dz)) / mag;
+    out.axes.moveX *= scaled; out.axes.moveY *= scaled;
+  }
+  for (const axis of ['camX', 'camY'] as const) {
+    const v = out.axes[axis];
+    out.axes[axis] = Math.abs(v) <= dz ? 0
+      : Math.sign(v) * Math.min(1, (Math.abs(v) - dz) / (1 - dz));
+  }
+  return out;
+}
+
+/**
+ * Axes are smoothed (move tau 45ms, camera 35ms) and extrapolated
+ * by at most predictionMs using the velocity between pad samples,
+ * hiding phone/bridge jitter without steady-state offset (velocity
+ * decays as repeat samples arrive). Buttons are never smoothed, so
+ * rising edges fire exactly once. After staleMs with no sample the
+ * axes fade to neutral and buttons clear — a dropped pad can never
+ * leave a guest running or blocking forever.
+ */
+export function createPadSmoother(options: PadSmootherOptions = {}): PadSmoother {
+  const moveTau = options.moveTauMs ?? 45;
+  const camTau = options.camTauMs ?? 35;
+  const deadzone = options.deadzone ?? 0.08;
+  const predictionMs = Math.max(0, Math.min(80, options.predictionMs ?? 40));
+  const staleMs = Math.max(80, options.staleMs ?? 400);
+  let target = neutralPadInput();
+  let smoothed = neutralPadInput();
+  let velocity: Record<string, number> = { moveX: 0, moveY: 0, camX: 0, camY: 0 };
+  let lastPushMs: number | null = null;
+  let lastSampleMs: number | null = null;
+  return {
+    push(input, nowMs) {
+      const next = applyDeadzone(input, deadzone);
+      if (lastPushMs !== null && nowMs > lastPushMs) {
+        const dtSec = Math.max(0.004, (nowMs - lastPushMs) / 1000);
+        for (const axis of PAD_AXES) {
+          const inst = Math.max(-8, Math.min(8,
+            (next.axes[axis] - target.axes[axis]) / dtSec));
+          velocity[axis] = velocity[axis] * 0.5 + inst * 0.5;
+        }
+      }
+      target = next;
+      lastPushMs = nowMs;
+      if (lastSampleMs === null) smoothed = sanitisePadInput(next);
+    },
+    sample(nowMs) {
+      if (lastPushMs === null) return neutralPadInput();
+      const dtMs = lastSampleMs === null ? 16
+        : Math.max(0, Math.min(250, nowMs - lastSampleMs));
+      lastSampleMs = nowMs;
+      const ageMs = Math.max(0, nowMs - lastPushMs);
+      const stale = ageMs > staleMs;
+      const fade = stale ? Math.exp(-(ageMs - staleMs) / 120) : 1;
+      const horizonSec = (Math.min(predictionMs, ageMs) / 1000) * fade;
+      const out = neutralPadInput();
+      for (const axis of PAD_AXES) {
+        const predicted = clampAxisValue(
+          (target.axes[axis] + velocity[axis] * horizonSec) * fade);
+        smoothed.axes[axis] = smoothAxis(
+          smoothed.axes[axis], predicted, dtMs,
+          axis.startsWith('cam') ? camTau : moveTau);
+        out.axes[axis] = Math.round(smoothed.axes[axis] * 1000) / 1000;
+      }
+      for (const button of PAD_BUTTONS) {
+        out.buttons[button] = !stale && target.buttons[button];
+      }
+      return out;
+    },
+    reset() {
+      target = neutralPadInput();
+      smoothed = neutralPadInput();
+      velocity = { moveX: 0, moveY: 0, camX: 0, camY: 0 };
+      lastPushMs = null; lastSampleMs = null;
+    },
+  };
+}

@@ -241,6 +241,105 @@ await (async () => {
   check(m.P2_CAST_ENERGY_COST === 25 && m.P2_ATTACK_DAMAGE > 0
     && m.P2_CAST_DAMAGE > m.P2_ATTACK_DAMAGE, 'combat numbers');
 
+
+  // Slice C: HUD identity (glyph+colour, duplicates resolved, a11y)
+  check(typeof m.HOST_PHONE_LAYOUT_ID === 'string'
+    && m.HOST_PHONE_LAYOUT_ID.endsWith('dual-stick'), 'host phone layout id');
+  const dupState = m.sanitiseSlotsState({ splitscreen: true, slots: [
+    { name: 'Host', colour: '#2563eb', element: 'wind', source: 'keyboard-mouse', connected: true },
+    { name: 'Guest', colour: '#2563eb', element: 'water', source: 'phone', connected: true },
+    { name: 'Third', colour: '#2563eb', element: 'earth', source: 'phone', connected: true },
+    { name: 'Fourth', colour: '#111111', element: 'fire', source: 'none' },
+  ] });
+  const identities = m.slotHudIdentities(dupState);
+  check(new Set(identities.map((i) => i.colour)).size === 4,
+    'duplicate slot colours resolved to distinct HUD colours');
+  check(new Set(identities.map((i) => i.glyph)).size === 4
+    && identities[1].label === 'P2 · Guest'
+    && identities[1].ariaLabel.includes('Water Sleeve')
+    && identities[1].ariaLabel.includes('connected'),
+  'per-player glyph/label/aria identity (not colour alone)');
+  check(m.contrastTextColour('#ffffff') === '#111827'
+    && m.contrastTextColour('#000000') === '#f8fafc'
+    && m.contrastTextColour('junk') === '#f8fafc', 'contrast text colour');
+
+  // Slice C: safe-area chip + minimap scaling per player count
+  const quadVp = m.splitGeometry(1600, 900, 'auto', 4, 4).viewports[3];
+  const hud4 = m.splitHudLayout(quadVp, 4, { top: 24, right: 30, left: 999 });
+  check(hud4.chip.x >= quadVp.x && hud4.chip.x + hud4.chip.width <= quadVp.x + quadVp.width
+    && hud4.minimap.x + hud4.minimap.size <= quadVp.x + quadVp.width - 30
+    && hud4.minimap.y >= quadVp.y + 24, '4P HUD inside viewport + safe area');
+  const hud2 = m.splitHudLayout(
+    m.splitGeometry(1600, 900, 'auto', 4, 2).viewports[0], 2);
+  const hud1 = m.splitHudLayout({ x: 0, y: 0, width: 1600, height: 900, aspect: 1.78 }, 1);
+  check(hud1.minimap.scale > hud2.minimap.scale
+    && hud2.minimap.scale > hud4.minimap.scale
+    && hud4.compact && hud4.fontScale < hud1.fontScale,
+  'minimap/font scale down 1P > 2P > 4P');
+  const tiny = m.splitHudLayout(
+    { x: 0, y: 0, width: 320, height: 240, aspect: 1.33 }, 4,
+    { left: 20, right: 20, top: 10 });
+  check(tiny.chip.width <= 320 && tiny.minimap.size >= 48
+    && tiny.chip.x >= 20, 'tiny viewport HUD clamped');
+  check(m.splitHudLayout(quadVp, 4, null, { largeText: true }).fontScale
+    > hud4.fontScale, 'large-text HUD scale');
+
+  // Slice C: simulated pads — smoothing, prediction, stale fade
+  const pad = (moveX, buttons = {}) => ({
+    axes: { moveX, moveY: 0, camX: 0, camY: 0 },
+    buttons: { jump: false, attack: false, cast: false, dash: false,
+      block: false, sprint: false, interact: false, start: false,
+      pause: false, ...buttons },
+  });
+  check(m.smoothAxis(0, 1, 16, 45) > 0 && m.smoothAxis(0, 1, 16, 45) < 1
+    && m.smoothAxis(1, 1, 16, 45) === 1
+    && m.smoothAxis(0, 5, 1000, 45) <= 1, 'smoothAxis approaches, no overshoot');
+  // Step input at 60Hz: settles near target, monotonic, no overshoot.
+  const sim = m.createPadSmoother();
+  sim.push(pad(0), 0);
+  let prev = 0; let monotonic = true; let settled = 0;
+  for (let t = 16; t <= 480; t += 16) {
+    if (t === 32) sim.push(pad(1, { jump: true }), t);
+    else if (t > 32 && t % 64 === 0) sim.push(pad(1, { jump: true }), t);
+    const out = sim.sample(t);
+    if (out.axes.moveX < prev - 0.001 || out.axes.moveX > 1) monotonic = false;
+    prev = out.axes.moveX; settled = out.axes.moveX;
+    if (t === 32) check(out.buttons.jump === true, 'button passes through unsmoothed');
+  }
+  check(monotonic && settled > 0.95, 'simulated pad step settles smoothly');
+  // Jittery phone samples (alternating) are damped vs raw swing.
+  const jitter = m.createPadSmoother();
+  let rawSwing = 0; let smoothSwing = 0; let lastRaw = 0; let lastSmooth = 0;
+  for (let i = 0; i < 40; i += 1) {
+    const raw = i % 2 ? 0.9 : 0.1;
+    jitter.push(pad(raw), i * 33);
+    const out = jitter.sample(i * 33 + 16);
+    if (i > 4) {
+      rawSwing = Math.max(rawSwing, Math.abs(raw - lastRaw));
+      smoothSwing = Math.max(smoothSwing, Math.abs(out.axes.moveX - lastSmooth));
+    }
+    lastRaw = raw; lastSmooth = out.axes.moveX;
+  }
+  check(smoothSwing < rawSwing * 0.7, 'jitter damped by smoothing');
+  // Deadzone + prediction: small drift ignored, ramp predicted ahead.
+  const drift = m.createPadSmoother();
+  drift.push(pad(0.03), 0);
+  check(drift.sample(16).axes.moveX === 0, 'deadzone ignores drift');
+  const ramp = m.createPadSmoother({ predictionMs: 40 });
+  ramp.push(pad(0), 0); ramp.push(pad(0.4), 50); ramp.push(pad(0.8), 100);
+  const predicted = ramp.sample(130);
+  check(predicted.axes.moveX > 0.5 && predicted.axes.moveX <= 1,
+    'prediction extrapolates ramp (capped)');
+  // Dropped pad: stale axes fade, buttons clear, reset neutral.
+  const dropped = m.createPadSmoother();
+  dropped.push(pad(1, { block: true }), 0);
+  dropped.sample(16);
+  const staleOut = dropped.sample(2000);
+  check(Math.abs(staleOut.axes.moveX) < 0.05 && staleOut.buttons.block === false,
+    'stale pad fades to neutral, buttons clear');
+  dropped.reset();
+  check(dropped.sample(3000).axes.moveX === 0, 'smoother reset neutral');
+
   // QR encoder smoke (original, dependency-free)
   const svg = m.qrSvg('https://example.test/controller.html?c=ABC234',
     { label: 'join' });
@@ -265,6 +364,11 @@ check(read('vite.config.ts').includes("controller: 'controller.html'"),
   'controller page in build');
 check(read('public/sw.js').includes("'./controller.html'"),
   'controller page in SW shell');
+check(engine.includes('createPadSmoother') && app.includes('slotHudIdentities')
+  && app.includes('splitHudLayout') && app.includes('minimapScale')
+  && app.includes('env(safe-area-inset-left)')
+  && app.includes('role="meter"'), 'slice C HUD/smoothing wired');
+check(bridge.includes('hostLayoutId'), 'host layout id announced');
 check(read('controller.html').includes('moveStick')
   && read('src/controller.ts').includes('createPadGuest'),
   'phone controller page dual-stick');
