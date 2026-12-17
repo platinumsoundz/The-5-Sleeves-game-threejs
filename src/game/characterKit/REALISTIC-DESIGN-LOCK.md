@@ -54,3 +54,21 @@ procedural/KayKit fallback. Animation is a procedural bone animator
 (idle/walk/run/jump/attack/block/cast/hit) on the game_engine rig —
 no baked clips yet. Faces remain generic MakeHuman, not final
 likenesses; Ajaye freckles/custom curls/signature hoodie still owed.
+
+## Head-height + shared-rig fix (2026-12-17, platinum: heads too low/high; same animation all models, shared rig)
+Root causes found and fixed in the Blender pipeline: (1) removing
+shape keys without baking reset every body to the default phenotype
+while clothes/hair/eyes kept their real height, so heads sat too
+low/high for their bodies; (2) detailed_helpers off meant MPFB could
+not fit the rig, shipping a default skeleton ~0.85m below the mesh
+(broken animation pivots, Sleeve bands at the feet). All 20 models
+rebuilt: phenotype morphs baked into geometry, shared game_engine
+rig fitted to each body, feet at y=0, heads at each character's real
+crown height (1.55-1.88m, registry heightM = measured). One shared
+RealisticAnimator (identical file in Three.js + Multiverse) drives
+every model: idle/walk/run/jump/attack/cast/block/hit/dodge with
+pose blending (no state snaps), speed-matched stride, pelvis
+bob/sway, arm swing + adduction, foot toe-off, timed jump/attack.
+Verified numerically in Three.js on all 20 GLBs (head/foot bone
+heights, foot swing 0.80-1.01m, hand swing 0.32-0.37m across
+idle/walk/run/jump/attack/block). Not playtested on device yet.
