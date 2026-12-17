@@ -19,13 +19,14 @@ interface TitleScreenProps {
   onSettings: () => void;
   /** Save-first Return to Guild (exact-origin bridge; standalone opens canonical guild-world.vercel.app). */
   onReturnToGuild?: () => void;
+  onOpenTraverse?: () => void;
   /** Effective reduced-motion setting: static Logo 1, no showcase autoplay. */
   reducedMotion?: boolean;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   assetsReady, canResume, dailySummary, seasonalSummary,
-  onChooseMode, onResume, onHowToPlay, onSettings, onReturnToGuild, reducedMotion = false,
+  onChooseMode, onResume, onHowToPlay, onSettings, onReturnToGuild, onOpenTraverse, reducedMotion = false,
 }) => {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const chooseRef = useRef<HTMLButtonElement | null>(null);
@@ -88,6 +89,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <button type="button" onClick={onHowToPlay} className="sleeves-title-btn sleeves-title-btn-compact sleeves-title-btn-ghost">
               <GraduationCap aria-hidden="true" className="h-4 w-4 shrink-0 text-emerald-300" /> <span className="truncate">{t('title.howToPlay')}</span>
             </button>
+            {onOpenTraverse && (
+              <button type="button" onClick={onOpenTraverse} className="sleeves-title-btn sleeves-title-btn-compact sleeves-title-btn-ghost">
+                <Compass aria-hidden="true" className="h-4 w-4 shrink-0 text-amber-300" /> <span className="truncate">Traverse Yard</span>
+              </button>
+            )}
             <ReturnToGuildButton onReturn={onReturnToGuild} className="sleeves-title-btn sleeves-title-btn-compact" />
             <button type="button" onClick={onSettings} className="sleeves-title-btn sleeves-title-btn-compact sleeves-title-btn-ghost">
               <Settings aria-hidden="true" className="h-4 w-4 shrink-0 text-amber-300" /> <span className="truncate">{t('common.settings')}</span>

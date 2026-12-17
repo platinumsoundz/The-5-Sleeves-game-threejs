@@ -55,6 +55,10 @@ const TRACKED_DEFS: TrackedAchievementDef[] = [
   { id: 'world-boss-raid-swift', title: 'Swift Holding', desc: 'Break the Hollow Warden in 6:00 of fight time or less.', tier: 'gold', glyph: '✦', event: 'world-boss-raid-end', kind: 'once', key: 'raidSwift', target: 1, accept: (p) => p?.cleared === true && p?.phasesCleared === 3 && Number.isFinite(p?.elapsedMs) && (p.elapsedMs as number) <= 360000 },
   { id: 'first-catch', title: 'First Cast', desc: 'Catch a fish at a pond or spring.', tier: 'bronze', glyph: '≈', event: 'fish-caught', kind: 'count', key: 'fishCaught', target: 1 },
   { id: 'stillwater-hand', title: 'Stillwater Hand', desc: 'Catch 10 fish.', tier: 'silver', glyph: '≈', event: 'fish-caught', kind: 'count', key: 'fishCaught', target: 10 },
+  { id: 'traverse-first', title: 'Yard Walker', desc: 'Visit a Traverse Yard slice.', tier: 'bronze', glyph: '✧', event: 'traverse-yard', kind: 'unique', key: 'traverseSlices', field: 'slice', target: 1 },
+  { id: 'traverse-all', title: 'Roost, Ride, Build', desc: 'Complete all three Traverse Yard slices.', tier: 'silver', glyph: '✧', event: 'traverse-yard-complete', kind: 'unique', key: 'traverseComplete', field: 'slice', target: 3 },
+  { id: 'traverse-bmx', title: 'Pelican Scouted', desc: 'Finish the Traverse Yard BMX course.', tier: 'bronze', glyph: '✧', event: 'traverse-yard-complete', kind: 'once', key: 'traverseBmx', target: 1, accept: (p) => p?.slice === 'bmx' },
+  { id: 'traverse-voxel', title: 'Blueprint Held', desc: 'Complete a Traverse Yard voxel blueprint.', tier: 'bronze', glyph: '✧', event: 'traverse-yard-complete', kind: 'once', key: 'traverseVoxel', target: 1, accept: (p) => p?.slice === 'voxel' },
   { id: 'fish-codex', title: 'Stillwater Codex', desc: 'Catch all five stillwater species.', tier: 'gold', glyph: '❖', event: 'fish-caught', kind: 'unique', key: 'fishSpecies', field: 'speciesId', target: 5 },
 ];
 export const TRACKED_ACHIEVEMENTS: readonly TrackedAchievementDef[] =

@@ -12,6 +12,9 @@ writeFileSync(join(dir, 'entry.ts'), [
   `export * from '${process.cwd()}/src/game/settlementDensity.ts';`,
   `export * from '${process.cwd()}/src/game/bmxPelicanSport.ts';`,
   `export * from '${process.cwd()}/src/game/voxelYard.ts';`,
+  `export * from '${process.cwd()}/src/game/traverseYardShell.ts';`,
+  `export * from '${process.cwd()}/src/game/minigames.ts';`,
+  `export * from '${process.cwd()}/src/game/achievementsTracker.ts';`,
 ].join('\n'));
 const outfile = join(dir, 'bundle.mjs');
 await build({ entryPoints: [join(dir, 'entry.ts')], bundle: true, platform: 'node', format: 'esm', outfile, logLevel: 'silent' });
@@ -192,5 +195,84 @@ check(!/sparrow-sim|pelican-cross|blockyard/i.test(
   + readFileSync('src/game/bmxPelicanSport.ts', 'utf8')
   + yard),
 'no copied project names in slice code (notices/docs carry the licence note)');
+
+
+// --- Universal tailoring -----------------------------------------------------
+check(m.TRAVERSE_YARD_SHELL.entryPoints.includes('studioz-startup')
+  && m.TRAVERSE_YARD_SHELL.entryPoints.includes('logo1-preview-30s')
+  && m.TRAVERSE_YARD_SHELL.entryPoints.includes('pause')
+  && m.TRAVERSE_YARD_SHELL.entryPoints.includes('quick-settings')
+  && m.TRAVERSE_YARD_SHELL.entryPoints.includes('hud'),
+'shell descriptor covers startup/preview/title/main/pause/QS/settings/HUD');
+check(JSON.stringify(m.TRAVERSE_YARD_SHELL.domains) === JSON.stringify(['wind','water','earth','fire'])
+  && /Kael/.test(m.TRAVERSE_YARD_SHELL.canonNote) && /Ajaye/.test(m.TRAVERSE_YARD_SHELL.canonNote),
+'canon: four domains only, Dark=Kael Cipher=Ajaye');
+check(m.TRAVERSE_YARD_SHELL.music.title === 'Sakura Haze'
+  && m.TRAVERSE_YARD_SHELL.music.guildHostWins === true,
+'menu BGM Sakura Haze, Guild host wins (never Darkness Awaits)');
+const prof = m.traverseProfile({ heroName: 'Ajaye', attunement: 'cipher',
+  slots: { slots: [{ slot: 1, name: 'A', element: 'dark', connected: true },
+    { slot: 2, name: 'Bee', element: 'fire', source: 'phone', connected: true },
+    { slot: 3, name: 'Cee', element: 'earth', source: 'gamepad', connected: true },
+    { slot: 4, name: 'Dee', element: 'wind', source: 'phone', connected: true }],
+    splitscreen: true, layout: 'auto', gamepadOwner: 'guild' } });
+check(prof.attunement === 'water' && prof.activePlayers.length === 4 && prof.splitscreen
+  && prof.activePlayers.every((p) => ['wind','water','earth','fire'].includes(p.element)),
+'profile sanitises Cipher/Dark, P1-P4 active, splitscreen on');
+let best = m.sanitizeMinigamesBest({ attunement: 'dark', traverseBmxBest: 999999999,
+  traverseSlices: ['bmx', 'cipher', 'bmx'] });
+check(best.attunement === 'water' && best.traverseSlices.join() === 'bmx',
+'shared save sanitises forged traverse fields');
+best = m.recordTraverseResult(best, { slice: 'voxel', score: 900, completed: true });
+best = m.recordTraverseResult(best, { slice: 'settlement', score: 10, completed: true });
+check(best.traverseVoxelBest === 900 && best.traverseSlices.length === 3
+  && /Traverse Yard 3\/3/.test(m.minigamesSummary(best)),
+'traverse results bank into shared minigames save + summary');
+const tracker = m.createAchievementTracker(null);
+check(tracker.record('traverse-yard', { slice: 'bmx' }).some((u) => u.id === 'traverse-first'),
+'achievement emitter: first slice unlocks');
+tracker.record('traverse-yard-complete', { slice: 'bmx' });
+tracker.record('traverse-yard-complete', { slice: 'voxel' });
+const all = tracker.record('traverse-yard-complete', { slice: 'settlement' });
+check(all.some((u) => u.id === 'traverse-all'), 'achievement emitter: all three slices unlock');
+const title = readFileSync('src/components/TitleScreen.tsx', 'utf8');
+const main = readFileSync('src/components/MainMenu.tsx', 'utf8');
+const pause = readFileSync('src/components/PauseMenu.tsx', 'utf8');
+const panel = readFileSync('src/components/PresentationPanel.tsx', 'utf8');
+check(title.includes('onOpenTraverse') && main.includes('onOpenTraverse')
+  && pause.includes('onOpenTraverse') && panel.includes('onOpenTraverse'),
+'title/main/pause/QS-settings all reach Traverse Yard');
+check(yard.includes('sleeves:traverse-pause') && yard.includes('Quick Settings')
+  && yard.includes('Exit to Title') && yard.includes('Return to Guild'),
+'pause/QS/title/Guild inside the yard');
+check(yard.includes('extraWalkers') && yard.includes('guestInputRef')
+  && yard.includes('splitGeometry') && app.includes('guestInputRef.current[slot]'),
+'P2-P4 Guild phone/pad consumption + splitscreen viewports');
+check(yard.includes('setBgmCue') && yard.includes('playLevelUp')
+  && yard.includes('recordPortedEvent') && yard.includes('TRAVERSE_YARD_SHELL.art.logo'),
+'BGM/SFX, achievement emitter and Logo 1 art wired in yard');
+
+// --- Visual audit fix pins ---------------------------------------------------
+check(yard.includes('createAjayeRig') && yard.includes('animateCharacterRig')
+  && yard.includes('POPULATION_ROSTER') && yard.includes('populationAppearance'),
+'rigs from createAjayeRig + populationAppearance tokens (no capsule people)');
+check(!yard.includes('personMesh') && yard.includes('pending-abstract-hood')
+  && yard.includes('plain-left-forearm'),
+'pending guests abstract, residents plain forearm (no Sleeve)');
+check(/BLUE on the LEFT FOREARM ONLY/.test(yard) && yard.includes("createAjayeRig('water'"),
+'canon: Ajaye blue Sleeve, left forearm only');
+for (const pin of ['kit-door', 'kit-window', 'kit-awning', 'kit-gable-roof', 'kit-gable-end', 'kit-sign', 'kit-shutter']) {
+  check(yard.includes(pin), `building kit: ${pin}`);
+}
+for (const pin of ['street-lamp', 'street-bench', 'street-tree', 'street-planter', 'street-well', 'lane-edge-stone']) {
+  check(yard.includes(pin), `street prop: ${pin}`);
+}
+check(yard.includes('shadowMap.enabled = true') && yard.includes('castShadow = true')
+  && yard.includes('contact-shadow') && yard.includes('applyHour')
+  && yard.includes('windowMats') && yard.includes('lampMats'),
+'real + contact shadows, hour-lit windows/lamps');
+for (const pin of ['socket-grip-left', 'socket-grip-right', 'socket-saddle', 'socket-pedal-left', 'socket-pedal-right', 'bmx-crank', 'ajaye-bmx-rider-rig']) {
+  check(yard.includes(pin), `BMX rider socket: ${pin}`);
+}
 
 console.log(`\nAll ${n} traverse-yard checks passed.`);

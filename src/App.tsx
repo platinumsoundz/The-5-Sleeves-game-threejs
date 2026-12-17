@@ -762,6 +762,14 @@ export function App() {
   // it; display-only records on this device — see minigames.ts).
   const [minigamesBest, setMinigamesBest] = useState<MinigamesBest>(() => loadMinigamesBest());
   const [minigamesOpen, setMinigamesOpen] = useState(false);
+  const [minigamesPhase, setMinigamesPhase] = useState<'hub' | 'traverse'>('hub');
+  const traversePhaseRef = useRef(false);
+  const guestInputRef = useRef<Record<number, import('./game/phonePad').PadInput>>({});
+  const openTraverse = useCallback(() => {
+    setTitleOpen(false); setPanelTab(null); setPauseOpen(false);
+    setMinigamesPhase('traverse'); traversePhaseRef.current = true;
+    setMinigamesOpen(true);
+  }, []);
   // Battle pass / season pass display-only shell (free track plaques
   // tied to the seasonal festival; see battlePass.ts).
   const [battlePass, setBattlePass] = useState<BattlePassState>(() => loadBattlePass());
@@ -1242,7 +1250,10 @@ export function App() {
   useEffect(() => {
     setGuildControllersHandlers({
       onSlotsState: (state) => engineRef.current?.setSlotsState(state),
-      onSlotInput: (slot, _seq, input) => engineRef.current?.setSlotInput(slot, input),
+      onSlotInput: (slot, _seq, input) => {
+        guestInputRef.current[slot] = input;
+        engineRef.current?.setSlotInput(slot, input);
+      },
     });
     return () => setGuildControllersHandlers({});
   }, []);
@@ -1299,6 +1310,10 @@ export function App() {
           return;
         }
         if (pauseOpen) { closePause(); return; }
+        if (minigamesOpen && traversePhaseRef.current && !panelTab) {
+          window.dispatchEvent(new CustomEvent('sleeves:traverse-pause'));
+          return;
+        }
         const anyModal = sleeveOpen || panelTab || recordsOpen || prestigeOpen || wardrobeOpen
           || guildOpen || marketplaceOpen || tokenShopOpen || homeBaseOpen || armouryOpen || mountsOpen || minigamesOpen
           || battlePassOpen || tutorialOpen || npcStoryOpen || fieldOpen || shopOpen || mapOpen || skillsOpen
@@ -2468,6 +2483,7 @@ export function App() {
           onHowToPlay={() => setTutorialOpen(true)}
           onSettings={() => setPanelTab('settings')}
           onReturnToGuild={returnToGuild}
+          onOpenTraverse={openTraverse}
           reducedMotion={effectiveReducedMotion(settings)}
         />
       )}
@@ -2530,7 +2546,9 @@ export function App() {
           mountSummary={mountSummaryText(mounts, wardrobeMilestones)}
           onOpenMounts={() => setMountsOpen(true)}
           minigamesSummary={minigamesSummary(minigamesBest)}
-          onOpenMinigames={() => setMinigamesOpen(true)}
+          onOpenMinigames={() => { setMinigamesPhase('hub'); traversePhaseRef.current = false; setMinigamesOpen(true); }}
+          onOpenTraverse={openTraverse}
+          traverseSummary={`Settlement · BMX best ${minigamesBest.traverseBmxBest} · Voxel best ${minigamesBest.traverseVoxelBest} · ${minigamesBest.traverseSlices.length}/3 slices`}
           battlePassSummary={battlePassSummaryText(battlePass, battlePassWindow, battlePassRecords)}
           onOpenBattlePass={() => setBattlePassOpen(true)}
           onOpenFieldSystems={() => setFieldOpen(true)}
@@ -2836,8 +2854,17 @@ export function App() {
           }}
           reducedMotion={effectiveReducedMotion(settings)}
           firstTowerLinked={stats.towerStabilized}
-          onClose={() => setMinigamesOpen(false)}
+          onClose={() => { setMinigamesOpen(false); traversePhaseRef.current = false; }}
           onReturnToGuild={returnToGuild}
+          initialPhase={minigamesPhase}
+          onPhaseChange={(phase) => { traversePhaseRef.current = phase === 'traverse'; }}
+          heroName={activeHeroName}
+          slotsState={coopView?.state ?? null}
+          guestInputRef={guestInputRef}
+          muted={settings.muted}
+          shellPaused={Boolean(panelTab)}
+          onOpenSettings={() => setPanelTab('settings')}
+          onExitToTitle={() => { setMinigamesOpen(false); traversePhaseRef.current = false; exitToTitle(); }}
         />
       )}
 
@@ -2925,6 +2952,7 @@ export function App() {
           onQuitToMenu={exitToMenu}
           onQuitToTitle={exitToTitle}
           onReturnToGuild={returnToGuild}
+          onOpenTraverse={() => { saveBeforeExit(); handleSelectMode('menu'); openTraverse(); }}
           exitAtRisk={exitAtRisk}
           onSleeveScreen={mode === 'story' ? () => setSleeveOpen(true) : undefined}
           onArmoury={mode === 'story' ? () => { closePause(); setArmouryOpen(true); } : undefined}
@@ -2974,6 +3002,10 @@ export function App() {
           onReturnToGuild={returnToGuild}
           exitAtRisk={exitAtRisk}
           onReplayIntro={() => { setPanelTab(null); replayIntro(); }}
+          onOpenTraverse={() => {
+            if (mode !== 'menu') { saveBeforeExit(); handleSelectMode('menu'); }
+            openTraverse();
+          }}
         />
       )}
 
@@ -3128,8 +3160,10 @@ export function App() {
           onStandaloneGuest={(slot, connected, source, profile, awaiting) =>
             engineRef.current?.setStandaloneGuest(
               slot, connected, source, profile, awaiting)}
-          onSlotInput={(slot: SlotIndex, input) =>
-            engineRef.current?.setSlotInput(slot, input)}
+          onSlotInput={(slot: SlotIndex, input) => {
+            guestInputRef.current[slot] = input;
+            engineRef.current?.setSlotInput(slot, input);
+          }}
           onLayout={(layout) => engineRef.current?.setSplitLayout(layout)}
         />
       </div>

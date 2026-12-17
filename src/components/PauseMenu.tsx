@@ -26,6 +26,7 @@ interface PauseMenuProps {
   onQuitToTitle: () => void;
   /** Save-first Return to Guild (exact-origin bridge; standalone opens canonical guild-world.vercel.app). */
   onReturnToGuild?: () => void;
+  onOpenTraverse?: () => void;
   /** Unsaved live match/run at risk (exitGuard.ts): exits confirm first. */
   exitAtRisk?: boolean;
   /** Story-only extras; omit outside story. */
@@ -43,7 +44,7 @@ interface PauseMenuProps {
 }
 
 export const PauseMenu: React.FC<PauseMenuProps> = ({
-  mode, onResume, onSettings, onHowToPlay, onQuitToMenu, onQuitToTitle, onReturnToGuild,
+  mode, onResume, onSettings, onHowToPlay, onQuitToMenu, onQuitToTitle, onReturnToGuild, onOpenTraverse,
   onSleeveScreen, onArmoury, onFieldSystems, onStoryScene, onPhoto,
   towerStabilized, onPlayScene,
   touchControls = 'auto', onTouchControlsChange, activeInput = 'keyboard', exitAtRisk,
@@ -265,6 +266,12 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
                     <Settings aria-hidden="true" className="h-4 w-4 shrink-0 text-cyan-300" />
                     <span className="truncate">Quick Settings (FPS / Audio / Controls)</span>
                   </button>
+                  {onOpenTraverse && (
+                    <button type="button" onClick={onOpenTraverse} className="sleeves-pause-tile">
+                      <Compass aria-hidden="true" className="h-4 w-4 shrink-0 text-amber-300" />
+                      <span className="truncate">Traverse Yard (save-first)</span>
+                    </button>
+                  )}
                   <button type="button" onClick={onHowToPlay} className="sleeves-pause-tile">
                     <GraduationCap aria-hidden="true" className="h-4 w-4 shrink-0 text-emerald-300" />
                     <span className="truncate">{t('title.howToPlay')}</span>

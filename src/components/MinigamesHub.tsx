@@ -6,7 +6,7 @@ import {
   CAST_ZONE_LABEL, MINIGAME_SLOTS, REEL_HITS_NEEDED, REEL_MISSES_ALLOWED,
   castZoneForPower, catchGrade, fishById, judgeReel, pickFish,
   recordFishingOutcome, reelZoneWidth, resetMinigamesBest, rollFishKg,
-  sanitizeMinigameDomain, scoreCatch,
+  recordTraverseResult, sanitizeMinigameDomain, scoreCatch,
   type CastZone, type FishDef, type MinigamesBest, type MinigamesCommitStatus, type ReelJudgement,
 } from '../game/minigames';
 import {
@@ -54,6 +54,16 @@ interface MinigamesHubProps {
   onClose: () => void;
   /** App's Guild return path (bridge exit / canonical origin). */
   onReturnToGuild?: () => void;
+  /** Universal shell: direct Traverse Yard entry (title/main/pause/QS). */
+  initialPhase?: 'hub' | 'traverse';
+  onPhaseChange?: (phase: 'hub' | 'traverse' | 'other') => void;
+  heroName?: string;
+  slotsState?: import('../game/splitscreen').ControllerSlotsState | null;
+  guestInputRef?: React.MutableRefObject<Record<number, import('../game/phonePad').PadInput>>;
+  muted?: boolean;
+  shellPaused?: boolean;
+  onOpenSettings?: () => void;
+  onExitToTitle?: () => void;
 }
 
 type Phase = 'hub' | 'traverse' | 'casting' | 'waiting' | 'bite' | 'reeling' | 'result' | 'lantern' | 'lantern-result' | 'pulse' | 'pulse-result' | 'stonepath' | 'stonepath-result' | 'wayline' | 'wayline-result' | 'trial' | 'trial-result';
@@ -80,8 +90,14 @@ const ACTIVE_PHASES: Phase[] = ['casting', 'waiting', 'bite', 'reeling'];
  */
 export const MinigamesHub: React.FC<MinigamesHubProps> = ({
   best, onChange, reducedMotion, firstTowerLinked = false, onClose, onReturnToGuild,
+  initialPhase = 'hub', onPhaseChange, heroName, slotsState, guestInputRef,
+  muted, shellPaused, onOpenSettings, onExitToTitle,
 }) => {
-  const [phase, setPhase] = useState<Phase>('hub');
+  const [phase, setPhaseState] = useState<Phase>(initialPhase);
+  const setPhase = (next: Phase) => {
+    setPhaseState(next);
+    onPhaseChange?.(next === 'hub' || next === 'traverse' ? next : 'other');
+  };
   const [attunement, setAttunement] = useState<ElementDomain>(
     () => sanitizeMinigameDomain(best.attunement),
   );
@@ -970,6 +986,19 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
             reducedMotion={reducedMotion}
             onClose={() => setPhase('hub')}
             onReturnToGuild={onReturnToGuild}
+            heroName={heroName}
+            attunement={attunement}
+            slotsState={slotsState}
+            guestInputRef={guestInputRef}
+            muted={muted}
+            shellPaused={shellPaused}
+            sharedBest={{ bmx: best.traverseBmxBest, voxel: best.traverseVoxelBest, slices: best.traverseSlices }}
+            onResult={(slice, score, completed) => {
+              const next = recordTraverseResult(bestRef.current, { slice, score, completed });
+              if (JSON.stringify(next) !== JSON.stringify(bestRef.current)) onChange(next);
+            }}
+            onOpenSettings={onOpenSettings}
+            onExitToTitle={onExitToTitle}
           />
         )}
 

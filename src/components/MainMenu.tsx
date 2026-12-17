@@ -50,6 +50,8 @@ interface MainMenuProps {
   onOpenMounts: () => void;
   minigamesSummary: string;
   onOpenMinigames: () => void;
+  onOpenTraverse?: () => void;
+  traverseSummary?: string;
   battlePassSummary: string;
   onOpenBattlePass: () => void;
   onOpenFieldSystems?: () => void;
@@ -99,6 +101,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onOpenMounts,
   minigamesSummary,
   onOpenMinigames,
+  onOpenTraverse,
+  traverseSummary,
   battlePassSummary,
   onOpenBattlePass,
   onOpenFieldSystems,
@@ -520,6 +524,16 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   </div>
                   <p className="mt-1.5 line-clamp-2 text-[11px] text-sky-200/90 sm:text-xs">{minigamesSummary}</p>
                 </button>
+                {onOpenTraverse && (
+                  <button type="button" onClick={onOpenTraverse} className="sleeves-mode-btn flex flex-col justify-between rounded-xl p-3 text-left sm:p-4">
+                    <div className="flex items-center gap-2 text-xs font-extrabold sleeves-hud-text sm:text-sm">
+                      <Sparkles aria-hidden="true" className="h-4 w-4 shrink-0 text-amber-300" /> Traverse Yard
+                    </div>
+                    <p className="mt-1.5 line-clamp-2 text-[11px] text-amber-200/90 sm:text-xs">
+                      {traverseSummary ?? 'Settlement · BMX & Pelican · Voxel Yard — touch, controller, P2 splitscreen.'}
+                    </p>
+                  </button>
+                )}
               </div>
             )}
 

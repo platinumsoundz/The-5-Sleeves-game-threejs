@@ -56,3 +56,22 @@ clamped to the modules' score ceilings on load.
 `npm run check:traverse-yard` — determinism, density/perch/routine
 invariants, sport gate, bike/pelican behaviour, voxel rules/scoring,
 forged-save clamping, and hub/App/Guild wiring pins.
+
+## Universal tailoring (2026-12-17)
+`src/game/traverseYardShell.ts` ties the yard into the shared shell:
+Studioz startup → 30s Logo 1 preview → title (Traverse Yard button) →
+main menu card → pause tile (save-first) → Quick Settings/settings →
+HUD header (Logo 1, hero + domain, P1–P4 slot chips, BGM label).
+Inside the yard: Pause (P / Escape / button) with Resume, Quick
+Settings, Exit to hub, Exit to Title, Return to Guild; settings panel
+pauses the yard behind it. BGM is menu-context Sakura Haze through the
+shared audio manager (Guild host music still wins; Darkness Awaits is
+never yard BGM), completion SFX via `playLevelUp`. Characters/domains:
+walker wears the attunement colour; only Wind/Water/Earth/Fire are
+selectable — Dark is Kael's bonded spirit, Cipher is Ajaye's bonded
+ally. Controllers: touch, keyboard/mouse, pad 1, plus P2–P4 Guild
+phone slots / pads 2–4 / IJKL (P2) with own walkers and splitscreen
+viewports (`splitGeometry`, up to 4). Save/profile: bests + completed
+slices bank into the shared `minigamesBest` save (legacy yard key
+migrated by max); achievements `traverse-first/all/bmx/voxel` emit
+through `recordPortedEvent` into the persistent tracker.

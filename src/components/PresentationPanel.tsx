@@ -191,6 +191,7 @@ interface Props {
   settings: PresentationSettings;
   onSettingsChange: (s: PresentationSettings) => void;
   onReplayIntro?: () => void;
+  onOpenTraverse?: () => void;
   stats: PlayerStats;
   fightState: FightingState;
   carriedAchievementIds?: readonly string[];
@@ -235,7 +236,7 @@ const SETTINGS_SECTION_ITEMS: { id: SettingsSectionId; label: string; icon: Reac
 ];
 
 export const PresentationPanel: React.FC<Props> = ({
-  tab, onTabChange, onClose, settings, onSettingsChange, onReplayIntro, stats, fightState,
+  tab, onTabChange, onClose, settings, onSettingsChange, onReplayIntro, onOpenTraverse, stats, fightState,
   carriedAchievementIds = [], dailyLogin, onClaimDailyLogin, dailyLoginNotice,
   activeCheatIds = [], cheatAssisted = false, onToggleCheat, frozenAchievementIds = null, mode = 'menu',
   onExitGame, onReturnToGuild, exitAtRisk = false,
@@ -696,6 +697,9 @@ export const PresentationPanel: React.FC<Props> = ({
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       {onReplayIntro && (
                         <button type="button" className="sleeves-pause-tile" onClick={onReplayIntro}>Replay intro</button>
+                      )}
+                      {onOpenTraverse && (
+                        <button type="button" className="sleeves-pause-tile" onClick={onOpenTraverse}>Traverse Yard</button>
                       )}
                       <button
                         type="button"

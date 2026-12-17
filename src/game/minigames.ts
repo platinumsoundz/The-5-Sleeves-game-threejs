@@ -210,11 +210,18 @@ export interface MinigamesBest {
   bestFishKg: number;
   /** Last chosen attunement (one of the four domains, never Cipher). */
   attunement: ElementDomain;
+  /** Traverse Yard display-only bests, folded into this same local save
+   *  (universal tailoring: one profile/save, not a slice-only store). */
+  traverseBmxBest: number;
+  traverseVoxelBest: number;
+  /** Slices completed at least once: settlement|bmx|voxel. */
+  traverseSlices: string[];
 }
 
 export const EMPTY_MINIGAMES_BEST: MinigamesBest = {
   scope: 'local-device', casts: 0, catches: 0, bestScore: 0,
   bestFishId: null, bestFishKg: 0, attunement: 'water',
+  traverseBmxBest: 0, traverseVoxelBest: 0, traverseSlices: [],
 };
 
 export const MINIGAMES_KEY = 'sleeves-threejs.minigames.v1';
@@ -249,6 +256,26 @@ export function sanitizeMinigamesBest(raw: unknown): MinigamesBest {
     bestFishId: bestFish && bestScore > 0 ? bestFish.id : null,
     bestFishKg: bestFish && bestScore > 0 ? bestFishKg : 0,
     attunement: sanitizeMinigameDomain(r.attunement),
+    traverseBmxBest: clampInt(r.traverseBmxBest, 0, 100000),
+    traverseVoxelBest: clampInt(r.traverseVoxelBest, 0, 1000),
+    traverseSlices: [...new Set((Array.isArray(r.traverseSlices) ? r.traverseSlices : [])
+      .filter((v): v is string => v === 'settlement' || v === 'bmx' || v === 'voxel'))],
+  };
+}
+
+/** Bank one Traverse Yard result into the shared minigames save. Pure. */
+export function recordTraverseResult(
+  prev: MinigamesBest,
+  result: { slice: 'settlement' | 'bmx' | 'voxel'; score?: number; completed?: boolean },
+): MinigamesBest {
+  const s = sanitizeMinigamesBest(prev);
+  const score = clampInt(result.score, 0, result.slice === 'voxel' ? 1000 : 100000);
+  return {
+    ...s,
+    traverseBmxBest: result.slice === 'bmx' ? Math.max(s.traverseBmxBest, score) : s.traverseBmxBest,
+    traverseVoxelBest: result.slice === 'voxel' ? Math.max(s.traverseVoxelBest, score) : s.traverseVoxelBest,
+    traverseSlices: result.completed && !s.traverseSlices.includes(result.slice)
+      ? [...s.traverseSlices, result.slice] : s.traverseSlices,
   };
 }
 
@@ -342,6 +369,9 @@ export function recordFishingOutcome(
       ? Math.min(fish.maxKg, Math.max(fish.minKg, Math.round(kgRaw * 10) / 10))
       : s.bestFishKg,
     attunement: sanitizeMinigameDomain(outcome.attunement),
+    traverseBmxBest: s.traverseBmxBest,
+    traverseVoxelBest: s.traverseVoxelBest,
+    traverseSlices: s.traverseSlices,
   };
   return { best: next, isNewBest };
 }
@@ -352,6 +382,8 @@ export function minigamesSummary(best: MinigamesBest): string {
   if (fish && s.bestScore > 0) {
     return `Best catch: ${fish.name} • ${s.bestScore} display pts (${s.catches}/${s.casts} landed).`;
   }
-  if (s.casts > 0) return `${s.casts} cast${s.casts === 1 ? '' : 's'} made — first catch still out there.`;
-  return 'Sleeve Fishing awaits — three more playable trials beside it.';
+  const yard = s.traverseSlices.length
+    ? ` Traverse Yard ${s.traverseSlices.length}/3 slices · BMX best ${s.traverseBmxBest} · Voxel best ${s.traverseVoxelBest}.` : '';
+  if (s.casts > 0) return `${s.casts} cast${s.casts === 1 ? '' : 's'} made — first catch still out there.${yard}`;
+  return `Sleeve Fishing + Traverse Yard await.${yard}`;
 }
