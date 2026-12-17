@@ -242,6 +242,11 @@ export const PresentationPanel: React.FC<Props> = ({
   onExitGame, onReturnToGuild, exitAtRisk = false,
 }) => {
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('gameplay');
+  // Perf HUD (perf-hud.js) lives in Settings, top-corner readout only —
+  // bottom corners stay free for touch controls (platinum 2026-12-17).
+  const [perfHudMode, setPerfHudMode] = useState<string>(() =>
+    (window as unknown as { SleevesPerfHud?: { get?: () => { mode?: string } } })
+      .SleevesPerfHud?.get?.()?.mode ?? 'off');
   const [achievementsSubTab, setAchievementsSubTab] = useState<'core' | 'tracked' | 'cheats'>('core');
   const [dailySubTab, setDailySubTab] = useState<'streak' | 'challenge'>('streak');
   const [codexSubTab, setCodexSubTab] = useState<'codex' | 'journal'>('codex');
@@ -481,6 +486,20 @@ export const PresentationPanel: React.FC<Props> = ({
                         onChange={(e) => set({ showFpsCounter: e.target.checked })} aria-label="Show FPS counter" />
                     </label>
                     <div className="sleeves-setting-row">
+                      <span className="font-semibold sleeves-hud-text">Perf HUD readout (F3)</span>
+                      <button
+                        type="button" className="sleeves-seg border border-cyan-400/40 text-xs font-bold text-cyan-200"
+                        aria-pressed={perfHudMode !== 'off'}
+                        aria-label={`Perf HUD readout, currently ${perfHudMode}. Activate to change.`}
+                        onClick={() => {
+                          const hud = (window as unknown as { SleevesPerfHud?: { cycleMode?: () => string } }).SleevesPerfHud;
+                          setPerfHudMode(hud?.cycleMode?.() ?? 'off');
+                        }}
+                      >
+                        {perfHudMode.toUpperCase()}
+                      </button>
+                    </div>
+                    <div className="sleeves-setting-row">
                       <span className="text-xs sleeves-hud-muted">Auto-detect fastest stable FPS for this device</span>
                       <button
                         type="button" className="sleeves-seg border border-cyan-400/40 text-xs font-bold text-cyan-200"
@@ -539,6 +558,9 @@ export const PresentationPanel: React.FC<Props> = ({
                       <span className="font-semibold sleeves-hud-text">{t('settings.muteAll')}</span>
                       <input id="sleeves-muted" type="checkbox" checked={settings.muted} onChange={(e) => set({ muted: e.target.checked })} aria-label={t('settings.muteAll')} />
                     </label>
+                    {/* Voice barks settings live here (no corner Voice
+                        button): voice-barks.js moves its panel in. */}
+                    <div data-voice-barks-settings />
                     <div className="sleeves-note">
                       BGM cues: {BGM_CUES.map((c) => `${c.context} — ${c.title} (${c.assetId})`).join(' · ')}.
                     </div>
@@ -675,6 +697,28 @@ export const PresentationPanel: React.FC<Props> = ({
                         <option value="on">{t('common.on')}</option>
                         <option value="off">{t('common.off')}</option>
                       </select>
+                    </div>
+                  </>
+                )}
+
+                {settingsSection === 'accessibility-language' && (
+                  <>
+                    <div className="sleeves-setting-row">
+                      <span className="font-semibold sleeves-hud-text">Privacy choices</span>
+                      <button
+                        type="button" className="sleeves-seg border border-cyan-400/40 text-xs font-bold text-cyan-200"
+                        aria-haspopup="dialog"
+                        onClick={() => (window as unknown as { PlatinumAds?: { openPrivacyChoices?: () => void } })
+                          .PlatinumAds?.openPrivacyChoices?.()}
+                      >
+                        Change / revoke
+                      </button>
+                    </div>
+                    <div className="sleeves-setting-row">
+                      <span className="font-semibold sleeves-hud-text">Privacy policy</span>
+                      <a href="/privacy.html" className="sleeves-seg border border-cyan-400/40 text-xs font-bold text-cyan-200" style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>
+                        Open
+                      </a>
                     </div>
                   </>
                 )}

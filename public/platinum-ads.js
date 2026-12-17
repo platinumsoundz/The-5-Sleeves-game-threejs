@@ -5,8 +5,8 @@
    versioned record (platinum-consent-v1) kept in sync — same keys as
    the React ConsentManager in Guild/SmartHub/Sanctuary/Studio.
    Reject all is one click, same size/style as Accept all, toggles
-   are never pre-ticked, and a Privacy choices button lets people
-   change or revoke at any time. AdSense additionally stays disabled
+   are never pre-ticked, and a Privacy choices row in Settings lets
+   people change or revoke at any time (no corner button). AdSense additionally stays disabled
    until publisher ID + slot + enabled flag are configured for an
    approved domain AND a Google-certified CMP is declared
    (platinum-adsense-cmp meta / PLATINUM_ADS_CONFIG.cmp =
@@ -262,21 +262,12 @@
     document.body.appendChild(scrim);
   }
   function privacyButton() {
-    if (typeof document === 'undefined' || global.PlatinumConsentManaged) return;
-    var cfg = config(), storage = safeStorage();
-    var relevant = (cfg.enabled && isCertifiedCmpDeclared(cfg.cmp) && validClient(cfg.client))
-      || (storage && resolveConsent(storage).decided);
-    if (!relevant || document.getElementById('platinum-privacy-choices')) return;
-    if (document.getElementById('platinum-consent-banner')) return;
-    var b = el('button', 'Privacy choices', 'position:fixed;left:max(12px,env(safe-area-inset-left));'
-      + 'bottom:max(12px,env(safe-area-inset-bottom));z-index:2147482000;min-height:44px;'
-      + 'padding:10px 16px;border-radius:999px;border:1px solid rgba(255,255,255,.4);'
-      + 'background:rgba(17,24,39,.92);color:#f9fafb;font:600 13px system-ui;cursor:pointer');
-    b.id = 'platinum-privacy-choices';
-    b.type = 'button';
-    b.setAttribute('aria-haspopup', 'dialog');
-    b.onclick = openPrivacyChoices;
-    document.body.appendChild(b);
+    // Platinum 2026-12-17: no stray bottom-corner "Privacy choices"
+    // button over the touch controls. Privacy choices live as a proper
+    // row in Settings / Quick Settings, which calls
+    // PlatinumAds.openPrivacyChoices(); the consent banner itself (a
+    // one-time centred/bottom dialog) is unchanged.
+    removeById('platinum-privacy-choices');
   }
   /* Optional rewarded: resolves only on a real completed H5 ad break.
      Never grants a reward when ads are unconfigured/unapproved/blocked. */

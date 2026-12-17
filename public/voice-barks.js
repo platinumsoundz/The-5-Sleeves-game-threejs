@@ -148,7 +148,9 @@ export function mountVoiceBarks({ document: doc = globalThis.document, window: w
   const sub = doc.createElement('div');
   sub.setAttribute('role', 'status'); sub.setAttribute('aria-live', 'polite');
   sub.dataset.voiceBarkSubtitle = '';
-  sub.style.cssText = 'position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:9998;pointer-events:none;background:rgba(10,10,14,.82);color:#fff;padding:6px 14px;border-radius:999px;font:600 15px system-ui,sans-serif;opacity:0;max-width:92vw;text-align:center';
+  // Subtitle only (never a button): bottom-centre, lifted clear of the
+  // touch joystick/action corners and the quick-inventory strip.
+  sub.style.cssText = 'position:fixed;left:50%;bottom:calc(112px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:9998;pointer-events:none;background:rgba(10,10,14,.82);color:#fff;padding:6px 14px;border-radius:999px;font:600 15px system-ui,sans-serif;opacity:0;max-width:92vw;text-align:center';
   let subTimer = null;
   const showSubtitle = (text) => {
     sub.textContent = text;
@@ -163,23 +165,24 @@ export function mountVoiceBarks({ document: doc = globalThis.document, window: w
     onSubtitle: showSubtitle,
   });
 
-  const wrap = doc.createElement('div');
-  wrap.dataset.voiceBarks = '';
-  wrap.style.cssText = 'position:fixed;right:10px;bottom:10px;z-index:9999;font:500 14px system-ui,sans-serif;color:#f4f1ea';
-  const toggle = doc.createElement('button');
-  toggle.type = 'button';
-  toggle.innerHTML = '<span aria-hidden="true">♪</span> Voice';
-  toggle.setAttribute('aria-label', 'Generated voice bark settings');
-  toggle.setAttribute('aria-expanded', 'false');
-  toggle.style.cssText = 'min-width:44px;min-height:44px;padding:10px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.35);background:rgba(16,16,22,.88);color:inherit;cursor:pointer';
+  // Platinum 2026-12-17: NO stray corner "Voice" button. The voice rows
+  // live inside Settings / Quick Settings as a proper settings section:
+  // the host page renders <div data-voice-barks-settings></div> in its
+  // audio settings and this panel is moved into it (and rescued back to
+  // a hidden holder when a React settings screen unmounts). With no host
+  // on screen, openSettings() shows the same panel in a centred dialog.
+  const holder = doc.createElement('div');
+  holder.dataset.voiceBarksHolder = '';
+  holder.hidden = true;
   const panel = doc.createElement('section');
+  panel.dataset.voiceBarks = '';
   panel.setAttribute('aria-label', 'Generated voice barks');
-  panel.hidden = true;
-  panel.style.cssText = 'position:absolute;right:0;bottom:54px;width:min(320px,92vw);max-height:72vh;overflow:auto;background:rgba(16,16,22,.96);border:1px solid rgba(255,255,255,.25);border-radius:14px;padding:14px;box-shadow:0 12px 40px rgba(0,0,0,.5)';
+  panel.style.cssText = 'width:100%;box-sizing:border-box;background:rgba(16,16,22,.55);border:1px solid rgba(255,255,255,.22);border-radius:12px;padding:12px 14px;color:#f4f1ea;font:500 14px system-ui,sans-serif;text-align:left';
   const s = engine.getSettings();
   panel.innerHTML = `
-    <h2 style="margin:0 0 4px;font-size:16px">Character voice (generated)</h2>
-    <p style="margin:0 0 10px;opacity:.8;font-size:12px">Short generated barks only — no dialogue, no recordings.</p>
+    <h3 style="margin:0 0 4px;font-size:15px"><span aria-hidden="true">♪</span> Character voice (generated)</h3>
+    <p style="margin:0 0 6px;opacity:.8;font-size:12px">Short generated barks only — no dialogue, no recordings.</p>
+    <label style="display:flex;gap:8px;align-items:center;min-height:44px;cursor:pointer"><input type="checkbox" data-vb-enabled ${s.enabled ? 'checked' : ''}> Voice barks on</label>
     <div role="radiogroup" aria-label="Voice profile">
       ${VOICE_PROFILES.map(p => `<label style="display:flex;gap:8px;align-items:center;min-height:44px;cursor:pointer"><input type="radio" name="vb-profile" value="${p.id}" ${p.id === s.profileId ? 'checked' : ''}> ${p.label}</label>`).join('')}
     </div>
@@ -190,16 +193,21 @@ export function mountVoiceBarks({ document: doc = globalThis.document, window: w
     <label style="display:flex;gap:8px;align-items:center;min-height:44px;cursor:pointer"><input type="checkbox" data-vb-mute ${s.muted ? 'checked' : ''}> Mute barks</label>
     <label style="display:flex;gap:8px;align-items:center;min-height:44px;cursor:pointer"><input type="checkbox" data-vb-subs ${s.subtitles ? 'checked' : ''}> Subtitles like [hurt grunt]</label>
     <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">
-      ${Object.keys(BARK_TYPES).map(t => `<button type="button" data-vb-test="${t}" style="min-height:44px;padding:8px 10px;border-radius:999px;cursor:pointer">${t}</button>`).join('')}
+      ${Object.keys(BARK_TYPES).map(t => `<button type="button" data-vb-test="${t}" style="min-height:44px;min-width:44px;padding:8px 10px;border-radius:999px;cursor:pointer">${t}</button>`).join('')}
     </div>`;
-  toggle.addEventListener('click', () => {
-    panel.hidden = !panel.hidden;
-    toggle.setAttribute('aria-expanded', String(!panel.hidden));
-    if (!panel.hidden) ensureCtx();
-  });
+  const refresh = () => {
+    const cur = engine.getSettings();
+    panel.querySelectorAll('input[name="vb-profile"]').forEach((el) => { el.checked = el.value === cur.profileId; });
+    const set = (sel, fn) => { const el = panel.querySelector(sel); if (el) fn(el); };
+    set('[data-vb-enabled]', (el) => { el.checked = cur.enabled; });
+    set('[data-vb-mute]', (el) => { el.checked = cur.muted; });
+    set('[data-vb-subs]', (el) => { el.checked = cur.subtitles; });
+    set('[data-vb-volume]', (el) => { el.value = String(Math.round(cur.volume * 100)); });
+  };
   panel.addEventListener('change', (e) => {
     const el = e.target;
-    if (el.name === 'vb-profile') { engine.updateSettings({ profileId: el.value }); engine.preview(el.value); }
+    if (el.name === 'vb-profile') { engine.updateSettings({ profileId: el.value }); ensureCtx(); engine.preview(el.value); }
+    if (el.matches('[data-vb-enabled]')) engine.updateSettings({ enabled: el.checked });
     if (el.matches('[data-vb-mute]')) engine.updateSettings({ muted: el.checked });
     if (el.matches('[data-vb-subs]')) engine.updateSettings({ subtitles: el.checked });
   });
@@ -207,12 +215,70 @@ export function mountVoiceBarks({ document: doc = globalThis.document, window: w
     if (e.target.matches('[data-vb-volume]')) engine.updateSettings({ volume: Number(e.target.value) / 100 });
   });
   panel.addEventListener('click', (e) => {
-    if (e.target.closest('[data-vb-preview]')) engine.preview(engine.getSettings().profileId);
+    if (e.target.closest('[data-vb-preview]')) { ensureCtx(); engine.preview(engine.getSettings().profileId); }
     const test = e.target.closest('[data-vb-test]');
-    if (test) engine.bark(test.dataset.vbTest, { force: true });
+    if (test) { ensureCtx(); engine.bark(test.dataset.vbTest, { force: true }); }
   });
-  wrap.append(panel, toggle);
-  doc.body.append(sub, wrap);
+
+  let dialog = null;
+  const attach = () => {
+    if (dialog) return; // centred dialog owns the panel while open
+    const host = doc.querySelector('[data-voice-barks-settings]');
+    if (host) { if (panel.parentElement !== host) host.appendChild(panel); }
+    else if (panel.parentElement !== holder) holder.appendChild(panel);
+    refresh();
+  };
+  const closeDialog = () => {
+    if (!dialog) return;
+    dialog.remove(); dialog = null;
+    attach();
+  };
+  const openSettings = () => {
+    ensureCtx(); refresh();
+    const host = doc.querySelector('[data-voice-barks-settings]');
+    if (host) {
+      attach();
+      host.scrollIntoView?.({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });
+      panel.querySelector('[data-vb-enabled]')?.focus?.({ preventScroll: true });
+      return true;
+    }
+    if (dialog) return true;
+    dialog = doc.createElement('div');
+    dialog.dataset.voiceBarksDialog = '';
+    dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-label', 'Character voice settings');
+    dialog.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));background:rgba(4,4,14,.72)';
+    const box = doc.createElement('div');
+    box.style.cssText = 'width:min(420px,100%);max-height:92dvh;overflow-y:auto';
+    const close = doc.createElement('button');
+    close.type = 'button'; close.textContent = 'Close voice settings';
+    close.style.cssText = 'min-width:44px;min-height:44px;width:100%;margin-top:8px;border-radius:10px;cursor:pointer';
+    close.addEventListener('click', closeDialog);
+    box.append(panel, close);
+    dialog.appendChild(box);
+    dialog.addEventListener('click', (e) => { if (e.target === dialog) closeDialog(); });
+    dialog.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDialog(); });
+    doc.body.appendChild(dialog);
+    close.focus?.();
+    return true;
+  };
+  holder.appendChild(panel);
+  doc.body.append(sub, holder);
+  attach();
+  // Settings screens mount/unmount (React) or are revealed later: keep
+  // the panel inside the settings host whenever one exists.
+  if (typeof win.MutationObserver === 'function') {
+    let queued = false;
+    const observer = new win.MutationObserver(() => {
+      if (queued) return; queued = true;
+      queueMicrotask(() => { queued = false;
+        // Fast path: already inside a settings host (HUD mutations are frequent).
+        if (panel.parentElement?.hasAttribute?.('data-voice-barks-settings')) return;
+        attach(); });
+    });
+    observer.observe(doc.body, { childList: true, subtree: true });
+  }
+  win.addEventListener('sleeves:open-voice-settings', openSettings);
 
   win.addEventListener(VOICE_BARK_EVENT, (e) => {
     const d = e.detail || {};
@@ -224,7 +290,7 @@ export function mountVoiceBarks({ document: doc = globalThis.document, window: w
   win.addEventListener('pointerdown', greet, { once: true });
   win.addEventListener('keydown', greet, { once: true });
 
-  const api = { ...engine, profiles: VOICE_PROFILES, barkTypes: BARK_TYPES, npcRoster: NPC_VOICE_ROSTER, reducedMotion: reduced };
+  const api = { ...engine, profiles: VOICE_PROFILES, barkTypes: BARK_TYPES, npcRoster: NPC_VOICE_ROSTER, reducedMotion: reduced, openSettings };
   win.VoiceBarks = api;
   return api;
 }

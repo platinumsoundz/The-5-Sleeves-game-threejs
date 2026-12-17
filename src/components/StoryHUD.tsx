@@ -1008,6 +1008,8 @@ export const StoryHUD: React.FC<StoryHUDProps> = ({
                       <span>Master Audio</span>
                       <span className={muted ? 'text-rose-300' : 'text-emerald-300'}>{muted ? 'Muted' : 'On'}</span>
                     </button>
+                    {/* Voice barks settings (no corner Voice button). */}
+                    <div data-voice-barks-settings />
                   </>
                 )}
                 {settingsTab === 'saves' && (

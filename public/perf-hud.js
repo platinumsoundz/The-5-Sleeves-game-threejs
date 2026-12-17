@@ -16,7 +16,9 @@
   'use strict';
   var KEY = 'sleeves-perf-hud-v1';
   var MODES = ['off', 'compact', 'detailed'];
-  var CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+  // Bottom corners are reserved for touch joystick/action controls
+  // (GTA-style HUD, platinum 2026-12-17): the perf readout is top-only.
+  var CORNERS = ['top-left', 'top-right'];
   var PRESETS = ['compact', 'detailed', 'custom'];
   // Individual stat toggles. `compact: true` = in the Compact preset;
   // Detailed preset = every stat on. Toggling any stat makes it Custom.
@@ -73,6 +75,8 @@
       if (p && typeof p === 'object') {
         if (MODES.indexOf(p.mode) >= 0) s.mode = p.mode;
         if (CORNERS.indexOf(p.corner) >= 0) s.corner = p.corner;
+        else if (p.corner === 'bottom-left') s.corner = 'top-left';
+        else if (p.corner === 'bottom-right') s.corner = 'top-right';
         if (Number.isFinite(p.opacity)) s.opacity = Math.min(1, Math.max(0.3, p.opacity));
         if (Number.isFinite(p.scale)) s.scale = Math.min(2, Math.max(0.7, p.scale));
         s.stats = parseStats(p.stats, p.graph);
@@ -409,8 +413,6 @@
     var pos = {
       'top-left': 'top:calc(8px + env(safe-area-inset-top));left:calc(8px + env(safe-area-inset-left))',
       'top-right': 'top:calc(8px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right))',
-      'bottom-left': 'bottom:calc(8px + env(safe-area-inset-bottom));left:calc(8px + env(safe-area-inset-left))',
-      'bottom-right': 'bottom:calc(8px + env(safe-area-inset-bottom));right:calc(8px + env(safe-area-inset-right))',
     }[settings.corner];
     el.style.cssText = 'position:fixed;z-index:2147483000;pointer-events:none;' + pos +
       ';background:rgba(8,10,16,' + settings.opacity + ');color:#c8ffd8;' +

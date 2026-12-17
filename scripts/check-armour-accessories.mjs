@@ -226,7 +226,7 @@ const nextBuy = m.buyArmour(base, 'patched-vest', { balance: 10, price: 1 });
   check(/nothing was charged, granted or sold/.test(panel),
     'ArmouryPanel reports stale/write/charge refusal plainly');
   const sw = readFileSync(join(root, 'public/sw.js'), 'utf8');
-  check(sw.includes("const VERSION = 'v24'"), 'service worker cache bumped to v15');
+  check(sw.includes("const VERSION = 'v25'"), 'service worker cache bumped to v15');
 }
 
 console.log(`\nAll ${n} armour/accessories checks passed.`);

@@ -173,7 +173,7 @@ for (const id of ['safe-ring', 'training-pad-wood', 'spire-metal']) {
   check(builder.includes(`resolvePbrPreset('${id}')`),
     `worldBuilder wires ${id}`);
 }
-check(read('public/sw.js').includes("const VERSION = 'v24'"),
+check(read('public/sw.js').includes("const VERSION = 'v25'"),
   'service worker bumped to v20');
 
 console.log(`\n${n}/${n} round28 spirit+PBR checks passed`);
