@@ -9,26 +9,26 @@
       "nonCanon": false,
       "body": "rogue",
       "proportions": {
-        "height": 1,
-        "build": 1,
+        "height": 0.95,
+        "build": 0.88,
         "headScale": 1
       },
       "colours": {
         "skin": "#8a5a3b",
-        "hair": "#14100c",
-        "eyes": "#2a1c10"
+        "hair": "#3a2415",
+        "eyes": "#2a4a7a"
       },
-      "hairStyle": "short",
+      "hairStyle": "curly",
       "clothing": {
-        "top": "#274b8f",
-        "bottom": "#1d2436",
-        "boots": "#2a2a2e",
+        "top": "#2b2f36",
+        "bottom": "#232a36",
+        "boots": "#f2f2f2",
         "gloves": "#333333",
-        "hood": "#39445c",
+        "hood": "#2b2f36",
         "cape": "#f2efff",
         "showHood": false,
-        "showCape": true,
-        "showGloves": true
+        "showCape": false,
+        "showGloves": false
       },
       "domain": "spirit",
       "sleeve": {
@@ -67,34 +67,34 @@
       "nonCanon": false,
       "body": "barbarian",
       "proportions": {
-        "height": 1.08,
-        "build": 1.18,
-        "headScale": 0.96
+        "height": 1.05,
+        "build": 1.15,
+        "headScale": 0.98
       },
       "colours": {
         "skin": "#a06a42",
         "hair": "#1c1410",
         "eyes": "#241708"
       },
-      "hairStyle": "mohawk",
+      "hairStyle": "short",
       "clothing": {
-        "top": "#6b4a2a",
-        "bottom": "#4a3826",
-        "boots": "#3a2a1a",
+        "top": "#2f6b45",
+        "bottom": "#2a2e33",
+        "boots": "#e8e8e8",
         "gloves": "#333333",
         "hood": "#39445c",
         "cape": "#c08a3e",
         "showHood": false,
-        "showCape": true,
-        "showGloves": true
+        "showCape": false,
+        "showGloves": false
       },
-      "domain": "earth",
+      "domain": "wind",
       "sleeve": {
         "side": "left",
-        "colour": "#c08a3e",
+        "colour": "#3fae5a",
         "altColour": null,
-        "glow": 0.8,
-        "moduleElement": "earth"
+        "glow": 0.85,
+        "moduleElement": "wind"
       },
       "accessories": {
         "weapon": "axe-1h",
@@ -125,34 +125,34 @@
       "nonCanon": false,
       "body": "rogue",
       "proportions": {
-        "height": 0.97,
+        "height": 0.94,
         "build": 0.92,
-        "headScale": 1.02
+        "headScale": 1
       },
       "colours": {
         "skin": "#e0b08c",
-        "hair": "#7a3b1e",
-        "eyes": "#2e5a34"
+        "hair": "#1c1410",
+        "eyes": "#2e4a6b"
       },
       "hairStyle": "long",
       "clothing": {
-        "top": "#2f6b45",
-        "bottom": "#33413a",
-        "boots": "#4a3524",
+        "top": "#2f6fb0",
+        "bottom": "#2e4a6b",
+        "boots": "#3a7bd0",
         "gloves": "#333333",
         "hood": "#27573a",
         "cape": "#2c3550",
         "showHood": false,
         "showCape": false,
-        "showGloves": true
+        "showGloves": false
       },
-      "domain": "wind",
+      "domain": "water",
       "sleeve": {
         "side": "left",
-        "colour": "#3fae5a",
+        "colour": "#2f7fd0",
         "altColour": null,
         "glow": 0.85,
-        "moduleElement": "wind"
+        "moduleElement": "water"
       },
       "accessories": {
         "weapon": "dagger",

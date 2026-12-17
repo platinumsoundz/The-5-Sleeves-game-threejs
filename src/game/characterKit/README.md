@@ -1,5 +1,10 @@
 # The 5 Sleeves — Character Kit v1
 
+> **REALISTIC DESIGN LOCK (platinum, 2026-12-17):** canonical character
+> design is realistic MakeHuman/CC0 — see `REALISTIC-DESIGN-LOCK.md` +
+> `realistic-design-lock.json`. KayKit bodies are placeholder/fallback
+> animation bodies only, never the cast.
+
 One reusable, customizable, versatile character kit for **all** Sleeves
 games. Text-only: copy the folder (or single files) straight into any game
 repo. No build step, no dependencies, no binary assets — bodies stream from

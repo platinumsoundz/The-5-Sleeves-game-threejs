@@ -61,7 +61,7 @@ export const DOMAINS = Object.freeze({
 });
 export const OPERATIVE_DOMAINS = Object.freeze(["wind", "water", "earth", "fire"]);
 
-export const HAIR_STYLES = Object.freeze(["none", "short", "long", "bun", "mohawk", "hooded", "helmet"]);
+export const HAIR_STYLES = Object.freeze(["none", "short", "long", "curly", "bun", "mohawk", "hooded", "helmet"]);
 export const FACE_PRESETS = Object.freeze(["neutral", "determined", "cheerful", "stern", "scarred", "masked"]);
 export const WEAPONS = Object.freeze(["none", "sword-1h", "sword-2h", "axe-1h", "axe-2h", "dagger", "crossbow-1h", "crossbow-2h"]);
 export const SHIELDS = Object.freeze(["none", "shield-badge", "shield-round", "shield-square", "shield-spikes"]);
@@ -162,6 +162,25 @@ export const THIRD_PARTY_CREDIT =
   "(www.kaylousberg.com), CC0 1.0 — credit appreciated, not required. " +
   "Pinned source commit " + KAYKIT_COMMIT + ".";
 
+
+// ------------------------------------------------- realistic design lock
+// LOCKED by platinum 2026-12-17: realistic MakeHuman/MPFB2 design is the
+// canonical character design across all 3D Sleeves games. KayKit bodies
+// below are animated PLACEHOLDER/fallback bodies only, never the cast.
+// Full lock: REALISTIC-DESIGN-LOCK.md + realistic-design-lock.json here.
+export const REALISTIC_DESIGN_LOCK = Object.freeze({
+  status: "locked", lockedOn: "2026-12-17",
+  base: "MakeHuman via MPFB2 (Blender build-time only, GPL tool, no code copied)",
+  assets: "MakeHuman system assets CC0 pack", assetsLicence: "CC0-1.0",
+  rig: "game_engine", sleeve: "glowing bands, LEFT forearm, never mirrored",
+  kaykitRole: "environment props + temporary animated placeholder bodies only",
+  cast: Object.freeze({
+    ajaye: Object.freeze({ heightM: 1.61, phenotype: Object.freeze({ gender: 0.92, age: 0.44, muscle: 0.42, weight: 0.40, height: 0.42 }), hair: "curly brown mop", outfit: "charcoal jacket/hoodie, dark jeans, white trainers", sleeveColour: "#2f7fd0" }),
+    korb: Object.freeze({ heightM: 1.79, domain: "wind", phenotype: Object.freeze({ gender: 0.97, age: 0.50, muscle: 0.72, weight: 0.62, height: 0.55 }), hair: "short dark", outfit: "Wind-green jacket, dark trousers, trainers", sleeveColour: "#3fae5a" }),
+    ella: Object.freeze({ heightM: 1.59, domain: "water", phenotype: Object.freeze({ gender: 0.06, age: 0.48, height: 0.48 }), hair: "long dark", outfit: "water-blue top, jeans, blue trainers", sleeveColour: "#2f7fd0", note: "proposed Water/Tide design, no approved artwork yet" }),
+  }),
+});
+
 // ----------------------------------------------------------------- presets
 // Starting palettes, NOT locked canon art: verify skin/hair/clothing against
 // platinum's approved masters before presenting any preset as final.
@@ -203,24 +222,25 @@ const hero = (p) => preset({ selectable: false, ...p });
 
 export const PRESETS = Object.freeze({
   ajaye: hero({ id: "ajaye", name: "Ajaye", body: "rogue", domain: "spirit",
-    colours: { skin: "#8a5a3b", hair: "#14100c", eyes: "#2a1c10" }, hairStyle: "short",
-    clothing: { top: "#274b8f", bottom: "#1d2436", boots: "#2a2a2e", cape: "#f2efff", showCape: true },
+    proportions: { height: 0.95, build: 0.88, headScale: 1 },
+    colours: { skin: "#8a5a3b", hair: "#3a2415", eyes: "#2a4a7a" }, hairStyle: "curly",
+    clothing: { top: "#2b2f36", bottom: "#232a36", boots: "#f2f2f2", hood: "#2b2f36", showCape: false, showGloves: false },
     // Blue Sleeve -> Cipher white/purple when Cipher is active.
     sleeve: { colour: "#2f7fd0", altColour: "#b9a7ff", glow: 1, moduleElement: "cipher" },
     accessories: { weapon: "sword-1h", backpack: "lantern" },
     facePreset: "determined", voiceBarkSet: "ajaye" }),
-  korb: hero({ id: "korb", name: "Korb", body: "barbarian", domain: "earth",
-    proportions: { height: 1.08, build: 1.18, headScale: 0.96 },
-    colours: { skin: "#a06a42", hair: "#1c1410", eyes: "#241708" }, hairStyle: "mohawk",
-    clothing: { top: "#6b4a2a", bottom: "#4a3826", boots: "#3a2a1a", cape: "#c08a3e", showCape: true },
-    sleeve: { colour: "#c08a3e", glow: 0.8, moduleElement: "earth" },
+  korb: hero({ id: "korb", name: "Korb", body: "barbarian", domain: "wind",
+    proportions: { height: 1.05, build: 1.15, headScale: 0.98 },
+    colours: { skin: "#a06a42", hair: "#1c1410", eyes: "#241708" }, hairStyle: "short",
+    clothing: { top: "#2f6b45", bottom: "#2a2e33", boots: "#e8e8e8", showCape: false, showGloves: false },
+    sleeve: { colour: "#3fae5a", glow: 0.85, moduleElement: "wind" },
     accessories: { weapon: "axe-1h", shield: "shield-round" },
     facePreset: "stern", voiceBarkSet: "korb" }),
-  ella: hero({ id: "ella", name: "Ella", body: "rogue", domain: "wind",
-    proportions: { height: 0.97, build: 0.92, headScale: 1.02 },
-    colours: { skin: "#e0b08c", hair: "#7a3b1e", eyes: "#2e5a34" }, hairStyle: "long",
-    clothing: { top: "#2f6b45", bottom: "#33413a", boots: "#4a3524", hood: "#27573a", showHood: false },
-    sleeve: { colour: "#3fae5a", glow: 0.85, moduleElement: "wind" },
+  ella: hero({ id: "ella", name: "Ella", body: "rogue", domain: "water",
+    proportions: { height: 0.94, build: 0.92, headScale: 1 },
+    colours: { skin: "#e0b08c", hair: "#1c1410", eyes: "#2e4a6b" }, hairStyle: "long",
+    clothing: { top: "#2f6fb0", bottom: "#2e4a6b", boots: "#3a7bd0", showHood: false, showCape: false, showGloves: false },
+    sleeve: { colour: "#2f7fd0", glow: 0.85, moduleElement: "water" },
     accessories: { weapon: "dagger", backpack: "quiver" },
     facePreset: "cheerful", voiceBarkSet: "ella" }),
   oscar: hero({ id: "oscar", name: "Oscar", body: "knight", domain: "fire",

@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "status": "locked",
+  "lockedOn": "2026-12-17",
+  "lockedBy": "platinum",
+  "decision": "Realistic MakeHuman/MPFB2 design is the canonical character design across all 3D Sleeves games. KayKit bodies are placeholder/fallback animation bodies only, not the cast design.",
+  "base": {
+    "tool": "MakeHuman via MPFB2 v2.0.17 in Blender 4.2.23 LTS (build-time only; MPFB code is GPL and is never copied into game repos)",
+    "assets": "MakeHuman system assets CC0 pack",
+    "assetsLicence": "CC0-1.0",
+    "assetsSha256": "b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107",
+    "rig": "game_engine",
+    "sleeve": "glowing bands on LEFT forearm (lowerarm_l), never mirrored"
+  },
+  "cast": {
+    "ajaye": {
+      "ageYears": 16,
+      "heightM": 1.61,
+      "phenotype": {
+        "gender": 0.92,
+        "age": 0.44,
+        "muscle": 0.42,
+        "weight": 0.4,
+        "height": 0.42
+      },
+      "hair": "curly brown mop (afro01 scaled + brown blend; custom curls + freckles/face texture still owed)",
+      "outfit": "charcoal jacket/hoodie, dark jeans, white trainers",
+      "sleeveColour": "#2f7fd0",
+      "sleeveNote": "blue until Cipher, then white/purple-blue"
+    },
+    "korb": {
+      "heightM": 1.79,
+      "domain": "wind",
+      "phenotype": {
+        "gender": 0.97,
+        "age": 0.5,
+        "muscle": 0.72,
+        "weight": 0.62,
+        "height": 0.55
+      },
+      "hair": "short dark",
+      "outfit": "Wind-green jacket, dark trousers, trainers",
+      "sleeveColour": "#3fae5a"
+    },
+    "ella": {
+      "heightM": 1.59,
+      "domain": "water",
+      "phenotype": {
+        "gender": 0.06,
+        "age": 0.48,
+        "height": 0.48
+      },
+      "hair": "long dark",
+      "outfit": "water-blue tee/top, jeans, blue trainers",
+      "sleeveColour": "#2f7fd0",
+      "note": "Proposed Water/Tide design; no approved Ella artwork yet"
+    }
+  },
+  "rules": [
+    "Realistic proportions/skin/modern streetwear in every 3D game (Three.js, Multiverse, legacy 3D, Dark Signal; Unity/Roblox via descriptor, Unity Ashley-gated).",
+    "Player creator = same MakeHuman phenotype sliders + wardrobe/hair slots (GTA-Online-style breadth, free/CC0 only).",
+    "Named cast = authored presets on this base; custom hair/face textures from approved artwork before calling likenesses final.",
+    "KayKit = environment props + temporary animated placeholder bodies until decimated MakeHuman GLBs + animation retarget ship; never present KayKit as the cast.",
+    "Game meshes must be decimated/LOD'd for phone (S23+ balanced 60fps budget); heavy proof meshes never ship raw.",
+    "Dark Kael-only / Cipher Ajaye-only in canon; Dark Signal/Multiverse are non-canon exceptions."
+  ],
+  "next": [
+    "Decimate + GLB export Ajaye/Korb/Ella, retarget animation set, wire as hero bodies with KayKit/procedural fallback",
+    "Signature wardrobe (Ajaye hoodie) + freckles/face texture + custom curly hair",
+    "Extend presets to Oscar/Reegan/Sensei/Lex/Kael on same base",
+    "Wardrobe/hair catalogue expansion for player creator"
+  ]
+}
