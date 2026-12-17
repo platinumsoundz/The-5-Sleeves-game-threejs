@@ -12,6 +12,7 @@ the derived pattern modules.
 - Licence: MIT
 - Copyright: Copyright (c) 2026 Patrick Blais
 - Used here: host-authoritative + client prediction *pattern* for remote-presence rendering in `src/game/presenceInterpolation.ts`. No code, games, names or assets copied; Blockyard remix remains platinum's separate future decision.
+- Also used here (2026-12-17): the generic voxel-grid *concept* (place/remove cubes on a 3D grid) as the pattern reference for the original voxel build minigame in `src/game/voxelYard.ts`. Original code only — no Blockyard code, assets, names, world format, server or wallet; the MIT notice above covers the concept reference.
 
 ## Metacube
 - Source: https://github.com/metacube-games/metacube.games
@@ -89,3 +90,13 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+## Traverse Yard inspirations (2026-12-17)
+
+The settlement-density/perch/routine slice (`src/game/settlementDensity.ts`)
+and the BMX + pelican sport slice (`src/game/bmxPelicanSport.ts`) are
+original code written for this project from generic ideas (a dense
+settlement with perch points and daily routines; bike traversal with a
+bird companion). No code, assets, names, layouts or numbers were taken
+from any AI-Studio or other unlicensed project, so no third-party notice
+applies to them beyond this statement of originality.

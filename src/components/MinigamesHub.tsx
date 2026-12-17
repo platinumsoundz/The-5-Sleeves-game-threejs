@@ -39,6 +39,7 @@ import {
   type ParkourSession, type StackSession, type TrialGameId,
 } from '../game/courseTrials';
 import { UnityBackground } from './UnityBackground';
+import { TraverseYard } from './TraverseYard';
 import { ExpeditionStampCard } from './ExpeditionStampCard';
 import { useFocusTrap } from './accessibility';
 
@@ -51,9 +52,11 @@ interface MinigamesHubProps {
   /** Cipher Echo is only dealt after the first tower is stabilised. */
   firstTowerLinked?: boolean;
   onClose: () => void;
+  /** App's Guild return path (bridge exit / canonical origin). */
+  onReturnToGuild?: () => void;
 }
 
-type Phase = 'hub' | 'casting' | 'waiting' | 'bite' | 'reeling' | 'result' | 'lantern' | 'lantern-result' | 'pulse' | 'pulse-result' | 'stonepath' | 'stonepath-result' | 'wayline' | 'wayline-result' | 'trial' | 'trial-result';
+type Phase = 'hub' | 'traverse' | 'casting' | 'waiting' | 'bite' | 'reeling' | 'result' | 'lantern' | 'lantern-result' | 'pulse' | 'pulse-result' | 'stonepath' | 'stonepath-result' | 'wayline' | 'wayline-result' | 'trial' | 'trial-result';
 
 interface CastResult {
   caught: boolean;
@@ -76,7 +79,7 @@ const ACTIVE_PHASES: Phase[] = ['casting', 'waiting', 'bite', 'reeling'];
  * Cipher is a distinct ally, not a domain, and is never selectable here.
  */
 export const MinigamesHub: React.FC<MinigamesHubProps> = ({
-  best, onChange, reducedMotion, firstTowerLinked = false, onClose,
+  best, onChange, reducedMotion, firstTowerLinked = false, onClose, onReturnToGuild,
 }) => {
   const [phase, setPhase] = useState<Phase>('hub');
   const [attunement, setAttunement] = useState<ElementDomain>(
@@ -768,12 +771,14 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
           <div>
             <div className="sleeves-kicker">Guild Minigames • Display-Only Trials</div>
             <h2 id="minigames-title" className="sleeves-heading mt-1">
-              {phase === 'hub' ? 'Minigames Hub' : phase.startsWith('lantern') ? 'Lantern Drift Pairs' : phase.startsWith('pulse') ? 'Pylon Pulse Rhythm' : phase.startsWith('stonepath') ? 'Basalt Breaker Trials' : phase.startsWith('wayline') ? 'Wayline Weave' : phase.startsWith('trial') && activeTrial ? (COURSE_TRIALS.find((trial) => trial.id === activeTrial)?.title ?? 'Course Trials') : 'Sleeve Fishing'}
+              {phase === 'hub' ? 'Minigames Hub' : phase === 'traverse' ? 'Traverse Yard' : phase.startsWith('lantern') ? 'Lantern Drift Pairs' : phase.startsWith('pulse') ? 'Pylon Pulse Rhythm' : phase.startsWith('stonepath') ? 'Basalt Breaker Trials' : phase.startsWith('wayline') ? 'Wayline Weave' : phase.startsWith('trial') && activeTrial ? (COURSE_TRIALS.find((trial) => trial.id === activeTrial)?.title ?? 'Course Trials') : 'Sleeve Fishing'}
             </h2>
             <p className="mt-1 max-w-xl text-xs leading-relaxed sleeves-hud-soft">
               {phase === 'hub'
-                ? 'Four playable trials, the Wayline Weave survey pastime, and the Course Trials: a parkour course, an obby obstacle course, a card game and Pylon Stack. Records stay on this device.'
-                : phase.startsWith('lantern')
+                ? 'Four playable trials, the Wayline Weave survey pastime, the Course Trials, and the Traverse Yard: a living settlement, a BMX & pelican sport course and a voxel build yard. Records stay on this device.'
+                : phase === 'traverse'
+                  ? 'Three original slices: procedural settlement with perch points and resident routines, a non-canon BMX sport course with a pelican companion, and a voxel blueprint builder. Display-only scores.'
+                  : phase.startsWith('lantern')
                   ? 'Flip two lanterns at a time and light all six pairs. Leaving mid-board abandons it.'
                   : phase.startsWith('pulse')
                     ? 'Strike as each of the eight pulses lands. Leaving mid-session abandons it.'
@@ -932,9 +937,40 @@ export const MinigamesHub: React.FC<MinigamesHubProps> = ({
                   </button>
                 </li>
               ))}
+              <li className="sleeves-row sleeves-arena-rung sleeves-arena-current">
+                <span className="sleeves-arena-rung-no" aria-hidden="true">
+                  <Sparkles className="mx-auto h-6 w-6" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-bold sleeves-hud-text">
+                    Traverse Yard · Settlement, BMX &amp; Voxel
+                  </span>
+                  <span className="block text-xs sleeves-hud-soft">
+                    Walk a procedural settlement where residents keep daily routines and
+                    birds claim roof perches, ride a non-canon BMX sport course while a
+                    pelican scouts your rings, then build voxel blueprints block by block.
+                    Touch, keyboard and controller. Display-only scores.
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPhase('traverse')}
+                  className="sleeves-chip sleeves-chip-active sleeves-arena-challenge inline-flex items-center gap-1.5"
+                >
+                  <Waves className="h-3.5 w-3.5" aria-hidden="true" /> Play
+                </button>
+              </li>
             </ul>
             <ExpeditionStampCard />
           </>
+        )}
+
+        {phase === 'traverse' && (
+          <TraverseYard
+            reducedMotion={reducedMotion}
+            onClose={() => setPhase('hub')}
+            onReturnToGuild={onReturnToGuild}
+          />
         )}
 
         {inGame && (

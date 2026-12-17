@@ -2809,6 +2809,7 @@ export function App() {
           reducedMotion={effectiveReducedMotion(settings)}
           firstTowerLinked={stats.towerStabilized}
           onClose={() => setMinigamesOpen(false)}
+          onReturnToGuild={returnToGuild}
         />
       )}
 
