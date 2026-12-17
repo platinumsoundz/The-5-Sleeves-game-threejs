@@ -26,6 +26,9 @@ import { soundFX } from '../game/audio';
 import { bgmCueForMode } from '../game/presentation';
 import { animateCharacterRig, createAjayeRig, type ArticulatedCharacter } from '../game/characterBuilder';
 import { ELEMENT_COLOURS, POPULATION_ROSTER } from '../game/populationAppearance';
+import {
+  buildKaykitEnvironment, envTierForHints, planEnvRing, planEnvScatter,
+} from '../game/kaykitEnvironment';
 
 type YardMode = 'settlement' | 'bmx' | 'voxel';
 
@@ -710,6 +713,78 @@ export const TraverseYard: React.FC<TraverseYardProps> = ({
     });
     scene.add(settlementGroup);
 
+    // KayKit CC0 environment density over the procedural settlement:
+    // instanced trees/houses/props seeded from the settlement, scaled
+    // by the yard density tier. Software GL / save-data / 2G skip the
+    // downloads entirely (procedural yard stands); any model that
+    // fails to load drops out on its own. Scenery only — no domain,
+    // Dark or Cipher content is placed here.
+    const envHandle = (() => {
+      const gl = renderer.getContext();
+      const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+      const rendererName = debugInfo
+        ? String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) ?? '')
+        : '';
+      const connection = (navigator as Navigator & {
+        connection?: { saveData?: boolean; effectiveType?: string };
+      }).connection;
+      const envTier = envTierForHints({
+        softwareGl: /swiftshader|llvmpipe|software/i.test(rendererName),
+        saveData: connection?.saveData,
+        effectiveType: connection?.effectiveType,
+        qualityTier: settlement.tier,
+      });
+      if (envTier === 'off') return null;
+      const buildingAvoid = settlement.buildings.map((b) => ({
+        x: b.x, z: b.z, r: Math.max(b.w, b.d) / 2 + 1.6,
+      }));
+      const laneRects = [
+        { minX: -3.6, maxX: 3.6, minZ: -46, maxZ: 46 },
+        { minX: -46, maxX: 46, minZ: -3.6, maxZ: 3.6 },
+      ];
+      const colours = ['green', 'blue', 'red', 'yellow'];
+      const placements = [
+        ...planEnvScatter(settlement.seed * 7919 + 17, [
+          {
+            cx: 0, cz: 0, rMin: 11, rMax: 40, count: 110,
+            modelIds: ['tree-a', 'tree-b', 'trees-a-small', 'trees-b-medium', 'bush', 'rock-a', 'rock-c'],
+            avoid: buildingAvoid, avoidRects: laneRects, minSpacing: 2.6,
+          },
+          {
+            cx: 0, cz: 0, rMin: 7.8, rMax: 11.5, count: 40,
+            modelIds: ['bench-city', 'bush', 'barrel', 'crate-big', 'table-medium', 'chair-wood', 'crate-small', 'sack'],
+            avoidRects: laneRects, minSpacing: 1.7, faceCentre: true,
+          },
+          {
+            cx: 0, cz: 0, rMin: 29, rMax: 41, count: 12,
+            modelIds: colours.flatMap((c) => [`home-a-${c}`, `home-b-${c}`]),
+            avoid: buildingAvoid, avoidRects: laneRects,
+            minSpacing: 8, faceCentre: true, scaleMin: 0.9, scaleMax: 1.1,
+          },
+          {
+            cx: 0, cz: 0, rMin: 13, rMax: 20, count: 8,
+            modelIds: colours.map((c) => `market-${c}`),
+            avoid: buildingAvoid, avoidRects: laneRects,
+            minSpacing: 8, faceCentre: true, scaleMin: 0.85, scaleMax: 1,
+          },
+        ]),
+        ...planEnvRing({
+          modelId: 'streetlight', cx: 0, cz: 0, radius: 8.8, count: 8,
+          startAngle: Math.PI / 8,
+          gaps: [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2],
+          gapHalfWidth: 0.42,
+        }),
+        ...planEnvRing({
+          modelId: 'fence-wood', cx: 0, cz: 0, radius: 43.5, count: 64,
+          gaps: [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2],
+          gapHalfWidth: 0.11,
+        }),
+      ];
+      return buildKaykitEnvironment(settlementGroup, placements, {
+        tier: envTier, name: 'kaykit-yard-environment',
+      });
+    })();
+
     // BMX group ------------------------------------------------------------
     const bmxGroup = new THREE.Group();
     const track = new THREE.Mesh(
@@ -1271,6 +1346,7 @@ export const TraverseYard: React.FC<TraverseYardProps> = ({
 
     return () => {
       cancelAnimationFrame(raf);
+      envHandle?.dispose();
       observer.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('contextmenu', onContextMenu);

@@ -8,7 +8,7 @@
 // every tab closes, or until the page posts { type: 'SKIP_WAITING' } (wire
 // that to an explicit "update ready — reload" prompt, never silently, so a
 // session is never swapped mid-game).
-const VERSION = 'v26'; // v26: KayKit CC0 operative GLBs runtime-cached from pinned CDN (offline after first load, procedural fallback before); v25: HUD declutter (voice/privacy/perf in Settings, bottom corners touch-only); v24: visual overhaul (kit instancing/face/sockets/weather spread); v23: Traverse Yard universal tailoring; v22: controller fine-tune slice C (split HUD/smoothing/host layout); v21: phone-controller page + local co-op splitscreen; v20: // Spirit convergence spoke + PBR registry expansion (overnight round 28); v19: lighting-rig engine wiring; v18: rig animation blend wiring
+const VERSION = 'v27'; // v27: KayKit CC0 environment packs runtime-cached from pinned CDN (settlement density, procedural fallback before first load); v26: KayKit CC0 operative GLBs runtime-cached from pinned CDN (offline after first load, procedural fallback before); v25: HUD declutter (voice/privacy/perf in Settings, bottom corners touch-only); v24: visual overhaul (kit instancing/face/sockets/weather spread); v23: Traverse Yard universal tailoring; v22: controller fine-tune slice C (split HUD/smoothing/host layout); v21: phone-controller page + local co-op splitscreen; v20: // Spirit convergence spoke + PBR registry expansion (overnight round 28); v19: lighting-rig engine wiring; v18: rig animation blend wiring
 const SHELL_CACHE = `sleeves-threejs-shell-${VERSION}`;
 const RUNTIME_CACHE = `sleeves-threejs-runtime-${VERSION}`;
 const KNOWN_CACHES = [SHELL_CACHE, RUNTIME_CACHE];
@@ -97,13 +97,22 @@ self.addEventListener('fetch', (event) => {
     );
     return;
   }
-  // KayKit CC0 operative models: pinned-commit CDN files are immutable,
+  // KayKit CC0 operative + environment models: pinned-commit CDN files are immutable,
   // so cache-first like the fonts — after the first online load the
   // animated operatives work offline; before it, the game falls back
   // to procedural rigs. Only the pinned pack path is cached, no other
   // cross-origin host.
+  const KAYKIT_PINNED_PATHS = [
+    '/KayKit-Character-Pack-Adventures-1.0@672074b73ba276876a19e8816ecdc5241817ab47/',
+    '/KayKit-Medieval-Hexagon-Pack-1.0@84fa4e91af6a88989be7c99e0891cede11f2ca38/',
+    '/KayKit-City-Builder-Bits-1.0@63976910ca04d16f0fc531b9c614244be8128713/',
+    '/KayKit-Furniture-Bits-1.0@96d5930a8dbdb363409bbc2d3341718b00e17c9c/',
+    '/KayKit-Halloween-Bits-1.0@6dc69bf6b2fa766a985754f35ec6a0324090e6c6/',
+    '/KayKit-Prototype-Bits-1.0@bb159596f4f5106b663741d002c8eb45c80c0f41/',
+    '/KayKit-Dungeon-Remastered-1.0@b0ca9bd96a8072ab36a3a5464f00ed1e06a16d07/',
+  ];
   if (url.hostname === 'cdn.jsdelivr.net'
-    && url.pathname.includes('/KayKit-Character-Pack-Adventures-1.0@672074b73ba276876a19e8816ecdc5241817ab47/')) {
+    && KAYKIT_PINNED_PATHS.some((pinned) => url.pathname.includes(pinned))) {
     event.respondWith(
       caches.match(request).then(
         (cached) => cached || fetch(request).then((response) => put(RUNTIME_CACHE, request, response)),

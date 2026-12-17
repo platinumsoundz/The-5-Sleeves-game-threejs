@@ -93,6 +93,10 @@ import type { PeerElement } from './peerCoop';
 import { applyDifficultyToEnemyStats, difficultyProfile, sanitizeDifficulty, DEFAULT_DIFFICULTY, type DifficultyId } from './difficulty';
 import { WorldHandles, buildWorlds, createContactShadowTexture, groundHeightAt } from './worldBuilder';
 import {
+  buildKaykitEnvironment, envTierForHints, planEnvScatter,
+  type EnvHandle, type EnvPlacement, type EnvScatterZone,
+} from './kaykitEnvironment';
+import {
   TOWER_ASCENT, towerStationMessage, towerStationPromptLabel,
   usableTowerStation,
 } from './blueprintWorld';
@@ -382,6 +386,7 @@ export class FiveSleevesEngine {
   private postPipeline: GraphicsPostPipeline | null = null;
   private clock = new THREE.Clock();
   private isSoftwareGl = false;
+  private envHandle: EnvHandle | null = null;
   private frameId = 0;
   private disposed = false;
 
@@ -934,6 +939,7 @@ export class FiveSleevesEngine {
     this.scene.add(this.world.storyGroup);
     this.scene.add(this.world.fightingGroup);
     this.buildSpokeCaravans();
+    this.buildKaykitEnvironmentDensity();
 
     this.callbacks.onLoadProgress?.(80, 'Rigging Ajaye & combat stances...');
     await this.rebuildPlayerRig(this.playerConfig);
@@ -979,6 +985,107 @@ export class FiveSleevesEngine {
     this.callbacks.onAssetReady();
     this.emitMissions();
     this.callbacks.onStatsChange({ ...this.stats });
+  }
+
+  /**
+   * KayKit CC0 environment density over the procedural settlements:
+   * instanced trees/houses/props seeded per settlement, tier-scaled
+   * by the FPS quality setting. Performance tier / software GL /
+   * save-data skip the downloads entirely; failed models drop out
+   * alone. Scenery only — the Dark region gets dead trees and a ruin
+   * as Kael's-region dressing, never a selectable Dark/Cipher option.
+   * Fire-and-forget: the world is playable before models arrive.
+   */
+  private buildKaykitEnvironmentDensity(): void {
+    if (!this.world || this.envHandle) return;
+    const connection = (navigator as Navigator & {
+      connection?: { saveData?: boolean; effectiveType?: string };
+    }).connection;
+    const tier = envTierForHints({
+      softwareGl: this.isSoftwareGl,
+      saveData: connection?.saveData,
+      effectiveType: connection?.effectiveType,
+      qualityTier: this.fpsSettings.quality,
+    });
+    if (tier === 'off') return;
+
+    const colourByRegion: Record<string, string> = {
+      wind: 'green', water: 'blue', fire: 'red', earth: 'yellow',
+    };
+    const zones: EnvScatterZone[] = [];
+    const placements: EnvPlacement[] = [];
+
+    this.world.blueprint.settlements.forEach((settlement) => {
+      const { x: cx, z: cz } = settlement.centre;
+      const lane = { angleRad: Math.atan2(cz, cx), halfWidth: 4.2 };
+      const colour = colourByRegion[settlement.region];
+      if (colour) {
+        zones.push(
+          {
+            cx, cz, rMin: 7.6, rMax: 11, count: 26, lane,
+            modelIds: ['bench-city', 'bush', 'barrel', 'crate-big', 'table-medium', 'chair-wood', `flag-${colour}`, 'torch'],
+            minSpacing: 1.8, faceCentre: true,
+          },
+          {
+            cx, cz, rMin: 17.5, rMax: 27, count: 42, lane,
+            modelIds: ['tree-a', 'tree-b', 'trees-a-small', 'trees-b-medium', 'trees-a-large', 'bush', 'rock-a', 'rock-c'],
+            minSpacing: 3,
+          },
+          {
+            cx, cz, rMin: 19, rMax: 25, count: 3, lane,
+            modelIds: [`market-${colour}`, `home-b-${colour}`, `well-${colour}`],
+            minSpacing: 9, faceCentre: true, scaleMin: 0.85, scaleMax: 1,
+          },
+        );
+      } else {
+        // Dark region (Kael's): dead trees, gothic fence, ruin.
+        zones.push(
+          {
+            cx, cz, rMin: 7.6, rMax: 11, count: 18, lane,
+            modelIds: ['pumpkin', 'lantern-post', 'rock-a', 'barrel', 'torch'],
+            minSpacing: 1.8, faceCentre: true,
+          },
+          {
+            cx, cz, rMin: 17.5, rMax: 27, count: 40, lane,
+            modelIds: ['dead-tree-large', 'dead-tree-medium', 'pine-orange', 'rock-e', 'rock-c'],
+            minSpacing: 3,
+          },
+          {
+            cx, cz, rMin: 20, rMax: 25, count: 2, lane,
+            modelIds: ['ruin'],
+            minSpacing: 10, faceCentre: true, scaleMin: 0.9, scaleMax: 1.1,
+          },
+        );
+      }
+    });
+
+    // Centre Training Yard dressing, clear of the cross roads/plaza.
+    const roadRects = [
+      { minX: -4, maxX: 4, minZ: -30, maxZ: 30 },
+      { minX: -30, maxX: 30, minZ: -2, maxZ: 9 },
+      { minX: -13, maxX: 13, minZ: 1, maxZ: 27 },
+    ];
+    zones.push(
+      {
+        cx: 0, cz: 0, rMin: 15, rMax: 26, count: 34,
+        modelIds: ['tree-a', 'tree-b', 'bush', 'rock-a', 'target-stand', 'barrel-proto', 'box-proto'],
+        avoidRects: roadRects, minSpacing: 2.8,
+      },
+      {
+        cx: 0, cz: 0, rMin: 12.5, rMax: 15, count: 18,
+        modelIds: ['bench-city', 'bush', 'barrel', 'crate-big', 'banner-green'],
+        avoidRects: roadRects, minSpacing: 2, faceCentre: true,
+      },
+    );
+
+    placements.push(...planEnvScatter(20261217, zones));
+    this.envHandle = buildKaykitEnvironment(
+      this.world.storyGroup, placements, {
+        tier,
+        groundY: (x, z) => groundHeightAt(x, z),
+        name: 'kaykit-settlement-environment',
+      },
+    );
   }
 
   private buildSpokeCaravans(): void {
@@ -9070,6 +9177,8 @@ export class FiveSleevesEngine {
 
   public dispose(): void {
     this.disposed = true;
+    this.envHandle?.dispose();
+    this.envHandle = null;
     this.remoteTracker.clear();
     this.remoteRenderer?.dispose();
     this.remoteRenderer = null;

@@ -116,3 +116,30 @@ settlement with perch points and daily routines; bike traversal with a
 bird companion). No code, assets, names, layouts or numbers were taken
 from any AI-Studio or other unlicensed project, so no third-party notice
 applies to them beyond this statement of originality.
+
+## KayKit environment models (2026-12-17)
+
+- Creator: Kay Lousberg (KayKit) — https://kaylousberg.itch.io/
+- Licence: CC0-1.0 (public domain; attribution not required, credited
+  here anyway)
+- Used here: settlement trees, buildings and street props from the
+  packs below are loaded at runtime from pinned commits via jsDelivr
+  (raw.githubusercontent.com fallback) and instanced over the
+  procedural settlements (`src/game/kaykitEnvironment.ts`): Traverse
+  Yard, the five blueprint settlements and the centre Training Yard.
+  No binary is bundled in this repo (text-only snapshot); the service
+  worker runtime-caches the pinned files after first load, every load
+  failure falls back to the procedural dressing, and
+  performance-tier / software-GL / save-data devices skip the
+  downloads entirely. Models are scaled to normalised heights and
+  grounded at their footprint centre; no other modification.
+  Halloween Bits dressing appears only as Dark-region scenery.
+
+| Pack | Pinned commit |
+| --- | --- |
+| KayKit Medieval Hexagon Pack 1.0 | `84fa4e91af6a88989be7c99e0891cede11f2ca38` |
+| KayKit City Builder Bits 1.0 | `63976910ca04d16f0fc531b9c614244be8128713` |
+| KayKit Furniture Bits 1.0 | `96d5930a8dbdb363409bbc2d3341718b00e17c9c` |
+| KayKit Halloween Bits 1.0 | `6dc69bf6b2fa766a985754f35ec6a0324090e6c6` |
+| KayKit Prototype Bits 1.0 | `bb159596f4f5106b663741d002c8eb45c80c0f41` |
+| KayKit Dungeon Remastered 1.0 | `b0ca9bd96a8072ab36a3a5464f00ed1e06a16d07` |
