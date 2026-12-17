@@ -8,7 +8,7 @@
 // every tab closes, or until the page posts { type: 'SKIP_WAITING' } (wire
 // that to an explicit "update ready — reload" prompt, never silently, so a
 // session is never swapped mid-game).
-const VERSION = 'v15'; // token catalogue module in bundle (Slice C games) // remaining bare-save slots commit transactionally (daily/npc/arena/boss/raid/boards/seasonal/bests/peer gifts)
+const VERSION = 'v20'; // Spirit convergence spoke + PBR registry expansion (overnight round 28); v19: lighting-rig engine wiring; v18: rig animation blend wiring
 const SHELL_CACHE = `sleeves-threejs-shell-${VERSION}`;
 const RUNTIME_CACHE = `sleeves-threejs-runtime-${VERSION}`;
 const KNOWN_CACHES = [SHELL_CACHE, RUNTIME_CACHE];

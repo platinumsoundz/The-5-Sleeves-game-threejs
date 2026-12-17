@@ -70,6 +70,7 @@ const PrestigePanel = lazy(() => import('./components/PrestigePanel').then((m) =
 const Leaderboards = lazy(() => import('./components/Leaderboards').then((m) => ({ default: m.Leaderboards })));
 const GuildSocial = lazy(() => import('./components/GuildSocial').then((m) => ({ default: m.GuildSocial })));
 const Marketplace = lazy(() => import('./components/Marketplace').then((m) => ({ default: m.Marketplace })));
+const TokenShopPanel = lazy(() => import('./components/TokenShopPanel').then((m) => ({ default: m.TokenShopPanel })));
 const HomeBasePanel = lazy(() => import('./components/HomeBase').then((m) => ({ default: m.HomeBasePanel })));
 const ArmouryPanel = lazy(() => import('./components/ArmouryPanel').then((m) => ({ default: m.ArmouryPanel })));
 const MountsPanel = lazy(() => import('./components/Mounts').then((m) => ({ default: m.MountsPanel })));
@@ -78,6 +79,7 @@ const BattlePassPanel = lazy(() => import('./components/BattlePass').then((m) =>
 const ReplayControls = lazy(() => import('./components/Leaderboards').then((m) => ({ default: m.ReplayControls })));
 
 const Tutorial = lazy(() => import('./components/Tutorial').then((m) => ({ default: m.Tutorial })));
+const Book1Chapter1Panel = lazy(() => import('./components/Book1Chapter1Panel').then((m) => ({ default: m.Book1Chapter1Panel })));
 const PartyBar = lazy(() => import('./components/PartyBar').then((m) => ({ default: m.PartyBar })));
 const NpcStoryPanel = lazy(() => import('./components/NpcStoryPanel').then((m) => ({ default: m.NpcStoryPanel })));
 const StoryScene = lazy(() => import('./components/StoryScene').then((m) => ({ default: m.StoryScene })));
@@ -95,7 +97,7 @@ import type { BossRushResultsView } from './components/BossRush';
 import type { RaidResultsView, RaidStartChoice } from './components/Raid';
 import { StyleRankPlaque, PhotoModeOverlay } from './components/StyleBestsPhoto';
 import {
-  loadTutorialState, saveTutorialState, type TutorialState,
+  commitTutorialChange, loadTutorialState, type TutorialState,
 } from './game/tutorial';
 import { createParty, type PartyState } from './game/party';
 import { DEFAULT_PHOTO, PHOTO_FILTER_CSS, bestsStatesEqual, commitBestsChange, loadBests, saveBests, updateBests, type PersonalBests, type PhotoState } from './game/style-bests-photo';
@@ -108,7 +110,7 @@ import {
 import {
   loadPrestige, mergeAchievementIds, mergeBests, prestigeEligibility,
   prestigeSummary as prestigeSummaryText, prestigeTitle, recordPrestige,
-  savePrestige, type PrestigeState,
+  commitPrestigeChange, type PrestigeState,
 } from './game/prestige';
 import { LaunchSequence } from './components/StartupOverlay';
 import { cipherAvailable, routeForModeChange, transitionPlan } from './game/handoverSystems';
@@ -132,7 +134,7 @@ import {
 } from './game/bossRush';
 import {
   addReplay, bestGhostFor, loadGhostEnabled, loadReplays, parseReplay,
-  removeReplay, replayLabel, saveGhostEnabled, saveReplays, type MatchReplay,
+  commitReplaysChange, removeReplay, replayLabel, saveGhostEnabled, type MatchReplay,
 } from './game/replay';
 import {
   addArenaEntry, addBossRushEntry, addRaidEntry, clearLeaderboards,
@@ -158,6 +160,7 @@ import {
   guildSocialSummary, loadGuildSocial, saveGuildSocial,
   type GuildSocialState,
 } from './game/guildSocial';
+import type { RemotePartyUpdate } from './game/remoteOperatives';
 import {
   commitSocialDailyChange, loadSocialDaily, recordDailyQuestEvent,
   saveSocialDaily, socialDailyStatesEqual,
@@ -200,8 +203,8 @@ import {
 } from './game/npcStory';
 import {
   battlePassSummary as battlePassSummaryText, claimAllBattlePassTiers,
-  claimBattlePassTier, loadBattlePass, mergeBattlePassStates,
-  saveBattlePass, totalBattlePassClaims,
+  claimBattlePassTier, commitBattlePassChange, loadBattlePass,
+  mergeBattlePassStates, totalBattlePassClaims,
   type BattlePassRecords, type BattlePassState,
 } from './game/battlePass';
 
@@ -574,6 +577,7 @@ export function App() {
   const [raidParty, setRaidParty] = useState<PartyState>(() => createParty([]));
   const [tutorial, setTutorial] = useState<TutorialState>(() => loadTutorialState());
   const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [book1Open, setBook1Open] = useState(false);
   const [ladder, setLadder] = useState<ArenaLadderState>(() => loadLadder());
   // Active ladder match: rung being fought, fighter choice, banked result.
   const [arenaRun, setArenaRun] = useState<{ rung: number; p1Choice: P1FighterChoice; result: ArenaResult | null } | null>(null);
@@ -638,8 +642,7 @@ export function App() {
   const closeTutorial = useCallback((furthestStep: number) => {
     setTutorial((prev) => {
       const next = { ...prev, seen: true, step: Math.max(prev.step, furthestStep) };
-      saveTutorialState(next);
-      return next;
+      return commitTutorialChange({ base: prev, next }).state;
     });
     setTutorialOpen(false);
   }, []);
@@ -647,8 +650,7 @@ export function App() {
   const completeTutorial = useCallback(() => {
     setTutorial((prev) => {
       const next = { seen: true, completed: true, step: prev.step };
-      saveTutorialState(next);
-      return next;
+      return commitTutorialChange({ base: prev, next }).state;
     });
     setTutorialOpen(false);
   }, []);
@@ -663,6 +665,19 @@ export function App() {
   }, []);
 
   const [stats, setStats] = useState<PlayerStats>(INITIAL_STATS);
+  const activeDomainRef = useRef(stats.activeDomain);
+  activeDomainRef.current = stats.activeDomain;
+  // Invited peer-party presence -> engine remote-operative markers.
+  // Latest update is kept so a party joined before the engine chunk
+  // loads is applied on construction; presence only, never sim state.
+  const peerPartyRef = useRef<RemotePartyUpdate | null>(null);
+  const handlePeerPartyChange = useCallback((update: RemotePartyUpdate) => {
+    peerPartyRef.current = update;
+    engineRef.current?.setRemoteParty(update);
+  }, []);
+  const getLocalPresence = useCallback(
+    () => engineRef.current?.getLocalPresence(activeDomainRef.current) ?? null,
+    []);
   const [missions, setMissions] = useState<MissionObjective[]>([]);
   const [nearbyPrompt, setNearbyPrompt] = useState<NearbyPrompt>({ type: null, label: '' });
   const [bossStatus, setBossStatus] = useState<BossStatus>({ active: false, name: '', hp: 0, maxHp: 1 });
@@ -713,6 +728,7 @@ export function App() {
   // inventory counts derive from stats, never from this slot).
   const [marketplace, setMarketplace] = useState<MarketplaceState>(() => loadMarketplace());
   const [marketplaceOpen, setMarketplaceOpen] = useState(false);
+  const [tokenShopOpen, setTokenShopOpen] = useState(false);
   // Home Base housing shell (display-only plot; unlocks derive from the
   // same milestones as the wardrobe — see homeBase.ts).
   const [homeBase, setHomeBase] = useState<HomeBaseState>(() => loadHomeBase());
@@ -803,8 +819,9 @@ export function App() {
     const base = mergeBattlePassStates(battlePass, loadBattlePass());
     const result = claimBattlePassTier(base, battlePassWindow, battlePassRecords, tierId);
     if (!result.claimed) { setBattlePass(base); return 'refused'; }
-    const persisted = saveBattlePass(result.state);
-    setBattlePass(result.state);
+    const commit = commitBattlePassChange({ base, next: result.state });
+    const persisted = commit.status === 'saved';
+    setBattlePass(commit.state);
     soundFX.playCipherBlip();
     appendCipherLog('REBIND', `Season Pass tier ${result.tier.tier} plaque claimed (${battlePassWindow.event.title}). Display-only — no stats, no cost.${persisted ? '' : ' Storage unavailable, so it may not persist on this device.'}`);
     return persisted ? 'claimed' : 'claimed-session-only';
@@ -821,8 +838,9 @@ export function App() {
       base, battlePassWindow, battlePassRecords,
     );
     if (claimedCount === 0) { setBattlePass(base); return { claimedCount: 0, persisted: true }; }
-    const persisted = saveBattlePass(next);
-    setBattlePass(next);
+    const commit = commitBattlePassChange({ base, next });
+    const persisted = commit.status === 'saved';
+    setBattlePass(commit.state);
     soundFX.playCipherBlip();
     appendCipherLog('REBIND', `Season Pass: ${claimedCount} tier plaque${claimedCount === 1 ? '' : 's'} claimed (${battlePassWindow.event.title}). Display-only — no stats, no cost.${persisted ? '' : ' Storage unavailable, so they may not persist on this device.'}`);
     return { claimedCount, persisted };
@@ -1099,7 +1117,7 @@ export function App() {
         // Sealed before the match-over state emits, so the arena/boss-rush
         // banking effects below can link this replay to their entry.
         lastReplayRef.current = replay;
-        setReplays((prev) => saveReplays(addReplay(prev, replay)));
+        setReplays((prev) => commitReplaysChange({ base: prev, next: addReplay(prev, replay) }).state);
       },
       onReplayProgress: (progressMs, _durationMs, finished) => {
         setPlayback((prev) => (prev
@@ -1125,6 +1143,7 @@ export function App() {
         quality: settingsRef.current.quality,
         renderScale: settingsRef.current.renderScale,
       });
+      if (peerPartyRef.current) engine.setRemoteParty(peerPartyRef.current);
       engine.setWardrobeVisual(wardrobeVisualRef.current);
       engine.setSelectedMount(selectedMountRef.current, effectiveReducedMotion(settingsRef.current));
       engine.setArmourState(armouryRef.current);
@@ -1240,10 +1259,10 @@ export function App() {
       // it (Escape still closes; the dialog's focus trap handles the rest).
       if (activeStoryScene) return; // scene owns keyboard/gamepad until closed
       if (movesOpen) return; // command-list modal owns keyboard (focus trap: Esc/Tab)
-      if ((pauseOpen || sleeveOpen || panelTab || recordsOpen || prestigeOpen || wardrobeOpen || guildOpen || marketplaceOpen || homeBaseOpen || armouryOpen || mountsOpen || minigamesOpen || battlePassOpen || tutorialOpen || npcStoryOpen || fieldOpen) && code !== 'Escape') return;
+      if ((pauseOpen || sleeveOpen || panelTab || recordsOpen || prestigeOpen || wardrobeOpen || guildOpen || marketplaceOpen || tokenShopOpen || homeBaseOpen || armouryOpen || mountsOpen || minigamesOpen || battlePassOpen || tutorialOpen || npcStoryOpen || fieldOpen) && code !== 'Escape') return;
       if ((mode === 'story' || mode === 'fighting') && code === 'KeyP') {
         setPhoto((v) => ({ ...v, open: !v.open }));
-      } else if (code === 'Period' && !panelTab && !wardrobeOpen && !recordsOpen && !prestigeOpen && !guildOpen && !marketplaceOpen && !homeBaseOpen && !armouryOpen && !mountsOpen && !minigamesOpen && !battlePassOpen) {
+      } else if (code === 'Period' && !panelTab && !wardrobeOpen && !recordsOpen && !prestigeOpen && !guildOpen && !marketplaceOpen && !tokenShopOpen && !homeBaseOpen && !armouryOpen && !mountsOpen && !minigamesOpen && !battlePassOpen) {
         setEmoteOpen((v) => !v);
       } else if (code === 'Escape') {
         // Panels stacked above pause close back to pause first.
@@ -1253,7 +1272,7 @@ export function App() {
         }
         if (pauseOpen) { closePause(); return; }
         const anyModal = sleeveOpen || panelTab || recordsOpen || prestigeOpen || wardrobeOpen
-          || guildOpen || marketplaceOpen || homeBaseOpen || armouryOpen || mountsOpen || minigamesOpen
+          || guildOpen || marketplaceOpen || tokenShopOpen || homeBaseOpen || armouryOpen || mountsOpen || minigamesOpen
           || battlePassOpen || tutorialOpen || npcStoryOpen || fieldOpen || shopOpen || mapOpen || skillsOpen
           || emoteOpen || photo.open;
         if (!anyModal && (mode === 'story' || mode === 'fighting' || mode === 'customizer')) {
@@ -1266,6 +1285,7 @@ export function App() {
         setPrestigeOpen(false);
         setWardrobeOpen(false);
         setMarketplaceOpen(false);
+        setTokenShopOpen(false);
         setHomeBaseOpen(false);
         setArmouryOpen(false);
         setMountsOpen(false);
@@ -1301,7 +1321,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mode, titleOpen, pauseOpen, movesOpen, openPause, closePause, sleeveOpen, panelTab, wardrobeOpen, recordsOpen, prestigeOpen, guildOpen, marketplaceOpen, homeBaseOpen, armouryOpen, mountsOpen, minigamesOpen, battlePassOpen, tutorialOpen, npcStoryOpen, fieldOpen, shopOpen, mapOpen, skillsOpen, emoteOpen, photo.open, activeStoryScene, handleToggleMount]);
+  }, [mode, titleOpen, pauseOpen, movesOpen, openPause, closePause, sleeveOpen, panelTab, wardrobeOpen, recordsOpen, prestigeOpen, guildOpen, marketplaceOpen, tokenShopOpen, homeBaseOpen, armouryOpen, mountsOpen, minigamesOpen, battlePassOpen, tutorialOpen, npcStoryOpen, fieldOpen, shopOpen, mapOpen, skillsOpen, emoteOpen, photo.open, activeStoryScene, handleToggleMount]);
 
   useEffect(() => {
     if (cheatSessionRef.current.leaderboardsPaused) return;
@@ -1408,6 +1428,7 @@ export function App() {
     if (nextMode !== 'menu') setTitleOpen(false);
     setMode(nextMode);
     setMarketplaceOpen(false);
+    setTokenShopOpen(false);
     setHomeBaseOpen(false);
     setMountsOpen(false);
     setMinigamesOpen(false);
@@ -2042,7 +2063,7 @@ export function App() {
       setReplayNotice(parsed.error);
       return;
     }
-    setReplays((prev) => saveReplays(addReplay(prev, parsed.replay)));
+    setReplays((prev) => commitReplaysChange({ base: prev, next: addReplay(prev, parsed.replay) }).state);
     setReplayNotice(`Replay imported: ${replayLabel(parsed.replay)}. Watch it or race its ghost.`);
   }, []);
 
@@ -2103,12 +2124,13 @@ export function App() {
       appendCipherLog('REBIND', 'Carried personal bests could not be written (storage unavailable); stored bests are unchanged.');
     }
     setBests(bestsCommit.state);
-    if (!savePrestige(next)) {
+    const prestigeCommit = commitPrestigeChange({ base: prestige, next });
+    if (prestigeCommit.status !== 'saved') {
       // The story checkpoint already mirrors the tier, so load-time
       // reconciliation recovers it even if this slot write failed.
       appendCipherLog('REBIND', 'Prestige slot could not be written (storage full/private mode); tier is mirrored in your story checkpoint.');
     }
-    setPrestige(next);
+    setPrestige(prestigeCommit.state);
     setActiveHeroName(useCustom ? (customConfig.name || 'Custom Operative') : 'Ajaye');
     setPrestigeOpen(false);
     handleSelectMode('story');
@@ -2304,8 +2326,8 @@ export function App() {
     // Merge the stored slot so exporting never drops another tab's claim.
     const mergedBattlePass = mergeBattlePassStates(battlePass, loadBattlePass());
     if (totalBattlePassClaims(mergedBattlePass) > 0) {
-      saveBattlePass(mergedBattlePass);
-      setBattlePass(mergedBattlePass);
+      setBattlePass(commitBattlePassChange(
+        { base: battlePass, next: mergedBattlePass }).state);
     }
     // Daily streak travels with the save once it exists; a never-claimed
     // device exports no daily slot, exactly like pre-daily-login bundles.
@@ -2432,6 +2454,7 @@ export function App() {
           onMusicTrackChange={handleMusicTrackChange}
           onOpenPanel={(tab) => setPanelTab(tab)}
           onOpenTutorial={() => setTutorialOpen(true)}
+          onOpenBook1={() => setBook1Open(true)}
           arenaSummary={ladder.highestCleared >= ARENA_RUNGS.length
             ? 'Ladder cleared — Sleevebound Champion.'
             : ladder.highestCleared > 0
@@ -2470,6 +2493,8 @@ export function App() {
           onOpenGuild={() => setGuildOpen(true)}
           marketplaceSummary={marketplaceSummary(marketplace, stats)}
           onOpenMarketplace={() => setMarketplaceOpen(true)}
+          tokenShopSummary="Own + shared cosmetics · checkout not open yet"
+          onOpenTokenShop={() => setTokenShopOpen(true)}
           homeBaseSummary={homeBaseSummaryText(homeBase, wardrobeMilestones)}
           onOpenHomeBase={() => setHomeBaseOpen(true)}
           armourySummary={`${armourSummary(armoury).owned} owned · ${armourSummary(armoury).equipped}/12 worn`}
@@ -2590,7 +2615,7 @@ export function App() {
           importNotice={replayNotice}
           onToggleGhost={(enabled) => { setGhostEnabled(enabled); saveGhostEnabled(enabled); }}
           onWatchReplay={handleWatchReplay}
-          onDeleteReplay={(id) => setReplays((prev) => saveReplays(removeReplay(prev, id)))}
+          onDeleteReplay={(id) => setReplays((prev) => commitReplaysChange({ base: prev, next: removeReplay(prev, id) }).state)}
           onImportReplay={handleImportReplay}
           onClearHistory={() => {
             const commit = commitLeaderboardsChange({ base: leaderboards, next: clearLeaderboards() });
@@ -2638,6 +2663,10 @@ export function App() {
         />
       )}
 
+      {mode === 'menu' && book1Open && (
+        <Book1Chapter1Panel onClose={() => setBook1Open(false)} />
+      )}
+
       {(mode === 'menu' || pauseOpen) && tutorialOpen && (
         <Tutorial
           initialStep={tutorial.completed ? 0 : tutorial.step}
@@ -2674,6 +2703,8 @@ export function App() {
           onClaimDailyLogin={handleClaimDailyLogin}
           dailyLoginNotice={dailyLoginNotice}
           onClose={() => setGuildOpen(false)}
+          onPeerPartyChange={handlePeerPartyChange}
+          getLocalPresence={getLocalPresence}
         />
       )}
 
@@ -2687,6 +2718,13 @@ export function App() {
             return result.status;
           }}
           onClose={() => setMarketplaceOpen(false)}
+        />
+      )}
+
+      {tokenShopOpen && (mode === 'menu' || mode === 'story') && (
+        <TokenShopPanel
+          earnedAchievementIds={wardrobeMilestones.achievementIds}
+          onClose={() => setTokenShopOpen(false)}
         />
       )}
 

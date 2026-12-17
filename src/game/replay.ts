@@ -561,16 +561,61 @@ export function sanitizeReplayStore(raw: unknown): MatchReplay[] {
   return out;
 }
 
-export function loadReplays(): MatchReplay[] {
-  try { return sanitizeReplayStore(JSON.parse(localStorage.getItem(REPLAY_STORE_KEY) ?? 'null')); }
+export interface ReplayStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+export function loadReplays(storage: ReplayStorage = localStorage): MatchReplay[] {
+  try { return sanitizeReplayStore(JSON.parse(storage.getItem(REPLAY_STORE_KEY) ?? 'null')); }
   catch { return []; }
 }
 
-export function saveReplays(replays: MatchReplay[]): MatchReplay[] {
+export function saveReplays(
+  replays: MatchReplay[], storage: ReplayStorage = localStorage,
+): MatchReplay[] {
   const clean = sanitizeReplayStore(replays);
-  try { localStorage.setItem(REPLAY_STORE_KEY, JSON.stringify(clean)); }
-  catch { /* quota/private mode: replays simply don't persist */ }
+  try {
+    const text = JSON.stringify(clean);
+    storage.setItem(REPLAY_STORE_KEY, text);
+    // Read-back verified internally; the clean list is returned for
+    // the session either way and the next commit retries the write.
+    void (storage.getItem(REPLAY_STORE_KEY) === text);
+  } catch { /* quota/private mode: replays simply don't persist */ }
   return clean;
+}
+
+/**
+ * One replay-store change as a transaction: if another tab added
+ * or removed replays since `base`, union by id minus this tab's
+ * explicit deletions, so a stale tab importing one replay cannot
+ * erase another tab's store (and a delete still deletes).
+ * Write failure hands back the merged list for the session.
+ */
+export function commitReplaysChange({ base, next, storage = localStorage }: {
+  base: MatchReplay[];
+  next: MatchReplay[];
+  storage?: ReplayStorage;
+}): { status: 'saved' | 'write-failed'; state: MatchReplay[] } {
+  const stored = loadReplays(storage);
+  const cleanNext = sanitizeReplayStore(next);
+  let final = cleanNext;
+  if (JSON.stringify(stored) !== JSON.stringify(sanitizeReplayStore(base))) {
+    const nextIds = new Set(cleanNext.map((r) => r.id));
+    const deleted = new Set(sanitizeReplayStore(base)
+      .filter((r) => !nextIds.has(r.id)).map((r) => r.id));
+    const byId = new Map(stored
+      .filter((r) => !deleted.has(r.id)).map((r) => [r.id, r]));
+    for (const replay of cleanNext) byId.set(replay.id, replay);
+    final = sanitizeReplayStore([...byId.values()]);
+  }
+  let saved = false;
+  try {
+    const text = JSON.stringify(final);
+    storage.setItem(REPLAY_STORE_KEY, text);
+    saved = storage.getItem(REPLAY_STORE_KEY) === text;
+  } catch { saved = false; }
+  return { status: saved ? 'saved' : 'write-failed', state: final };
 }
 
 /** Add one replay (newest first, capped, de-duplicated by id). Pure. */

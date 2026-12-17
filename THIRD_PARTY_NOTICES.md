@@ -1,0 +1,91 @@
+# Third-party notices — The 5 Sleeves (Three.js)
+
+Slice G (2026-12-17): small **patterns reimplemented in original code**
+from the MIT/Apache-2.0 references below. No wholesale clone/reskin, no
+parody names/assets, no GPL/AGPL/no-licence code. Pinned source commits
+were verified 2026-12-17. This file must travel with any copy that keeps
+the derived pattern modules.
+
+## Blockyard
+- Source: https://github.com/Potrock/blockyard
+- Pinned commit: `91d52779886f1f0f50d7418729956569f40d9c09`
+- Licence: MIT
+- Copyright: Copyright (c) 2026 Patrick Blais
+- Used here: host-authoritative + client prediction *pattern* for remote-presence rendering in `src/game/presenceInterpolation.ts`. No code, games, names or assets copied; Blockyard remix remains platinum's separate future decision.
+
+## Metacube
+- Source: https://github.com/metacube-games/metacube.games
+- Pinned commit: `ceb490a97b752a3238e271e0c2747e16e0992fd5`
+- Licence: MIT
+- Copyright: Copyright (c) 2026 Metacube
+- Used here: chunk-interest *pattern* reduced to bounded Blueprint A cells. No voxel, Starknet/NFT, wallet or server code.
+
+## Colyseus
+- Source: https://github.com/colyseus/colyseus
+- Pinned commit: `f165c5ef59504f3cf2e6deed57ea61b3510d3cea`
+- Licence: MIT
+- Copyright: Copyright (c) 2015-2026 Endel Dreyer
+- Used here: schema-delta *pattern* (changed fields only). No dependency, no persistent server; P2P directive unchanged.
+
+## glTF Transform
+- Source: https://github.com/donmccurdy/glTF-Transform
+- Pinned commit: `c5cfdeb0d57162b4d920104d2e8c203331f2810b`
+- Licence: MIT
+- Copyright: Copyright (c) 2024 Don McCurdy
+- Used here: approved build-time tool only (not bundled, not yet a dependency). If added, pin the exact version and audit transitive/native deps first.
+
+## Capacitor
+- Source: https://github.com/ionic-team/capacitor
+- Pinned commit: `76ab8b1a32d60405758219de7ac9c06da6dc1481`
+- Licence: MIT
+- Copyright: Copyright (c) 2017-present Drifty Co.
+- Used here: `capacitor.config.json` shell config only in this repo (no Capacitor dependency here yet); each plugin needs its own licence check before adding.
+
+
+## Graphics reference patterns (2026-12-17)
+
+`src/game/graphicsReferencePatterns.ts` reimplements generic patterns in
+original code only. No code, shaders, scenes, names or assets were copied
+from any entry below, and no binary was downloaded or bundled. CC0 texture
+slots in the PBR registry are empty placeholders (1K maximum) until an
+owner-approved file with recorded provenance fills one; the module's
+intake gate enforces that, and refuses raw animation-library files.
+
+| Reference | Licence | Pattern used here | Boundary |
+|---|---|---|---|
+| Babylon.js | Apache-2.0 | PBR parameters / IBL intensity as data | no engine code or shaders |
+| Godot | MIT | environment presets, animation blend trees as data | no engine code or scenes |
+| O3DE | Apache-2.0/MIT | quality-tiered post chain, per-pass budget | no engine code or assets |
+| Unsung Vale | MIT | small lighting rigs per place/time | no code, art, names or world |
+| Meridian | MIT | speed-threshold locomotion blends | no code, art, names or world |
+| Bunker | MIT | fixed post-effect shed order, mobile budget | no code, art, names or world |
+| Siege | MIT | interrupt states overriding locomotion | no code, art, names or world |
+| Kenney | CC0-1.0 | flat-shaded low-poly surface treatment | no assets bundled |
+| KayKit | CC0-1.0 | cloth/metal PBR separation | no assets bundled |
+| Poly Haven | CC0-1.0 | albedo/normal/roughness/AO slot layout | slots empty, nothing downloaded |
+| ambientCG | CC0-1.0 | tileable slot repeat/colour-space rules | slots empty, nothing downloaded |
+| Quaternius | CC0-1.0 | baked-clip blending by state weight | baked only; raw Universal Animation Library files never ship |
+
+Apache-2.0 entries: pattern reference only, so no Apache-licensed code is
+redistributed here; if Apache-licensed code is ever added, include the
+full licence text and any upstream NOTICE file with that change.
+
+## MIT licence text (applies to the MIT entries above)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.

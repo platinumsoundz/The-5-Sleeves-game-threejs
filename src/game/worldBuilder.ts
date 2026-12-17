@@ -23,6 +23,7 @@ import { PARTICLE_KINDS, seedParticleField, type ParticleKind } from './worldAtm
 import { createWildlifeAgent, type WildlifeRegionId } from './wildlife';
 import { createEnemyCombat, type EnemyCombatState } from './combatDepth';
 import { studioArtUri } from './studioArtInterchange';
+import { resolvePbrPreset } from './graphicsReferencePatterns';
 
 export interface CollectibleCoin {
   id: string;
@@ -246,8 +247,8 @@ function createProceduralSkyDome() {
 // (worldAtmosphere.ts) — the engine steps/recolours them from the plan,
 // so disasters turn rain acid-green, embers lava-orange, etc.
 function createParticleFields(): WorldHandles['particleFields'] {
-  const caps: Record<ParticleKind, number> = { rain: 900, snow: 700, leaves: 280, embers: 340, mist: 150 };
-  const seeds: Record<ParticleKind, number> = { rain: 11, snow: 23, leaves: 37, embers: 41, mist: 53 };
+  const caps: Record<ParticleKind, number> = { rain: 900, snow: 700, leaves: 280, embers: 340, mist: 150, motes: 220 };
+  const seeds: Record<ParticleKind, number> = { rain: 11, snow: 23, leaves: 37, embers: 41, mist: 53, motes: 67 };
   const fields = {} as WorldHandles['particleFields'];
   for (const kind of PARTICLE_KINDS) {
     const positions = seedParticleField(caps[kind], { seed: seeds[kind] });
@@ -331,12 +332,11 @@ export async function buildWorlds(
   terrainGeo.computeVertexNormals();
 
   const terrainMat = new THREE.MeshStandardMaterial({
+    ...resolvePbrPreset('terrain-grass').materialParams,
     map: groundTex,
     bumpMap: groundTextures.bumpMap,
     bumpScale: 0.55,
     vertexColors: true,
-    roughness: 0.94,
-    metalness: 0.0,
   });
   const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
   terrainMesh.receiveShadow = true;
@@ -381,7 +381,8 @@ export async function buildWorlds(
   // Sector 01 Extended Transit Highways (North Citadel Spine, South Vehicle Highway, East-West Basin Link)
   const asphalt = sharedAsphaltTexture();
   const roadMat = new THREE.MeshStandardMaterial({
-    color: 0xb8bcc4, map: asphalt ?? undefined, roughness: 0.93, metalness: 0.0,
+    ...resolvePbrPreset('road-asphalt').materialParams,
+    map: asphalt ?? undefined,
   });
   const nsRoad = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.06, 112), roadMat);
   nsRoad.position.set(0, 0.02, 2);
@@ -394,7 +395,7 @@ export async function buildWorlds(
   // Central Plaza Stone Ring & Sanctuary Safe Zone Border
   const plazaRing = new THREE.Mesh(
     new THREE.CylinderGeometry(11.5, 12.2, 0.14, 32),
-    new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.78, metalness: 0.12 }),
+    new THREE.MeshStandardMaterial(resolvePbrPreset('centre-stone').materialParams),
   );
   plazaRing.position.set(0, -0.03, 14);
   plazaRing.receiveShadow = true;
@@ -402,11 +403,7 @@ export async function buildWorlds(
 
   const sanctuaryBorder = new THREE.Mesh(
     new THREE.TorusGeometry(12.1, 0.09, 6, 48),
-    new THREE.MeshStandardMaterial({
-      color: 0x22c55e,
-      emissive: 0x16a34a,
-      emissiveIntensity: 0.85,
-    }),
+    new THREE.MeshStandardMaterial(resolvePbrPreset('safe-ring').materialParams),
   );
   sanctuaryBorder.rotation.x = Math.PI / 2;
   sanctuaryBorder.position.set(0, 0.14, 14);
@@ -415,7 +412,7 @@ export async function buildWorlds(
   // Sanctuary Sparring & Training Pad (East side of Sanctuary)
   const trainingPad = new THREE.Mesh(
     new THREE.CylinderGeometry(2.8, 3.0, 0.12, 24),
-    new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.7 }),
+    new THREE.MeshStandardMaterial(resolvePbrPreset('training-pad-wood').materialParams),
   );
   trainingPad.position.set(7.4, 0.0, 17.5);
   const trainingBorder = new THREE.Mesh(
@@ -468,7 +465,7 @@ export async function buildWorlds(
   towerGroup.add(towerBase);
   colliders.push({ minX: -7, maxX: 7, minY: 0, maxY: 1.2, minZ: -27, maxZ: -13 });
 
-  const spireMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.65 });
+  const spireMat = new THREE.MeshStandardMaterial(resolvePbrPreset('spire-metal').materialParams);
   for (let i = 0; i < 4; i++) {
     const angle = (i / 4) * Math.PI * 2 + Math.PI / 4;
     const leg = new THREE.Mesh(new THREE.BoxGeometry(1.1, 14, 1.1), spireMat);

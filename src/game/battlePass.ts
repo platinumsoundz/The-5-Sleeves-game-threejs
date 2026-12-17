@@ -286,17 +286,47 @@ export function loadBattlePass(storage: BattlePassStorage = localStorage): Battl
   }
 }
 
-/** Returns false when storage is unavailable (quota/private mode). */
+/** Returns false when storage is unavailable (quota/private mode)
+ *  or the write does not read back — silent no-op never looks saved. */
 export function saveBattlePass(
   state: BattlePassState,
   storage: BattlePassStorage = localStorage,
 ): boolean {
   try {
-    storage.setItem(BATTLE_PASS_KEY, JSON.stringify(sanitizeBattlePass(state)));
-    return true;
+    const text = JSON.stringify(sanitizeBattlePass(state));
+    storage.setItem(BATTLE_PASS_KEY, text);
+    return storage.getItem(BATTLE_PASS_KEY) === text;
   } catch {
     return false;
   }
+}
+
+export function battlePassStatesEqual(a: BattlePassState, b: BattlePassState): boolean {
+  return JSON.stringify(sanitizeBattlePass(a)) === JSON.stringify(sanitizeBattlePass(b));
+}
+
+export type BattlePassCommitStatus = 'saved' | 'write-failed';
+
+/**
+ * One claim change as a transaction. Claims are monotonic plaques,
+ * so if another tab claimed since `base`, union-merge with the
+ * stored slot and bank both instead of refusing or erasing. A
+ * failed write hands back the merged state for the session (the
+ * next commit re-merges and retries) with status write-failed, so
+ * a claim is never announced as persisted when it was not.
+ */
+export function commitBattlePassChange({ base, next, storage = localStorage }: {
+  base: BattlePassState;
+  next: BattlePassState;
+  storage?: BattlePassStorage;
+}): { status: BattlePassCommitStatus; state: BattlePassState } {
+  const stored = loadBattlePass(storage);
+  const final = battlePassStatesEqual(stored, base)
+    ? sanitizeBattlePass(next)
+    : mergeBattlePassStates(stored, next);
+  return saveBattlePass(final, storage)
+    ? { status: 'saved', state: final }
+    : { status: 'write-failed', state: final };
 }
 
 /**

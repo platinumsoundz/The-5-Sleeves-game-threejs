@@ -43,3 +43,54 @@ first-to-3 nonlethal.
 
 Verify: `npm run check:peer-coop`, `npm run check:social-daily`
 (script), `npm run lint`, `npm run build`.
+
+## Slice D (2026-12-17): safety + presence, calls flag-off
+
+- `src/game/socialSafety.ts`: block/mute/report + minor-safe policy.
+  Unknown age = minor-safe (invited-party chat only, links/contact
+  details stripped, no DMs/calls/stranger invites). Block/mute are
+  enforced on this device; a host refuses blocked names at hello,
+  chat and gifts; guests hide blocked/muted chat and blocked gifts.
+  Reports queue locally unsent (endpoint null) and block locally —
+  no moderator has seen them. UI: Party tab age band + per-member
+  Mute/Block/Report.
+- Presence port-gap slice: host-validated, rate-limited (10/s)
+  bounded position/heading/element (Wind/Water/Earth/Fire only;
+  Dark/Spirit never selectable) broadcast in the roster for remote
+  operative rendering. This is presence only — not authoritative
+  world simulation, combat, loot or saves; a modified client can
+  lie about position. Engine rendering of remote operatives and
+  real-network playtest remain open.
+- Calls stay flag-off in Three.js (no signalling, TURN not
+  configured, no mic/camera requested) until Sanctuary/Guild
+  calling is approved and two-device tested.
+- Friends/party account social unchanged: local labels + invited
+  peers only; presence/DMs/ranked need the account service.
+
+Verify: `npm run check:social-safety`, `npm run check:peer-coop`.
+
+## Presence rendering (2026-12-17): interpolated remote markers
+
+- `src/game/remoteOperatives.ts` wires `presenceInterpolation.ts` into
+  the engine: invited-party members render in Story mode as
+  element-coloured capsule markers + nameplates from the render-delay
+  (120 ms) interpolator sample, never the raw latest snapshot.
+  Extrapolation caps at 150 ms, then the marker holds, fades from
+  1.5 s stale and is hidden by 4 s. Interest-cell culling (128-unit
+  cells, radius 1, hard-capped) bounds what draws around the player.
+- Safety re-checked at render time, not just at the host: blocked
+  players never render (blocking mid-session removes the marker),
+  non-invited/stranger presence renders nobody (minor-safe rule for
+  every age band), nameplates strip contact details, Cipher is refused
+  as a name, and forged dark/spirit/cipher elements are refused —
+  Wind/Water/Earth/Fire only, undeclared element is neutral grey.
+- The peer session now survives closing the Guild panel (module-scope
+  session + explicit Leave that closes the WebRTC channel); a 5/s pump
+  sends local Story-mode presence (under the host's 10/s cap) and
+  forwards party views to the engine. Menu idling sends nothing.
+- Still presence only: no authoritative world sim, combat, loot,
+  appearance sync or saves; a modified client can lie about position.
+  Two-device/NAT playtest still owed; TURN still not configured.
+
+Verify: `npm run check:remote-operatives` (46/46),
+`npm run check:presence-interpolation`, `npm run check:peer-coop`.

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { PlatformBox } from './controller';
+import { resolvePbrPreset } from './graphicsReferencePatterns';
 import {
   ATLAS_SETTLEMENTS, ATLAS_TOWERS,
   dioramaHallOrigin, dioramaSpokeAxes, dioramaTowerChamberOrigin,
@@ -277,10 +278,13 @@ export function buildInterior(layout: InteriorLayout, originY: number): BuiltInt
   const origin = new THREE.Vector3(layout.origin.x, originY, layout.origin.z);
   const rotationY = layout.rotationY ?? 0;
   const { width, depth, wallHeight } = layout.room;
-  const wallMat = new THREE.MeshStandardMaterial({ color: layout.palette.wall, roughness: 0.9 });
-  const floorMat = new THREE.MeshStandardMaterial({ color: layout.palette.floor, roughness: 0.85 });
+  const wallMat = new THREE.MeshStandardMaterial({
+    ...resolvePbrPreset('interior-wall').materialParams, color: layout.palette.wall });
+  const floorMat = new THREE.MeshStandardMaterial({
+    ...resolvePbrPreset('interior-floor').materialParams, color: layout.palette.floor });
   const trimMat = new THREE.MeshStandardMaterial({
-    color: layout.palette.trim, emissive: layout.palette.trim, emissiveIntensity: 0.55, roughness: 0.5,
+    ...resolvePbrPreset('interior-trim').materialParams,
+    color: layout.palette.trim, emissive: layout.palette.trim,
   });
 
   // Floor slab + raised threshold.
@@ -299,12 +303,14 @@ export function buildInterior(layout: InteriorLayout, originY: number): BuiltInt
   box(group, colliders, origin, rotationY, 0, wallHeight - 0.35, -depth / 2 + 0.26, width - 0.8, 0.12, 0.08, trimMat, `${layout.id}-circuit-trim`, false);
   for (const fx of [-0.36, -0.12, 0.12, 0.36]) {
     box(group, colliders, origin, rotationY, fx * width, wallHeight + 0.15, 0, 0.35, 0.3, depth + 0.8,
-      new THREE.MeshStandardMaterial({ color: 0x4a3225, roughness: 0.9 }), `${layout.id}-roof-beam`, false);
+      new THREE.MeshStandardMaterial(resolvePbrPreset('roof-beam').materialParams), `${layout.id}-roof-beam`, false);
   }
   // Four domain-colour banners on the back wall (presentation only).
   [0xbfe8ff, 0x4dc9ff, 0xd9b36c, 0xff9a3d].forEach((colour, i) => {
     box(group, colliders, origin, rotationY, -2.7 + i * 1.8, wallHeight - 1.35, -depth / 2 + 0.3, 1.1, 1.9, 0.06,
-      new THREE.MeshStandardMaterial({ color: colour, roughness: 0.8 }), `${layout.id}-banner-${i}`, false);
+      new THREE.MeshStandardMaterial({
+        ...resolvePbrPreset('banner-cloth').materialParams, color: colour }),
+      `${layout.id}-banner-${i}`, false);
   });
   // Dressed furniture rows.
   for (const row of layout.furniture) {

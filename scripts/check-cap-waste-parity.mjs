@@ -148,5 +148,5 @@ check(src('src/game/FiveSleevesEngine.ts').includes("result.reason === 'bag-full
   'engine surfaces harvest bag-full message');
 check(src('src/game/FiveSleevesEngine.ts').includes("result.reason === 'already-masked'"),
   'engine surfaces already-masked message');
-check(src('public/sw.js').includes("const VERSION = 'v15'"), 'service worker cache bumped to v15');
+check(src('public/sw.js').includes("const VERSION = 'v17'"), 'service worker cache bumped to v15');
 console.log(`cap-waste-parity checks=${n} pass`);

@@ -28,32 +28,64 @@
 //    stored selection is only *applied* while actually entitled, so
 //    a forged save cannot equip a locked item (selection is kept).
 export const TOKEN_CATALOGUE_ID = 'sleeves.token-catalogue';
-export const TOKEN_CATALOGUE_VERSION = 1;
+export const TOKEN_CATALOGUE_VERSION = 2;
 export const TOKEN_CATALOGUE_PROJECT_ID = 'sleeves-threejs';
 export const TOKEN_CATALOGUE_STORAGE_KEY = 'sleeves-threejs-token-catalogue-v1';
 export const TOKEN_ENTITLEMENT_ENDPOINT = null; // no invented endpoint
 export const TOKEN_CATALOGUE_FLAG = Object.freeze({ enabled: false, endpoint: null, purchaseAllowed: false, displayOnly: true });
-export const TOKEN_ALLOWED_KINDS = Object.freeze(['cosmetic','wardrobe-skin','theme','music-track','picture','sticker','profile-frame','banner','badge','emote','title','qol']);
+export const TOKEN_ALLOWED_KINDS = Object.freeze(['theme','profile_frame','profile_effect','badge','banner','sticker_pack','music_track','picture_pack','wallpaper','game_cosmetic','emote','title','avatar','sound_pack','studio_template','export_preset','qol_slot','cosmetic','wardrobe-skin','music-track','picture','sticker','profile-frame','qol']);
 export const TOKEN_DENIED_KINDS = Object.freeze(['stat','power','damage','health','currency','credits','paid-balance','vehicle','gun','weapon','ranked-advantage','ability','unlock-skip','dark','cipher']);
 const FORBIDDEN_ID = /(^|[._-])(dark|cipher|vehicle|gun|weapon|power|stat)([._-]|$)/i;
 export const TOKEN_CATALOGUE = Object.freeze([
   {
-    "id": "shared.theme.nebula",
+    "id": "shared.theme-nebula",
     "project": "shared",
     "name": "Nebula Theme",
     "kind": "theme",
     "tokenPrice": 50,
     "routes": [
       "tokens",
-      "vip"
+      "achievement"
     ],
-    "achievementId": null,
-    "scope": "shared"
+    "achievementId": "catalogue-achievement:shared.theme-nebula",
+    "scope": "shared",
+    "entitlementKey": "shared.theme-nebula",
+    "access": "standard"
   },
   {
-    "id": "shared.theme.aurora",
+    "id": "shared.theme-aurora",
     "project": "shared",
     "name": "Aurora Theme",
+    "kind": "theme",
+    "tokenPrice": 50,
+    "routes": [
+      "tokens",
+      "achievement"
+    ],
+    "achievementId": "catalogue-achievement:shared.theme-aurora",
+    "scope": "shared",
+    "entitlementKey": "shared.theme-aurora",
+    "access": "standard"
+  },
+  {
+    "id": "shared.theme-celestial",
+    "project": "shared",
+    "name": "Celestial Theme",
+    "kind": "theme",
+    "tokenPrice": 50,
+    "routes": [
+      "tokens",
+      "achievement"
+    ],
+    "achievementId": "catalogue-achievement:shared.theme-celestial",
+    "scope": "shared",
+    "entitlementKey": "shared.theme-celestial",
+    "access": "standard"
+  },
+  {
+    "id": "shared.theme-eclipse",
+    "project": "shared",
+    "name": "Eclipse Theme",
     "kind": "theme",
     "tokenPrice": 50,
     "routes": [
@@ -61,187 +93,206 @@ export const TOKEN_CATALOGUE = Object.freeze([
       "vip",
       "achievement"
     ],
-    "achievementId": "shared-theme-explorer",
-    "scope": "shared"
+    "achievementId": "catalogue-achievement:shared.theme-eclipse",
+    "scope": "shared",
+    "entitlementKey": "shared.theme-eclipse",
+    "access": "vip"
   },
   {
-    "id": "shared.frame.aurora",
+    "id": "shared.frame-starlight-ring",
     "project": "shared",
-    "name": "Aurora Profile Frame",
-    "kind": "profile-frame",
+    "name": "Starlight Ring Frame",
+    "kind": "profile_frame",
     "tokenPrice": 30,
     "routes": [
       "tokens",
       "achievement"
     ],
-    "achievementId": "shared-first-profile",
-    "scope": "shared"
+    "achievementId": "catalogue-achievement:shared.frame-starlight-ring",
+    "scope": "shared",
+    "entitlementKey": "shared.frame-starlight-ring",
+    "access": "standard"
   },
   {
-    "id": "shared.frame.ember",
+    "id": "shared.effect-constellation",
     "project": "shared",
-    "name": "Ember Profile Frame",
-    "kind": "profile-frame",
-    "tokenPrice": 30,
+    "name": "Constellation Profile Effect",
+    "kind": "profile_effect",
+    "tokenPrice": 40,
     "routes": [
-      "tokens"
-    ],
-    "achievementId": null,
-    "scope": "shared"
-  },
-  {
-    "id": "shared.effect.sparkle",
-    "project": "shared",
-    "name": "Sparkle Portrait Effect",
-    "kind": "cosmetic",
-    "tokenPrice": 20,
-    "routes": [
-      "free",
+      "tokens",
       "achievement"
     ],
-    "achievementId": "shared-first-steps",
-    "scope": "shared"
+    "achievementId": "catalogue-achievement:shared.effect-constellation",
+    "scope": "shared",
+    "entitlementKey": "shared.effect-constellation",
+    "access": "standard"
   },
   {
-    "id": "shared.badge.sparkle",
+    "id": "shared.badge-starborn",
     "project": "shared",
-    "name": "Sparkle Badge",
+    "name": "Starborn Badge",
     "kind": "badge",
     "tokenPrice": 20,
     "routes": [
       "tokens",
-      "achievement"
+      "free"
     ],
-    "achievementId": "shared-first-steps",
-    "scope": "shared"
+    "achievementId": null,
+    "scope": "shared",
+    "entitlementKey": "shared.badge-starborn",
+    "access": "standard"
   },
   {
-    "id": "shared.banner.aurora",
+    "id": "shared.sticker-sleeves-cast",
     "project": "shared",
-    "name": "Aurora Profile Banner",
-    "kind": "banner",
-    "tokenPrice": 30,
-    "routes": [
-      "tokens",
-      "vip"
-    ],
-    "achievementId": null,
-    "scope": "shared"
-  },
-  {
-    "id": "shared.banner.starry-sky",
-    "project": "shared",
-    "name": "Starry Sky Banner",
-    "kind": "banner",
-    "tokenPrice": 40,
-    "routes": [
-      "vip"
-    ],
-    "achievementId": null,
-    "scope": "shared"
-  },
-  {
-    "id": "sleeves-threejs.wardrobe.operative-dusk-jacket",
-    "project": "sleeves-threejs",
-    "name": "Dusk Operative Jacket Skin",
-    "kind": "wardrobe-skin",
-    "tokenPrice": 40,
-    "routes": [
-      "tokens",
-      "vip"
-    ],
-    "achievementId": null,
-    "scope": "project"
-  },
-  {
-    "id": "sleeves-threejs.cosmetic.glide-spark-trail",
-    "project": "sleeves-threejs",
-    "name": "Glide Spark Trail",
-    "kind": "cosmetic",
-    "tokenPrice": 30,
+    "name": "Sleeves Cast Sticker Pack",
+    "kind": "sticker_pack",
+    "tokenPrice": 20,
     "routes": [
       "tokens",
       "achievement"
     ],
-    "achievementId": "first-down",
-    "scope": "project"
+    "achievementId": "catalogue-achievement:shared.sticker-sleeves-cast",
+    "scope": "shared",
+    "entitlementKey": "shared.sticker-sleeves-cast",
+    "access": "standard"
   },
   {
-    "id": "sleeves-threejs.picture.housing-blueprint-a-print",
-    "project": "sleeves-threejs",
-    "name": "Blueprint A Housing Print",
-    "kind": "picture",
-    "tokenPrice": 25,
-    "routes": [
-      "tokens"
-    ],
-    "achievementId": null,
-    "scope": "project"
-  },
-  {
-    "id": "sleeves-threejs.music.menu-sakura-variants",
-    "project": "sleeves-threejs",
-    "name": "Sakura Menu Music Variants",
-    "kind": "music-track",
+    "id": "shared.music-sakura-haze",
+    "project": "shared",
+    "name": "Sakura Haze Menu Track Unlock",
+    "kind": "music_track",
     "tokenPrice": 50,
     "routes": [
       "tokens",
-      "vip"
-    ],
-    "achievementId": null,
-    "scope": "project"
-  },
-  {
-    "id": "sleeves-threejs.sticker.operative-sticker-pack",
-    "project": "sleeves-threejs",
-    "name": "Operative Sticker Pack",
-    "kind": "sticker",
-    "tokenPrice": 20,
-    "routes": [
-      "free",
       "achievement"
     ],
-    "achievementId": "first-quest",
-    "scope": "project"
+    "achievementId": "catalogue-achievement:shared.music-sakura-haze",
+    "scope": "shared",
+    "entitlementKey": "shared.music-sakura-haze",
+    "access": "standard"
   },
   {
-    "id": "sleeves-threejs.frame.photo-mode-tower",
-    "project": "sleeves-threejs",
-    "name": "Tower Photo-Mode Frame",
-    "kind": "profile-frame",
-    "tokenPrice": 30,
-    "routes": [
-      "tokens",
-      "achievement"
-    ],
-    "achievementId": "tower-entered",
-    "scope": "project"
-  },
-  {
-    "id": "sleeves-threejs.title.thread-walker",
-    "project": "sleeves-threejs",
-    "name": "Thread Walker Title",
-    "kind": "title",
-    "tokenPrice": 35,
-    "routes": [
-      "vip"
-    ],
-    "achievementId": null,
-    "scope": "project"
-  },
-  {
-    "id": "sleeves-threejs.qol.wardrobe-preset-slots",
-    "project": "sleeves-threejs",
-    "name": "Extra Wardrobe Preset Slots",
-    "kind": "qol",
-    "tokenPrice": 45,
+    "id": "shared.music-darkness-awaits",
+    "project": "shared",
+    "name": "Darkness Awaits Track Unlock",
+    "kind": "music_track",
+    "tokenPrice": 50,
     "routes": [
       "tokens",
       "vip",
       "achievement"
     ],
-    "achievementId": "tower-entered",
-    "scope": "project"
+    "achievementId": "catalogue-achievement:shared.music-darkness-awaits",
+    "scope": "shared",
+    "entitlementKey": "shared.music-darkness-awaits",
+    "access": "vip"
+  },
+  {
+    "id": "shared.picture-book-one-covers",
+    "project": "shared",
+    "name": "Book One Cover Picture Pack",
+    "kind": "picture_pack",
+    "tokenPrice": 40,
+    "routes": [
+      "tokens",
+      "achievement"
+    ],
+    "achievementId": "catalogue-achievement:shared.picture-book-one-covers",
+    "scope": "shared",
+    "entitlementKey": "shared.picture-book-one-covers",
+    "access": "standard"
+  },
+  {
+    "id": "shared.title-supporter",
+    "project": "shared",
+    "name": "Ecosystem Supporter Title",
+    "kind": "title",
+    "tokenPrice": 30,
+    "routes": [
+      "tokens"
+    ],
+    "achievementId": null,
+    "scope": "shared",
+    "entitlementKey": "shared.title-supporter",
+    "access": "supporter"
+  },
+  {
+    "id": "sleeves-threejs.cosmetic-glide-trail-ribbons",
+    "project": "sleeves-threejs",
+    "name": "Glide Trail Ribbons (Three.js)",
+    "kind": "game_cosmetic",
+    "tokenPrice": 40,
+    "routes": [
+      "tokens",
+      "achievement"
+    ],
+    "achievementId": "catalogue-achievement:sleeves-threejs.cosmetic-glide-trail-ribbons",
+    "scope": "project",
+    "entitlementKey": "sleeves-threejs.cosmetic-glide-trail-ribbons",
+    "access": "standard"
+  },
+  {
+    "id": "sleeves-threejs.cosmetic-operative-jacket-trim",
+    "project": "sleeves-threejs",
+    "name": "Operative Jacket Trim (Three.js)",
+    "kind": "game_cosmetic",
+    "tokenPrice": 50,
+    "routes": [
+      "tokens",
+      "vip",
+      "achievement"
+    ],
+    "achievementId": "catalogue-achievement:sleeves-threejs.cosmetic-operative-jacket-trim",
+    "scope": "project",
+    "entitlementKey": "sleeves-threejs.cosmetic-operative-jacket-trim",
+    "access": "vip"
+  },
+  {
+    "id": "sleeves-threejs.theme-neon-highway-hud",
+    "project": "sleeves-threejs",
+    "name": "Neon Highway HUD Theme (Three.js)",
+    "kind": "theme",
+    "tokenPrice": 40,
+    "routes": [
+      "tokens",
+      "achievement"
+    ],
+    "achievementId": "catalogue-achievement:sleeves-threejs.theme-neon-highway-hud",
+    "scope": "project",
+    "entitlementKey": "sleeves-threejs.theme-neon-highway-hud",
+    "access": "standard"
+  },
+  {
+    "id": "sleeves-threejs.emote-parkour-flourish",
+    "project": "sleeves-threejs",
+    "name": "Parkour Flourish Emote (Three.js)",
+    "kind": "emote",
+    "tokenPrice": 20,
+    "routes": [
+      "tokens",
+      "achievement"
+    ],
+    "achievementId": "catalogue-achievement:sleeves-threejs.emote-parkour-flourish",
+    "scope": "project",
+    "entitlementKey": "sleeves-threejs.emote-parkour-flourish",
+    "access": "standard"
+  },
+  {
+    "id": "sleeves-threejs.music-threejs-drive-pack",
+    "project": "sleeves-threejs",
+    "name": "Three.js Drive Music Pack",
+    "kind": "music_track",
+    "tokenPrice": 50,
+    "routes": [
+      "tokens",
+      "achievement"
+    ],
+    "achievementId": "catalogue-achievement:sleeves-threejs.music-threejs-drive-pack",
+    "scope": "project",
+    "entitlementKey": "sleeves-threejs.music-threejs-drive-pack",
+    "access": "standard"
   }
 ].map((i) => Object.freeze({ ...i, routes: Object.freeze([...i.routes]), grantsPower: false, purchasableWithCredits: false })));
 const BY_ID = new Map(TOKEN_CATALOGUE.map((i) => [i.id, i]));
@@ -265,7 +316,8 @@ export function validateTokenCatalogue(items = TOKEN_CATALOGUE) {
   }
   if (!items.some((i) => i.scope === 'project')) errors.push('no-project-items');
   if (!items.some((i) => i.scope === 'shared')) errors.push('no-shared-items');
-  if (!items.some((i) => i.routes.length === 1 && i.routes[0] === 'vip')) errors.push('no-vip-only-item');
+  if (!items.some((i) => i.routes.includes('vip'))) errors.push('no-vip-item');
+  if (!items.some((i) => i.routes.length === 1 && i.routes[0] === 'tokens')) errors.push('no-paid-only-item');
   if (!items.some((i) => i.routes.includes('free') || i.routes.includes('achievement'))) errors.push('no-free-or-achievement-route');
   return { ok: errors.length === 0, errors };
 }

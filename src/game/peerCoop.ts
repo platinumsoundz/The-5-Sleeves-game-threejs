@@ -28,20 +28,33 @@
 // of the 3D scene itself is not claimed; this is the party/social
 // layer the engine can attach presence to.
 import { GIFT_CATALOGUE, MAX_PARTY_COMPANIONS, giftById } from './socialDaily';
+import {
+  filterChatForViewer, isBlocked, sanitizeSocialSafety, stripContactDetails,
+  type SocialSafetyState,
+} from './socialSafety';
 
 export const PEER_COOP_TRANSPORT = Object.freeze({
   mode: 'peer-hosted', transport: 'webrtc-datachannel',
   signalling: 'manual-invite-code', serverRequired: false,
   hostAuthoritative: true, accountEndpoint: null,
   ranked: 'closed-until-sanctuary-smarthub-verification',
-  worldSync: 'not-claimed-party-social-layer-only',
+  worldSync: 'presence-only-not-authoritative-world-sim',
+  calls: 'flag-off-turn-not-configured',
 });
 export const PEER_PARTY_MAX = MAX_PARTY_COMPANIONS + 1; // host + 3
 export const PEER_GIFTS_PER_DAY = 5;
 export const PEER_CHAT_MAX = 280;
 export { GIFT_CATALOGUE };
 
-export interface PeerMember { id: string; name: string; ready: boolean; host: boolean; connected: boolean }
+export type PeerElement = 'wind' | 'water' | 'earth' | 'fire';
+export interface PeerPresence {
+  x: number; y: number; z: number; heading: number;
+  element: PeerElement | null; at: number;
+}
+export interface PeerMember {
+  id: string; name: string; ready: boolean; host: boolean; connected: boolean;
+  presence?: PeerPresence | null;
+}
 export interface PeerChatLine { id: string; fromName: string; text: string; at: number }
 export interface PeerGiftEntry {
   id: string; giftId: string; giftName: string; fromName: string;
@@ -142,6 +155,7 @@ export interface RtcPeerLike {
   setRemoteDescription(d: { type: string; sdp: string }): Promise<void>;
   addEventListener?: (type: string, fn: (event: never) => void) => void;
   ondatachannel?: ((event: { channel: RtcChannelLike }) => void) | null;
+  close?: () => void;
 }
 export type RtcFactory = (config: { iceServers: unknown[] }) => RtcPeerLike;
 const defaultRtcFactory: RtcFactory = (config) => {
@@ -167,7 +181,7 @@ const defaultId = (prefix: string) =>
   `${prefix}-${Date.now().toString(36)}-${(++idCounter).toString(36)}-${Math.floor(Math.random() * 1e9).toString(36)}`;
 
 // --- Host -----------------------------------------------------------------
-interface HostMember extends PeerMember { send: Send; chatTimes: number[] }
+interface HostMember extends PeerMember { send: Send; chatTimes: number[]; presenceTimes: number[] }
 export class PeerPartyHost {
   readonly code: string;
   readonly epoch: number;
@@ -177,10 +191,13 @@ export class PeerPartyHost {
   private appliedBundles = new Set<string>();
   private giftSent = new Map<string, { day: string; total: number }>();
   private pendingPeers: RtcPeerLike[] = [];
+  private peers = new Set<RtcPeerLike>();
+  private channels = new Set<RtcChannelLike>();
   private now: () => number;
   private makeId: (prefix: string) => string;
   private rtcFactory: RtcFactory;
   private iceServers: unknown[];
+  private safety: SocialSafetyState;
   onChange: (view: PeerPartyView) => void = () => {};
   onGift: (entry: PeerGiftEntry) => void = () => {};
 
@@ -189,12 +206,13 @@ export class PeerPartyHost {
     chat?: PeerChatLine[]; appliedGiftIds?: string[];
     now?: () => number; makeId?: (prefix: string) => string;
     rtcFactory?: RtcFactory; iceServers?: unknown[];
-    onLocalPacket?: Send;
+    onLocalPacket?: Send; safety?: SocialSafetyState;
   }) {
     this.now = options.now || (() => Date.now());
     this.makeId = options.makeId || defaultId;
     this.rtcFactory = options.rtcFactory || defaultRtcFactory;
     this.iceServers = options.iceServers || [];
+    this.safety = sanitizeSocialSafety(options.safety ?? null);
     this.epoch = options.epoch || 1;
     this.code = options.code || Array.from({ length: 6 },
       () => CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)]).join('');
@@ -203,14 +221,15 @@ export class PeerPartyHost {
     const name = cleanName(options.hostName) || 'Ajaye';
     this.members.set('host', {
       id: 'host', name, ready: false, host: true, connected: true,
-      chatTimes: [], send: options.onLocalPacket || (() => {}),
+      chatTimes: [], presenceTimes: [], presence: null,
+      send: options.onLocalPacket || (() => {}),
     });
   }
 
   view(): PeerPartyView {
     return {
       code: this.code, epoch: this.epoch, maxMembers: PEER_PARTY_MAX,
-      members: [...this.members.values()].map(({ send: _s, chatTimes: _c, ...m }) => m),
+      members: [...this.members.values()].map(({ send: _s, chatTimes: _c, presenceTimes: _p, ...m }) => m),
       chat: [...this.chat],
     };
   }
@@ -244,6 +263,11 @@ export class PeerPartyHost {
       case 'hello': {
         const name = cleanName(packet.name);
         if (!name) return fail('invalid-name');
+        if (memberId !== 'host' && isBlocked(this.safety, name)) {
+          const result = fail('blocked-by-host');
+          this.disconnect(memberId);
+          return result;
+        }
         member.name = name;
         member.send({ version: 1, type: 'welcome', you: memberId, party: this.view() });
         this.publishState();
@@ -254,7 +278,9 @@ export class PeerPartyHost {
         this.publishState();
         return { ok: true };
       case 'chat': {
-        const text = cleanChat(packet.text);
+        if (memberId !== 'host' && isBlocked(this.safety, member.name)) return fail('blocked-by-host');
+        const rawText = cleanChat(packet.text);
+        const text = this.safety.ageBand === 'adult' ? rawText : stripContactDetails(rawText);
         if (!text) return fail('empty-chat');
         const at = this.now();
         member.chatTimes = member.chatTimes.filter((t) => at - t < 60000);
@@ -266,6 +292,7 @@ export class PeerPartyHost {
         return { ok: true };
       }
       case 'gift': {
+        if (memberId !== 'host' && isBlocked(this.safety, member.name)) return fail('blocked-by-host');
         const gift = giftById(packet.giftId);
         if (!gift) return fail('unknown-gift');
         const target = typeof packet.toId === 'string'
@@ -292,6 +319,29 @@ export class PeerPartyHost {
         });
         return { ok: true, entryId: entry.id };
       }
+      case 'presence': {
+        // Presence port-gap slice: bounded, rate-limited position/heading
+        // for rendering remote operatives. Host validates shape only —
+        // this is NOT authoritative world simulation, combat, loot or
+        // save state, and a modified client can lie about position.
+        const at = this.now();
+        member.presenceTimes = member.presenceTimes.filter((t) => at - t < 1000);
+        if (member.presenceTimes.length >= 10) return fail('presence-rate-limited');
+        const num = (v: unknown, limit: number) =>
+          typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= limit ? v : null;
+        const x = num(packet.x, 9200); const y = num(packet.y, 500);
+        const z = num(packet.z, 9200); const heading = num(packet.heading, Math.PI * 2);
+        if (x === null || y === null || z === null || heading === null) {
+          return fail('invalid-presence');
+        }
+        const element = packet.element === 'wind' || packet.element === 'water'
+          || packet.element === 'earth' || packet.element === 'fire'
+          ? packet.element : null; // Dark/Spirit are never selectable elements
+        member.presenceTimes.push(at);
+        member.presence = { x, y, z, heading, element, at };
+        this.publishState();
+        return { ok: true };
+      }
       case 'leave':
         this.disconnect(memberId);
         return { ok: true };
@@ -308,6 +358,7 @@ export class PeerPartyHost {
   }
 
   attachChannel(channel: RtcChannelLike): { memberId: () => string | null } {
+    this.channels.add(channel);
     let memberId: string | null = null;
     const start = () => {
       if (memberId) return;
@@ -319,7 +370,7 @@ export class PeerPartyHost {
       memberId = this.makeId('peer');
       this.members.set(memberId, {
         id: memberId, name: 'Guest', ready: false, host: false, connected: true,
-        chatTimes: [],
+        chatTimes: [], presenceTimes: [], presence: null,
         send: (packet) => {
           if (channel.readyState === 'open') channel.send(JSON.stringify(packet));
         },
@@ -348,8 +399,24 @@ export class PeerPartyHost {
     return { memberId: () => memberId };
   }
 
+  /** Leave: close every peer connection/channel this host opened.
+   *  Guests see a disconnect (and can promote from a checkpoint);
+   *  nothing is sent after close and the party is not kept alive. */
+  close(): void {
+    for (const channel of this.channels) {
+      try { channel.close(); } catch { /* already closed */ }
+    }
+    for (const pc of this.peers) {
+      try { pc.close?.(); } catch { /* already closed */ }
+    }
+    this.channels.clear();
+    this.peers.clear();
+    this.pendingPeers = [];
+  }
+
   async createInvite(): Promise<string> {
     const pc = this.rtcFactory({ iceServers: this.iceServers });
+    this.peers.add(pc);
     const channel = pc.createDataChannel('the-5-sleeves', { ordered: true });
     this.attachChannel(channel);
     const offer = await pc.createOffer();
@@ -386,7 +453,7 @@ export class PeerPartyHost {
 
   static fromMigration(bundle: unknown, options: {
     hostName: string; rtcFactory?: RtcFactory; iceServers?: unknown[];
-    now?: () => number; onLocalPacket?: Send;
+    now?: () => number; onLocalPacket?: Send; safety?: SocialSafetyState;
   }): { ok: true; host: PeerPartyHost; epoch: number; note: string }
     | { ok: false; reason: string } {
     const b = bundle as MigrationBundle;
@@ -431,9 +498,14 @@ export class PeerPartyGuest {
   onGiftReceived: (entry: PeerGiftEntry) => void = () => {};
   private channel: RtcChannelLike | null = null;
   private storage: Pick<Storage, 'getItem' | 'setItem'> | null;
+  private safety: SocialSafetyState;
 
-  constructor(storage: Pick<Storage, 'getItem' | 'setItem'> | null = null) {
+  constructor(
+    storage: Pick<Storage, 'getItem' | 'setItem'> | null = null,
+    safety?: SocialSafetyState,
+  ) {
     this.storage = storage;
+    this.safety = sanitizeSocialSafety(safety ?? null);
     this.inbox = loadPeerGiftInbox(storage || undefined);
   }
   attach(channel: RtcChannelLike, name: string): void {
@@ -460,6 +532,11 @@ export class PeerPartyGuest {
       channel.addEventListener('open', hello as never);
     } else channel.onopen = hello;
   }
+  /** Leave: close the data channel to the host. */
+  close(): void {
+    try { this.channel?.close(); } catch { /* already closed */ }
+    this.channel = null;
+  }
   send(packet: Packet): boolean {
     if (!this.channel || this.channel.readyState !== 'open') return false;
     this.channel.send(JSON.stringify(packet));
@@ -470,18 +547,25 @@ export class PeerPartyGuest {
   gift(toId: string, giftId: string): boolean {
     return this.send({ version: 1, type: 'gift', toId, giftId });
   }
+  presence(p: Omit<PeerPresence, 'at'>): boolean {
+    return this.send({ version: 1, type: 'presence', ...p });
+  }
+  private filtered(party: PeerPartyView): PeerPartyView {
+    return { ...party, chat: filterChatForViewer(party.chat || [], this.safety) };
+  }
   receive(packet: Packet): void {
     if (!packet || packet.version !== 1) return;
     switch (packet.type) {
       case 'welcome':
         this.you = typeof packet.you === 'string' ? packet.you : null;
-        this.party = packet.party as PeerPartyView;
+        this.party = this.filtered(packet.party as PeerPartyView);
         break;
       case 'party_state': case 'chat':
-        this.party = packet.party as PeerPartyView;
+        this.party = this.filtered(packet.party as PeerPartyView);
         break;
       case 'gift_received': {
         const entry = packet.entry as PeerGiftEntry;
+        if (entry && isBlocked(this.safety, entry.fromName || '')) break;
         let result = receivePeerGift(this.inbox, entry);
         if (result.ok && !result.duplicate) {
           let commit = commitPeerGiftInboxChange({
@@ -530,12 +614,13 @@ export class PeerPartyGuest {
 export async function acceptPeerInvite(code: string, options: {
   name: string; rtcFactory?: RtcFactory; iceServers?: unknown[];
   storage?: Pick<Storage, 'getItem' | 'setItem'> | null;
+  safety?: SocialSafetyState;
 }): Promise<{ ok: true; answerCode: string; partyCode: string | null; guest: PeerPartyGuest }
   | { ok: false; reason: string }> {
   const decoded = decodeSignal(code);
   if (!decoded.ok || decoded.kind !== 'offer') return { ok: false, reason: 'invalid-invite' };
   const pc = (options.rtcFactory || defaultRtcFactory)({ iceServers: options.iceServers || [] });
-  const guest = new PeerPartyGuest(options.storage || null);
+  const guest = new PeerPartyGuest(options.storage || null, options.safety);
   const onChannel = (event: { channel: RtcChannelLike }) => guest.attach(event.channel, options.name);
   if (typeof pc.addEventListener === 'function') pc.addEventListener('datachannel', onChannel as never);
   else pc.ondatachannel = onChannel;

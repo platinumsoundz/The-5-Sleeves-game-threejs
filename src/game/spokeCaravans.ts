@@ -163,7 +163,43 @@ export function loadCaravanLedger(storage: Pick<Storage, 'getItem'> | null | und
   try { return normalizeCaravanLedger(JSON.parse(storage?.getItem(SPOKE_CARAVAN_KEY) || 'null')); }
   catch { return normalizeCaravanLedger(null); }
 }
-export function saveCaravanLedger(storage: Pick<Storage, 'setItem'> | null | undefined, state: unknown): boolean {
-  try { storage?.setItem(SPOKE_CARAVAN_KEY, JSON.stringify(normalizeCaravanLedger(state))); return true; }
-  catch { return false; }
+export function saveCaravanLedger(storage: Pick<Storage, 'getItem' | 'setItem'> | null | undefined, state: unknown): boolean {
+  try {
+    if (!storage) return false;
+    const text = JSON.stringify(normalizeCaravanLedger(state));
+    storage.setItem(SPOKE_CARAVAN_KEY, text);
+    return storage.getItem(SPOKE_CARAVAN_KEY) === text;
+  } catch { return false; }
+}
+
+/** Ledger merge: per-spoke bests/last days keep the maximum,
+ *  deliveries keep the higher count (never summed — the same
+ *  delivery seen by two tabs must not double-count). */
+export function mergeCaravanLedgers(a: CaravanLedger, b: CaravanLedger): CaravanLedger {
+  const merged = normalizeCaravanLedger(a);
+  const incoming = normalizeCaravanLedger(b);
+  for (const route of CARAVAN_ROUTES) {
+    const best = Math.max(merged.bestBySpoke[route.spoke] || 0,
+      incoming.bestBySpoke[route.spoke] || 0);
+    if (best) merged.bestBySpoke[route.spoke] = best;
+    const last = Math.max(merged.lastDayBySpoke[route.spoke] ?? -1,
+      incoming.lastDayBySpoke[route.spoke] ?? -1);
+    if (last >= 0) merged.lastDayBySpoke[route.spoke] = last;
+  }
+  merged.deliveries = Math.max(merged.deliveries, incoming.deliveries);
+  return normalizeCaravanLedger(merged);
+}
+
+export function commitCaravanLedgerChange({ base, next, storage }: {
+  base: CaravanLedger;
+  next: CaravanLedger;
+  storage: Pick<Storage, 'getItem' | 'setItem'> | null | undefined;
+}): { status: 'saved' | 'write-failed'; state: CaravanLedger } {
+  const stored = loadCaravanLedger(storage);
+  const final = JSON.stringify(stored) === JSON.stringify(normalizeCaravanLedger(base))
+    ? normalizeCaravanLedger(next)
+    : mergeCaravanLedgers(stored, next);
+  return saveCaravanLedger(storage, final)
+    ? { status: 'saved', state: final }
+    : { status: 'write-failed', state: final };
 }

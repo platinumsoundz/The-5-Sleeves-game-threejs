@@ -7,11 +7,17 @@
 // story/combat rules never read this. LOCAL ONLY: no merge/publish without
 // Ashley + Valerie. Canon: Blueprint A disc r4600, settlements r2300, towers
 // r3700; Dark is a REGION (domain: null), never a fifth domain; Cipher is
-// not a domain or a place.
+// not a domain or a place. Spirit (fifth tower, spirit/AI/life/chakra +
+// technology, linking Wind/Water/Earth/Fire) is likewise domain: null and
+// never selectable: its atmosphere spoke is the convergence field where
+// the spoke roads meet at the disc centre (SPIRIT_CONVERGENCE), not a
+// sixth wedge and not a moved Blueprint A coordinate. NOTE (round 28):
+// the 3D mirror (3d/src/world-atmosphere.js) needs the same Spirit/motes
+// addition before cross-game parity is claimed again; Three.js leads.
 
 export type WeatherKindShared = 'clear' | 'overcast' | 'rain' | 'storm' | 'fog' | 'snow' | 'ashfall' | 'petal';
-export type ParticleKind = 'rain' | 'snow' | 'leaves' | 'embers' | 'mist';
-export type RegionSpoke = 'centre' | 'wind' | 'water' | 'earth' | 'fire' | 'dark';
+export type ParticleKind = 'rain' | 'snow' | 'leaves' | 'embers' | 'mist' | 'motes';
+export type RegionSpoke = 'centre' | 'wind' | 'water' | 'earth' | 'fire' | 'spirit' | 'dark';
 export type DisasterKind = 'hurricane' | 'acid-rain' | 'asteroid-rain' | 'blizzard' | 'lava-rain';
 export type DisasterPhase = 'none' | 'watch' | 'warning' | 'active' | 'clearing';
 export type Rgb = number[];
@@ -44,14 +50,14 @@ export interface RegionDef { id: string; spoke: RegionSpoke; domain: string | nu
   bias: Partial<Intensities>; tint: readonly number[]; daylightDamp: number; ambience: Record<string, number> }
 export interface DisasterEvent { type: string; kind: string; id?: number; reason?: string }
 
-export const ATMOSPHERE_VERSION = 2;
+export const ATMOSPHERE_VERSION = 3; // v3: Spirit convergence spoke + motes
 export const DAY_LENGTH_SECONDS = 12 * 60; // shared design: 12-minute day
 export const DAY_START_HOUR = 8;
 export const WEATHER_FRONT_SECONDS = 3 * 60;
 
 export const WEATHER_KINDS: readonly WeatherKindShared[] = Object.freeze(
   ['clear', 'overcast', 'rain', 'storm', 'fog', 'snow', 'ashfall', 'petal']);
-export const PARTICLE_KINDS: readonly ParticleKind[] = Object.freeze(['rain', 'snow', 'leaves', 'embers', 'mist']);
+export const PARTICLE_KINDS: readonly ParticleKind[] = Object.freeze(['rain', 'snow', 'leaves', 'embers', 'mist', 'motes']);
 
 // Legacy names from the two engines map onto the shared kinds, never fork.
 const WEATHER_ALIASES: Record<string, WeatherKindShared> = Object.freeze({
@@ -97,10 +103,31 @@ export const REGION_ATMOSPHERE: Record<RegionSpoke, RegionDef> = Object.freeze({
   fire: Object.freeze({ id: 'region-fire', spoke: 'fire', domain: 'fire', label: 'Fire Region',
     bias: Object.freeze({ ash: .5, fog: .08, wind: .06 }), tint: Object.freeze([1.06, .9, .8]), daylightDamp: .94,
     ambience: Object.freeze({ embers: .55, wind: .15 }) }),
+  // Spirit convergence: domain null (never selectable; new operatives
+  // choose Wind/Water/Earth/Fire only). Distinct behaviour, not a
+  // recolour: rising motes, a thin luminous fog veil (never Dark-thick),
+  // a violet horizon lift and birds+crickets together (life + technology
+  // hours overlap) -- see atmosphereAt.
+  spirit: Object.freeze({ id: 'region-spirit', spoke: 'spirit', domain: null, label: 'Spirit Convergence',
+    bias: Object.freeze({ fog: .05, leaves: -.06 }), tint: Object.freeze([1.02, .96, 1.08]), daylightDamp: 1,
+    ambience: Object.freeze({ birds: .35, crickets: .35, water: .15 }) }),
   dark: Object.freeze({ id: 'region-dark', spoke: 'dark', domain: null, label: 'Dark Region',
     bias: Object.freeze({ fog: .38, leaves: -.1 }), tint: Object.freeze([.82, .86, 1.05]), daylightDamp: .8,
     ambience: Object.freeze({ crickets: .4, wind: .2 }) })
 });
+/** Spirit convergence field, diorama units: the centre disc (r12, the
+ *  same disc dioramaRegionAt calls 'centre'; atlas r<=368) where the
+ *  five spoke roads meet. The fifth Spirit tower links the four
+ *  elemental spokes, so its atmosphere gathers at their meeting point
+ *  rather than claiming a sixth wedge or moving a locked coordinate.
+ *  Physical Spirit-tower placement remains a platinum/Ashley world
+ *  decision; this is the atmosphere spoke only. */
+export const SPIRIT_CONVERGENCE = Object.freeze({ x: 0, z: 0, radius: 12 });
+export function spiritConvergenceAt(x: number, z: number): boolean {
+  return Number.isFinite(x) && Number.isFinite(z)
+    && Math.hypot(x - SPIRIT_CONVERGENCE.x, z - SPIRIT_CONVERGENCE.z)
+      <= SPIRIT_CONVERGENCE.radius;
+}
 export function regionAtmosphere(region?: string | null) {
   const key = String(region || 'centre').trim().toLowerCase().replace(/^region-/, '');
   return (REGION_ATMOSPHERE as Record<string, RegionDef>)[key] || REGION_ATMOSPHERE.centre;
@@ -291,7 +318,10 @@ const PARTICLE_BASE: Record<ParticleKind, { count: number; size: number; fallSpe
   snow: Object.freeze({ count: 700, size: .2, fallSpeed: 2.6, sway: 1.6, box: 26, top: 22, color: [.97, .98, 1] }),
   leaves: Object.freeze({ count: 280, size: .3, fallSpeed: 1.1, sway: 2.4, box: 24, top: 14, color: [.85, .62, .78] }),
   embers: Object.freeze({ count: 340, size: .17, fallSpeed: -1.4, sway: 1.1, box: 24, top: 16, color: [1, .55, .22] }),
-  mist: Object.freeze({ count: 150, size: 2.4, fallSpeed: .05, sway: .5, box: 28, top: 3.2, color: [.78, .84, .86] })
+  mist: Object.freeze({ count: 150, size: 2.4, fallSpeed: .05, sway: .5, box: 28, top: 3.2, color: [.78, .84, .86] }),
+  // Spirit motes: slow RISE (negative fallSpeed, like embers but a
+  // quarter of the speed and no heat), wide sway, pale violet-white.
+  motes: Object.freeze({ count: 220, size: .16, fallSpeed: -.35, sway: 2.8, box: 20, top: 9, color: [.92, .85, 1] })
 });
 const SKY: Record<string, Record<'top' | 'mid' | 'horizon' | 'ground', Rgb>> = Object.freeze({
   night: Object.freeze({ top: [.01, .02, .07], mid: [.04, .07, .16], horizon: [.1, .1, .24], ground: [.02, .02, .04] }),
@@ -358,6 +388,9 @@ export function atmosphereAt({
   const grey = [.42, .47, .5];
   const cloudGrey = clamp01(base.cloud) * .55 * effectScale + disI * .2;
   for (const key of ['top', 'mid', 'horizon'] as const) sky[key] = scale3(lerp3(sky[key], grey, cloudGrey * daylight), reg.tint);
+  // Spirit horizon lift: the convergence veil glows pale violet even at
+  // midday (scaled down as cloud closes over it); no other spoke does this.
+  if (reg.spoke === 'spirit') sky.horizon = lerp3(sky.horizon, [.78, .68, .95], .18 * (1 - clamp01(base.cloud) * .7));
   if (dis?.kind === 'acid-rain') sky.horizon = lerp3(sky.horizon, [.45, .75, .3], disI * .45);
   if (dis?.kind === 'lava-rain' || dis?.kind === 'asteroid-rain') sky.horizon = lerp3(sky.horizon, [.85, .35, .12], disI * .5);
   if (dis?.kind === 'blizzard') sky.horizon = lerp3(sky.horizon, [.9, .93, .97], disI * .6);
@@ -376,8 +409,13 @@ export function atmosphereAt({
   const sinceStrike = elapsedSeconds - strikeAt;
   const flash = stormy && !reducedMotion && mode === 'full'
     && sinceStrike >= 0 && sinceStrike < .14 ? (1 - sinceStrike / .14) : 0;
-  const fogDensity = clamp(.0022 + inten.fog * .016 + inten.rain * .003 + inten.snow * .006
+  const baseFogDensity = clamp(.0022 + inten.fog * .016 + inten.rain * .003 + inten.snow * .006
     + (1 - daylight) * .002 + disI * .006, .001, .045);
+  // Spirit fog is a thin luminous veil, never Dark-thick: weather fog is
+  // damped to 70% and a small constant veil is added, so the convergence
+  // always reads clear-but-glowing instead of murky.
+  const fogDensity = reg.spoke === 'spirit'
+    ? clamp(baseFogDensity * .7 + .0012, .001, .045) : baseFogDensity;
 
   const particleFor = (name: ParticleKind, intensity: number, opacityScale: number, colorOverride: Rgb | null = null, sizeScale = 1, fallScale = 1): ParticlePlan => {
     const b = PARTICLE_BASE[name];
@@ -385,7 +423,9 @@ export function atmosphereAt({
     return { visible, intensity, count: visible ? Math.round(b.count * particleScale * clamp01(intensity * 1.15)) : 0,
       opacity: visible ? clamp01(opacityScale * intensity) : 0, size: b.size * sizeScale,
       fallSpeed: b.fallSpeed * fallScale, sway: reducedMotion ? 0 : b.sway,
-      driftX: inten.wind * (name === 'rain' ? 5 : 3.2), driftZ: inten.wind * 1.4,
+      // Motes hang in the convergence field: wind barely moves them.
+      driftX: inten.wind * (name === 'rain' ? 5 : name === 'motes' ? 1.1 : 3.2),
+      driftZ: inten.wind * (name === 'motes' ? .5 : 1.4),
       box: b.box, top: b.top, color: colorOverride || b.color, animate: !reducedMotion && visible };
   };
   const particles = {
@@ -398,7 +438,14 @@ export function atmosphereAt({
       dis?.kind === 'lava-rain' ? [1, .38, .08] : dis?.kind === 'asteroid-rain' ? [1, .72, .4] : null,
       dis?.kind === 'lava-rain' ? 2.1 : dis?.kind === 'asteroid-rain' ? 1.7 : 1,
       dis?.kind === 'lava-rain' ? -7 : dis?.kind === 'asteroid-rain' ? -11 : 1),
-    mist: particleFor('mist', inten.fog, .5)
+    mist: particleFor('mist', inten.fog, .5),
+    // Motes exist ONLY in the Spirit convergence; rain washes them out,
+    // snow thins them, weather-off/reduced/perf shed via particleScale
+    // and mode exactly like every other field (no strobe: slow rise).
+    motes: particleFor('motes',
+      reg.spoke === 'spirit' && mode !== 'off'
+        ? clamp01(.85 - inten.rain * .9 - inten.snow * .5) * (mode === 'reduced' ? .55 : 1)
+        : 0, .75)
   };
   // Asteroid/lava fall downward fast: fallSpeed sign flips via negative scale
   // above (embers normally rise). Keep explicit for adapters/tests.

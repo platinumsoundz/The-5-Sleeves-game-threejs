@@ -18,6 +18,7 @@ import { SOCIAL_DAILY_KEY, isSocialDailySave } from './socialDaily';
 import { ARMOURY_KEY, isArmourySave } from './armourAccessories';
 import { SPOKE_CARAVAN_KEY } from './spokeCaravans';
 import { TUTORIAL_STORAGE_KEY } from './tutorial';
+import { CHAPTER1_STORAGE_KEY, isChapter1Save } from './book1Chapter1';
 import { COURSE_TRIALS_KEY } from './courseTrials';
 import { LANTERN_DRIFT_KEY } from './lanternDrift';
 import { PULSE_BELL_KEY } from './pulseBell';
@@ -249,6 +250,13 @@ export const SAVE_SLOTS: SaveSlotDef[] = [
     key: TUTORIAL_STORAGE_KEY,
     label: 'Tutorial progress',
     validate: (v) => isRecord(v) && typeof v.seen === 'boolean',
+  },
+  {
+    // Optional in old bundles; the Chapter 1 loader sanitises deep
+    // shape and re-derives stage/credits on read-back.
+    key: CHAPTER1_STORAGE_KEY,
+    label: 'Book 1 Chapter 1 progress',
+    validate: isChapter1Save,
   },
   {
     key: GHOST_ENABLED_KEY,

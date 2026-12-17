@@ -22,6 +22,8 @@
     "check:token-catalogue": "node scripts/check-token-catalogue.mjs",
     "check:armour-world": "node scripts/check-armour-world.mjs",
     "check:peer-coop": "node scripts/check-peer-coop.mjs",
+    "check:presence-interpolation": "node scripts/check-presence-interpolation.mjs",
+    "check:remote-operatives": "node scripts/check-remote-operatives.mjs",
     "check:social-daily": "node scripts/check-social-daily.mjs",
     "check:blueprint-world": "node scripts/check-blueprint-world.mjs",
     "check:terrain-interiors": "node scripts/check-terrain-interiors.mjs",
@@ -84,7 +86,14 @@
     "check:local-shell-commits": "node scripts/check-local-shell-commits.mjs",
     "check:social-daily-record-commits": "node scripts/check-social-daily-record-commits.mjs",
     "check:cap-waste-parity": "node scripts/check-cap-waste-parity.mjs",
-    "check:record-slot-commits": "node scripts/check-record-slot-commits.mjs"
+    "check:record-slot-commits": "node scripts/check-record-slot-commits.mjs",
+    "check:plain-slot-commits": "node scripts/check-plain-slot-commits.mjs",
+    "check:social-safety": "node scripts/check-social-safety.mjs",
+    "check:book1-chapter1": "node scripts/check-book1-chapter1.mjs",
+    "check:graphics-reference-patterns": "node scripts/check-graphics-reference-patterns.mjs",
+    "check:rig-blend-wiring": "node scripts/check-rig-blend-wiring.mjs",
+    "check:lighting-rig-wiring": "node scripts/check-lighting-rig-wiring.mjs",
+    "check:round28-spirit-pbr": "node scripts/check-round28-spirit-pbr.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.475.0",

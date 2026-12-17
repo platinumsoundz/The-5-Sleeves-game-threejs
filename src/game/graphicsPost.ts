@@ -5,6 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import type { QualityProfileName } from './performanceProfiles';
+import { postChainPlan } from './graphicsReferencePatterns';
 
 export interface GraphicsProfile {
   post: boolean;
@@ -61,10 +62,11 @@ export function graphicsProfile(name: unknown): Readonly<GraphicsProfile> {
 
 /** Governor scale at which bloom is shed before resolution is crushed. */
 export function bloomEnabledFor(name: unknown, governorScale: number): boolean {
-  const profile = graphicsProfile(name);
-  if (!profile.bloom) return false;
-  const floor = name === 'cinematic' ? 0.62 : name === 'sharp' ? 0.72 : 0.82;
-  return governorScale >= floor;
+  if (!graphicsProfile(name).bloom) return false;
+  // Single source for the shed thresholds + mobile post budget.
+  const quality = (name === 'performance' || name === 'sharp' || name === 'cinematic'
+    ? name : 'balanced') as QualityProfileName;
+  return postChainPlan(quality, { governorScale }).bloomEnabled;
 }
 
 const GradeShader = {

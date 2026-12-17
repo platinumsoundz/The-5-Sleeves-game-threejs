@@ -26,7 +26,7 @@ import {
 } from './cloudSaveBridge';
 import {
   caravanAt, caravanSchedule, loadCaravanLedger, recordCaravanAid,
-  saveCaravanLedger, type CaravanAt, type CaravanLedger, type CaravanSpoke,
+  commitCaravanLedgerChange, type CaravanAt, type CaravanLedger, type CaravanSpoke,
 } from './spokeCaravans';
 import {
   applyOfflineMod, createOfflineMod, STUDIO_MOD_GAME_ID,
@@ -180,10 +180,11 @@ export function claimCaravanAid(input: {
     minutesLate,
   });
   if (!recorded) return { ok: false, message: 'That delivery could not be recorded.' };
-  saveCaravanLedger(storage, recorded.state);
+  const commit = commitCaravanLedgerChange(
+    { base: ledger, next: recorded.state, storage });
   return {
     ok: true,
-    ledger: recorded.state,
+    ledger: commit.state,
     message: `${at.spoke[0].toUpperCase() + at.spoke.slice(1)} relief delivered: ${recorded.result.cratesIntact}/${at.crates} crates intact · grade ${recorded.result.grade} · ${recorded.result.reward}.`,
   };
 }

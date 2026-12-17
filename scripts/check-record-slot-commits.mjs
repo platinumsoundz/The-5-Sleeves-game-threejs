@@ -173,7 +173,7 @@ check(guild.includes('commitPeerGiftInboxChange') && !guild.includes('savePeerGi
   'GuildSocial commits gift inbox, no bare save');
 check(src('src/game/peerCoop.ts').includes('commitPeerGiftInboxChange({'),
   'peer guest receipt commits inbox');
-check(src('public/sw.js').includes("const VERSION = 'v15'"),
+check(src('public/sw.js').includes("const VERSION = 'v17'"),
   'service worker cache bumped to v15');
 
 console.log(`\nrecord-slot-commits: ${n}/${n} checks passed`);

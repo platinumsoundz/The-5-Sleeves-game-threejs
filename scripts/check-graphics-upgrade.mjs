@@ -27,8 +27,8 @@ check(post.includes('UnrealBloomPass') && post.includes('OutputPass')
 check(post.includes('builtSamples') && post.includes('ensureComposer')
   && post.includes('disposeComposer'),
   'quality switch rebuilds MSAA target; Performance holds no post targets');
-check(post.includes('bloomEnabledFor') && post.includes('governorScale >= floor'),
-  'governor sheds bloom before crushing resolution');
+check(post.includes('bloomEnabledFor') && post.includes('postChainPlan(quality, { governorScale })'),
+  'governor sheds bloom before crushing resolution (via post budget plan)');
 check(post.includes('uVignette') && post.includes('uGrain')
   && post.includes('reducedMotion ? 0'), 'grade vignette/grain, grain off for reduced motion');
 
@@ -41,7 +41,9 @@ check(panel.includes('Cinematic (PC)'), 'cinematic selectable in settings');
 const engine = read('src/game/FiveSleevesEngine.ts');
 check(engine.includes('GraphicsPostPipeline') && engine.includes('renderFrame(elapsed)'),
   'engine renders through post pipeline');
-check(engine.includes('environmentIntensity = 0.5'), 'IBL halved so sun/sky read');
+check(engine.includes('environmentIntensity = accent.envIntensity')
+  && engine.includes('lightingDriver.current.envIntensity'),
+  'IBL rig-driven (centre/day 0.5) so sun/sky read');
 check(engine.includes('u.cloudiness.value = plan.intensities.cloud'),
   'sky cloudiness driven by atmosphere plan');
 check(engine.includes('postPipeline?.dispose()'), 'pipeline disposed with engine');

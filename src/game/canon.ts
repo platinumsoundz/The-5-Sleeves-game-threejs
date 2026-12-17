@@ -809,24 +809,46 @@ export const FIGHTING_STAGES: {
 
 export const CUSTOM_CHARACTER_STORAGE_KEY = 'five_sleeves_custom_char_v1';
 
-export function loadSavedCustomCharacter(): CharacterConfig {
+const SELECTABLE_SLEEVE_DOMAINS: readonly string[] = ['wind', 'water', 'earth', 'fire'];
+
+/** Canon-safe custom config: only the four selectable domains can
+ *  ever load or save (Dark is Kael-only, Cipher Ajaye-only — neither
+ *  is a custom operative's Sleeve domain). */
+export function sanitizeCustomCharacter(
+  raw: Partial<CharacterConfig> | null | undefined,
+): CharacterConfig {
+  const parsed = raw && typeof raw === 'object' ? raw : {};
+  const merged: CharacterConfig = {
+    ...AJAYE_CANON_CONFIG,
+    ...parsed,
+    id: 'custom-player',
+    isAjaye: parsed.bodyModel === 'procedural-ajaye',
+  };
+  if (!SELECTABLE_SLEEVE_DOMAINS.includes(merged.sleeveDomain)) {
+    merged.sleeveDomain = 'wind';
+  }
+  return merged;
+}
+
+let customCharacterBase: CharacterConfig | null = null;
+
+export function loadSavedCustomCharacter(
+  storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage,
+): CharacterConfig {
   try {
-    const raw = localStorage.getItem(CUSTOM_CHARACTER_STORAGE_KEY);
+    const raw = storage.getItem(CUSTOM_CHARACTER_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<CharacterConfig>;
       if (parsed && parsed.name && parsed.bodyModel) {
-        return {
-          ...AJAYE_CANON_CONFIG,
-          ...parsed,
-          id: 'custom-player',
-          isAjaye: parsed.bodyModel === 'procedural-ajaye',
-        };
+        const state = sanitizeCustomCharacter(parsed);
+        customCharacterBase = state;
+        return state;
       }
     }
   } catch {
     // Ignore invalid storage
   }
-  return {
+  const fallback: CharacterConfig = {
     id: 'custom-player',
     name: 'Vanguard Nomad',
     isAjaye: false,
@@ -837,12 +859,52 @@ export function loadSavedCustomCharacter(): CharacterConfig {
     outfitColor: '#1e3a8a',
     skinTone: '#c68642',
   };
+  customCharacterBase = fallback;
+  return fallback;
 }
 
-export function saveCustomCharacter(cfg: CharacterConfig): void {
+/**
+ * Transactional save: field diff-merge against the loaded base, so
+ * a stale tab saving an outfit change keeps another tab's name /
+ * domain / model edits. Verified write — false means session-only
+ * (quota/silent), never announced as saved by callers that check.
+ */
+export function saveCustomCharacter(
+  cfg: CharacterConfig,
+  storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage,
+): boolean {
+  const next = sanitizeCustomCharacter(cfg);
+  // An invalid (Dark/Cipher/forged) domain is not an edit: keep the
+  // loaded domain so diff-merge does not overwrite another tab's.
+  if (!SELECTABLE_SLEEVE_DOMAINS.includes(cfg?.sleeveDomain)
+    && customCharacterBase) {
+    next.sleeveDomain = customCharacterBase.sleeveDomain;
+  }
+  let final = next;
   try {
-    localStorage.setItem(CUSTOM_CHARACTER_STORAGE_KEY, JSON.stringify(cfg));
+    const raw = storage.getItem(CUSTOM_CHARACTER_STORAGE_KEY);
+    const stored = raw
+      ? sanitizeCustomCharacter(JSON.parse(raw) as Partial<CharacterConfig>)
+      : null;
+    if (stored && customCharacterBase
+      && JSON.stringify(stored) !== JSON.stringify(customCharacterBase)
+      && JSON.stringify(stored) !== JSON.stringify(next)) {
+      final = { ...stored };
+      for (const field of Object.keys(next) as (keyof CharacterConfig)[]) {
+        if (next[field] !== customCharacterBase[field]) {
+          (final as unknown as Record<string, unknown>)[field] = next[field];
+        }
+      }
+      final = sanitizeCustomCharacter(final);
+    }
+  } catch { /* unreadable slot: write the sanitised config */ }
+  try {
+    const text = JSON.stringify(final);
+    storage.setItem(CUSTOM_CHARACTER_STORAGE_KEY, text);
+    const saved = storage.getItem(CUSTOM_CHARACTER_STORAGE_KEY) === text;
+    if (saved) customCharacterBase = final;
+    return saved;
   } catch {
-    // Ignore quota errors
+    return false; // quota/private mode: session-only
   }
 }

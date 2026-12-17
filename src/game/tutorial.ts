@@ -115,13 +115,41 @@ export function loadTutorialState(storage?: StorageLike): TutorialState {
   }
 }
 
-export function saveTutorialState(state: TutorialState, storage?: StorageLike): void {
+export function saveTutorialState(state: TutorialState, storage?: StorageLike): boolean {
   try {
     const store = storage ?? localStorage;
-    store.setItem(TUTORIAL_STORAGE_KEY, JSON.stringify(normaliseTutorialState(state)));
+    const text = JSON.stringify(normaliseTutorialState(state));
+    store.setItem(TUTORIAL_STORAGE_KEY, text);
+    return store.getItem(TUTORIAL_STORAGE_KEY) === text;
   } catch {
     // Quota/private-mode: onboarding simply re-offers next visit.
+    return false;
   }
+}
+
+/** Seen/completed/step are monotonic: union merge across tabs. */
+export function mergeTutorialStates(a: TutorialState, b: TutorialState): TutorialState {
+  const left = normaliseTutorialState(a);
+  const right = normaliseTutorialState(b);
+  return normaliseTutorialState({
+    seen: left.seen || right.seen,
+    completed: left.completed || right.completed,
+    step: Math.max(left.step, right.step),
+  });
+}
+
+export function commitTutorialChange({ base, next, storage }: {
+  base: TutorialState;
+  next: TutorialState;
+  storage?: StorageLike;
+}): { status: 'saved' | 'write-failed'; state: TutorialState } {
+  const stored = loadTutorialState(storage);
+  const final = JSON.stringify(stored) === JSON.stringify(normaliseTutorialState(base))
+    ? normaliseTutorialState(next)
+    : mergeTutorialStates(stored, next);
+  return saveTutorialState(final, storage)
+    ? { status: 'saved', state: final }
+    : { status: 'write-failed', state: final };
 }
 
 /** First visit (never seen) auto-opens; afterwards it is replay-only. */

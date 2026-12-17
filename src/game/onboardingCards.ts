@@ -269,14 +269,42 @@ export function saveOnboardingCardsState(
   try {
     const store = resolveStorage(storage);
     if (!store) return false;
-    store.setItem(
-      ONBOARDING_CARDS_KEY,
-      JSON.stringify(sanitizeOnboardingCardsState(state)),
-    );
-    return true;
+    const text = JSON.stringify(sanitizeOnboardingCardsState(state));
+    store.setItem(ONBOARDING_CARDS_KEY, text);
+    return store.getItem(ONBOARDING_CARDS_KEY) === text;
   } catch {
     return false; // quota/private mode: onboarding just shows again
   }
+}
+
+/** Seen/completed/furthest are monotonic: union merge, so a stale
+ *  tab skipping the deck never un-completes it elsewhere. */
+export function mergeOnboardingCardsStates(
+  a: OnboardingCardsState, b: OnboardingCardsState,
+): OnboardingCardsState {
+  const left = sanitizeOnboardingCardsState(a);
+  const right = sanitizeOnboardingCardsState(b);
+  return sanitizeOnboardingCardsState({
+    version: 1,
+    seen: left.seen || right.seen,
+    completed: left.completed || right.completed,
+    device: right.device ?? left.device,
+    furthestIndex: Math.max(left.furthestIndex, right.furthestIndex),
+  });
+}
+
+export function commitOnboardingCardsChange({ base, next, storage }: {
+  base: OnboardingCardsState;
+  next: OnboardingCardsState;
+  storage?: StorageLike | null;
+}): { status: 'saved' | 'write-failed'; state: OnboardingCardsState } {
+  const stored = loadOnboardingCardsState(storage);
+  const final = JSON.stringify(stored) === JSON.stringify(sanitizeOnboardingCardsState(base))
+    ? sanitizeOnboardingCardsState(next)
+    : mergeOnboardingCardsStates(stored, next);
+  return saveOnboardingCardsState(final, storage)
+    ? { status: 'saved', state: final }
+    : { status: 'write-failed', state: final };
 }
 
 /**

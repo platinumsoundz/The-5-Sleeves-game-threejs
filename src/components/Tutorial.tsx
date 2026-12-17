@@ -5,7 +5,7 @@ import { UnityBackground } from './UnityBackground';
 import { useFocusTrap } from './accessibility';
 import {
   ONBOARDING_CARDS, loadOnboardingCardsState, onboardingCardView,
-  saveOnboardingCardsState, type OnboardingDevice,
+  commitOnboardingCardsChange, type OnboardingDevice,
 } from '../game/onboardingCards';
 
 interface TutorialProps {
@@ -40,9 +40,12 @@ export const Tutorial: React.FC<TutorialProps> = ({ initialStep, onClose, onComp
   const card = onboardingCardView(cardIndex, device);
   const persistCards = React.useCallback((patch: { seen?: boolean; completed?: boolean }) => {
     const prev = loadOnboardingCardsState();
-    saveOnboardingCardsState({
-      ...prev, ...patch, device,
-      furthestIndex: Math.max(prev.furthestIndex, cardIndex),
+    commitOnboardingCardsChange({
+      base: prev,
+      next: {
+        ...prev, ...patch, device,
+        furthestIndex: Math.max(prev.furthestIndex, cardIndex),
+      },
     });
   }, [device, cardIndex]);
 

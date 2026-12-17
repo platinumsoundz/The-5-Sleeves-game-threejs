@@ -247,14 +247,70 @@ export function loadPrestige(storage: PrestigeStorage = localStorage): PrestigeS
   };
 }
 
-/** Returns false when storage is unavailable (quota/private mode). */
+/** Returns false when storage is unavailable (quota/private mode)
+ *  or the write does not read back — silent no-op never looks saved. */
 export function savePrestige(state: PrestigeState, storage: PrestigeStorage = localStorage): boolean {
   try {
-    storage.setItem(PRESTIGE_KEY, JSON.stringify(sanitizePrestige(state)));
-    return true;
+    const text = JSON.stringify(sanitizePrestige(state));
+    storage.setItem(PRESTIGE_KEY, text);
+    return storage.getItem(PRESTIGE_KEY) === text;
   } catch {
     return false;
   }
+}
+
+export function prestigeStatesEqual(a: PrestigeState, b: PrestigeState): boolean {
+  return JSON.stringify(sanitizePrestige(a)) === JSON.stringify(sanitizePrestige(b));
+}
+
+/**
+ * Union/max merge of two prestige records: tier, highest tier and
+ * prestige count keep the maximum, carried achievements union,
+ * bests snapshot field-max merges, cosmetics/last-prestiged follow
+ * the higher tier (later timestamp on a tie). A stale tab banking
+ * a prestige can never regress another tab's tier or carried set.
+ */
+export function mergePrestigeStates(a: PrestigeState, b: PrestigeState): PrestigeState {
+  const left = sanitizePrestige(a);
+  const right = sanitizePrestige(b);
+  const winner = right.tier > left.tier
+    || (right.tier === left.tier
+      && (right.lastPrestigedAt ?? '') > (left.lastPrestigedAt ?? ''))
+    ? right : left;
+  return sanitizePrestige({
+    scope: 'local-device',
+    version: 1,
+    tier: Math.max(left.tier, right.tier),
+    highestTier: Math.max(left.highestTier, right.highestTier),
+    prestiges: Math.max(left.prestiges, right.prestiges),
+    carriedAchievementIds: mergeAchievementIds(
+      left.carriedAchievementIds, right.carriedAchievementIds),
+    carriedCosmetics: winner.carriedCosmetics
+      ?? (winner === left ? right.carriedCosmetics : left.carriedCosmetics),
+    bestsSnapshot: mergeBests(left.bestsSnapshot, right.bestsSnapshot),
+    lastPrestigedAt: winner.lastPrestigedAt
+      ?? (winner === left ? right.lastPrestigedAt : left.lastPrestigedAt),
+  });
+}
+
+export type PrestigeCommitStatus = 'saved' | 'write-failed';
+
+/** One prestige banking as a transaction: stale base union-merges
+ *  with the stored slot; failed write hands back the merged state
+ *  for the session and reports write-failed (tier still mirrors in
+ *  the story checkpoint, as the host already notes). */
+export function commitPrestigeChange({ base, next, storage = localStorage }: {
+  base: PrestigeState;
+  next: PrestigeState;
+  storage?: PrestigeStorage;
+}): { status: PrestigeCommitStatus; state: PrestigeState } {
+  const stored = loadPrestige(storage);
+  const final = prestigeStatesEqual(stored, base)
+    ? sanitizePrestige(next)
+    : mergePrestigeStates(stored, next);
+  return savePrestige(final, storage)
+    ? { status: 'saved', state: final }
+    : { status: 'write-failed', state: final };
 }
 
 export interface PrestigeScaling {

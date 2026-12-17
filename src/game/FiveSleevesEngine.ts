@@ -85,6 +85,11 @@ import { buildQuestChain, summariseQuestChain } from './questChain';
 import { scheduleAt } from './npcStory';
 import type { StoryCameraShot } from './storyScenes';
 import { commandForKey, createParty, cycleSelection, deserializeParty, issueCommand, partyCommandLabel, selectMember, serializeParty, type PartyCommand, type PartyState } from './party';
+import {
+  RemoteOperativeRenderer, RemoteOperativeTracker, sanitizeRemoteElement,
+  type RemotePartyUpdate,
+} from './remoteOperatives';
+import type { PeerElement } from './peerCoop';
 import { applyDifficultyToEnemyStats, difficultyProfile, sanitizeDifficulty, DEFAULT_DIFFICULTY, type DifficultyId } from './difficulty';
 import { WorldHandles, buildWorlds, createContactShadowTexture, groundHeightAt } from './worldBuilder';
 import {
@@ -93,7 +98,7 @@ import {
 } from './blueprintWorld';
 import {
   PARTICLE_KINDS, advanceDisaster, atmosphereAt, blendAtmosphere, createDisasterState,
-  disasterSnapshot, hourAt, isSheltered, stepParticleField,
+  disasterSnapshot, hourAt, isSheltered, spiritConvergenceAt, stepParticleField,
   type AtmospherePlan, type DisasterKind, type DisasterState,
 } from './worldAtmosphere';
 import {
@@ -211,6 +216,11 @@ import {
 } from './fpsSettings';
 import { createFrameGovernor, qualityProfile } from './performanceProfiles';
 import { GraphicsPostPipeline, graphicsProfile } from './graphicsPost';
+import {
+  createLightingRigDriver, lightingAccentFor, lightingRegionForPlace,
+  lightingRigFor, lightingTimeForPhase, type LightingAccent,
+  type LightingRigDriver,
+} from './graphicsReferencePatterns';
 import { evaluateScan, sanitizeScanState, type ScanResult } from './scanReadout';
 import {
   applyMoralityAction, applyMoralityChoice, consentSurfaceForShopItem,
@@ -311,6 +321,14 @@ export class FiveSleevesEngine {
   private camera: THREE.PerspectiveCamera;
   private hemiLight: THREE.HemisphereLight;
   private keyLight: THREE.DirectionalLight;
+  private rimLight: THREE.DirectionalLight;
+  private fillLight: THREE.DirectionalLight;
+  // Region/time lighting-rig accent (graphicsReferencePatterns): rim +
+  // fill + env + bounded fog/exposure scale, crossfaded rate-capped so
+  // region/time/weather changes can never pop or strobe. Atmosphere
+  // stays authoritative for sky/sun/hemi/shadow/base exposure.
+  private lightingDriver: LightingRigDriver = createLightingRigDriver(
+    lightingAccentFor(lightingRigFor('centre', 'day')));
   private postPipeline: GraphicsPostPipeline | null = null;
   private clock = new THREE.Clock();
   private isSoftwareGl = false;
@@ -488,6 +506,12 @@ export class FiveSleevesEngine {
   private aiHandler = new WorldAIHandler();
   private party: PartyState = createParty([]);
   private raidParty: PartyState = createParty([]);
+  // Remote operatives (remoteOperatives.ts): invited peer-party presence
+  // rendered from presenceInterpolation samples as capsule markers.
+  // Presence only — never authoritative sim/combat/loot/saves.
+  private remoteTracker = new RemoteOperativeTracker();
+  private remoteRenderer: RemoteOperativeRenderer | null = null;
+  private remotePartyActive = false;
   private raidLobbyActive = false;
   private partySupportCooldown = 0;
   // Live stations (liveStations.ts): dungeon/camp caches, shop keepers,
@@ -726,7 +750,7 @@ export class FiveSleevesEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = lightingRigFor('centre', 'day').exposure;
     this.fpsSettings = loadFpsSettings(null, collectDeviceSpecHints(this.isSoftwareGl));
     this.atmosphereQuality = this.fpsSettings.quality;
     this.rebuildGovernor();
@@ -755,7 +779,7 @@ export class FiveSleevesEngine {
     this.scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
     // RoomEnvironment is a neutral studio IBL; at full strength it washes
     // out the sun/sky. Half strength keeps PBR sheen without flattening.
-    this.scene.environmentIntensity = 0.5;
+    this.scene.environmentIntensity = this.lightingDriver.current.envIntensity;
     pmremGenerator.dispose();
 
     const w = container.clientWidth || window.innerWidth;
@@ -764,10 +788,14 @@ export class FiveSleevesEngine {
       graphicsProfile(this.isSoftwareGl ? 'performance' : this.fpsSettings.quality).cameraFar);
     this.camera.position.set(0, 5.5, 24);
 
-    this.hemiLight = new THREE.HemisphereLight(0xbae6fd, 0x334155, 0.9);
+    const initialRig = lightingRigFor('centre', 'day',
+      this.isSoftwareGl ? 'performance' : this.fpsSettings.quality);
+    this.hemiLight = new THREE.HemisphereLight(
+      initialRig.hemisphere.sky, initialRig.hemisphere.ground,
+      initialRig.hemisphere.intensity);
     this.scene.add(this.hemiLight);
 
-    this.keyLight = new THREE.DirectionalLight(0xfff4dc, 1.85);
+    this.keyLight = new THREE.DirectionalLight(initialRig.key.color, initialRig.key.intensity);
     this.keyLight.position.set(28, 42, 24);
     this.keyLight.castShadow = !this.isSoftwareGl;
     this.keyLight.shadow.mapSize.set(1024, 1024);
@@ -782,9 +810,18 @@ export class FiveSleevesEngine {
     this.scene.add(this.keyLight);
     this.scene.add(this.keyLight.target);
 
-    const rimLight = new THREE.DirectionalLight(0xa855f7, 0.5);
-    rimLight.position.set(-18, 12, -26);
-    this.scene.add(rimLight);
+    this.rimLight = new THREE.DirectionalLight(
+      this.lightingDriver.current.rimColor, this.lightingDriver.current.rimIntensity);
+    this.rimLight.position.set(-18, 12, -26);
+    this.scene.add(this.rimLight);
+    this.scene.add(this.rimLight.target);
+    // Fill: soft counter-light, no shadow (cheap). Shed (intensity 0) on
+    // performance/software tiers by lightingAccentFor's mobile budget.
+    this.fillLight = new THREE.DirectionalLight(
+      this.lightingDriver.current.fillColor, this.lightingDriver.current.fillIntensity);
+    this.fillLight.position.set(-24, 18, 30);
+    this.scene.add(this.fillLight);
+    this.scene.add(this.fillLight.target);
     if (!this.isSoftwareGl) {
       this.postPipeline = new GraphicsPostPipeline(
         this.renderer, this.scene, this.camera,
@@ -809,6 +846,7 @@ export class FiveSleevesEngine {
     this.customPreviewGroup.visible = false;
     this.customPreviewGroup.position.set(0, 0, 0);
     this.scene.add(this.customPreviewGroup);
+    this.remoteRenderer = new RemoteOperativeRenderer(this.scene);
 
     this.controller.onStep = () => soundFX.playStep();
     this.controller.onJump = () => soundFX.playJump();
@@ -1105,6 +1143,30 @@ export class FiveSleevesEngine {
     return disasterSnapshot(this.disasterState, { sheltered: this.sheltered });
   }
   public getAtmospherePlan(): AtmospherePlan | null { return this.atmospherePlan; }
+  /** Current applied lighting-rig accent (copy; diagnostics/HUD-safe). */
+  public getLightingAccent(): LightingAccent {
+    return { ...this.lightingDriver.current };
+  }
+  // Select the region/time rig for this frame and crossfade toward its
+  // weather-modulated accent. Region follows the player's place (Dark
+  // place -> dark-region dressing; Dark itself stays Kael-only), time
+  // follows the atmosphere phase, quality sheds accent lights on the
+  // mobile/software budget.
+  private advanceLightingRig(plan: AtmospherePlan, dt: number): LightingAccent {
+    const quality = this.isSoftwareGl ? 'performance' : this.fpsSettings.quality;
+    const rig = lightingRigFor(
+      lightingRegionForPlace(plan.region),
+      lightingTimeForPhase(plan.phase, plan.hour), quality);
+    const target = lightingAccentFor(rig, {
+      cloud: plan.intensities.cloud, rain: plan.intensities.rain,
+      fog: plan.intensities.fog, snow: plan.intensities.snow,
+      ash: plan.intensities.ash, flash: plan.lightning.flash,
+      reducedMotion: this.atmosphereReducedMotion,
+      shedAccentLights: quality === 'performance',
+    });
+    return this.lightingDriver.advance(target, dt,
+      { reducedMotion: this.atmosphereReducedMotion });
+  }
   public triggerDisaster(kind: DisasterKind): void {
     const events = advanceDisaster(this.disasterState, 0, {
       elapsedSeconds: this.atmosphereElapsed, region: this.atmosphereRegion,
@@ -1256,7 +1318,9 @@ export class FiveSleevesEngine {
       this.scene.fog = new THREE.FogExp2(0x9cb3c9, plan.fog.density);
     }
     (this.scene.fog as THREE.FogExp2).color.setRGB(...(plan.fog.color as [number, number, number]));
-    (this.scene.fog as THREE.FogExp2).density = plan.fog.density;
+    const accent = this.advanceLightingRig(plan, dt);
+    (this.scene.fog as THREE.FogExp2).density = Math.min(0.045,
+      plan.fog.density * accent.fogDensityScale);
     this.scene.background = (this.scene.background as THREE.Color).setRGB(
       ...(plan.sky.horizon as [number, number, number]));
     this.hemiLight.color.setRGB(...(plan.hemisphere.sky as [number, number, number]));
@@ -1285,7 +1349,18 @@ export class FiveSleevesEngine {
       cam.updateProjectionMatrix();
     }
     this.keyLight.shadow.radius = plan.shadow.radius;
-    this.renderer.toneMappingExposure = plan.exposure;
+    this.renderer.toneMappingExposure = plan.exposure * accent.exposureScale;
+    this.scene.environmentIntensity = accent.envIntensity;
+    this.rimLight.color.setHex(accent.rimColor);
+    this.rimLight.intensity = accent.rimIntensity;
+    this.fillLight.color.setHex(accent.fillColor);
+    this.fillLight.intensity = accent.fillIntensity;
+    // Accent lights track the player like the shadow camera does, so the
+    // rim/fill direction stays meaningful across the Blueprint A disc.
+    this.rimLight.position.set(focus.x - 18, 12, focus.z - 26);
+    this.rimLight.target.position.set(focus.x, 0, focus.z);
+    this.fillLight.position.set(focus.x - 24, 18, focus.z + 30);
+    this.fillLight.target.position.set(focus.x, 0, focus.z);
     for (const kind of PARTICLE_KINDS) {
       const field = this.world.particleFields[kind];
       const particle = plan.particles[kind];
@@ -3378,6 +3453,60 @@ export class FiveSleevesEngine {
   }
 
   public isPaused(): boolean { return this.paused; }
+
+  /**
+   * Invited peer-party presence for remote-operative markers. App
+   * forwards every party-view/safety change here; the tracker refuses
+   * blocked players, non-selectable elements (Dark/Cipher/Spirit) and
+   * anything that is not an invited party. Rendering samples the
+   * interpolator per frame in story mode only.
+   */
+  public setRemoteParty(update: RemotePartyUpdate): void {
+    this.remotePartyActive = Boolean(update.view && update.invitedParty);
+    this.remoteTracker.ingest(update.view, {
+      selfId: update.selfId, safety: update.safety,
+      invitedParty: update.invitedParty, nowMs: Date.now(),
+    });
+    this.updateRemoteOperatives();
+  }
+
+  public clearRemoteParty(): void {
+    this.remotePartyActive = false;
+    this.remoteTracker.clear();
+    this.remoteRenderer?.clear();
+  }
+
+  /**
+   * Local presence to send to the invited party (5/s pump in
+   * GuildSocial, under the host's 10/s cap). Story mode only, so menu
+   * idling never broadcasts a spawn-point ghost. Element is the four
+   * selectable domains only — Cipher/Dark/Spirit send as null.
+   */
+  public getLocalPresence(element: string | null): {
+    x: number; y: number; z: number; heading: number;
+    element: PeerElement | null;
+  } | null {
+    if (this.mode !== 'story' || this.disposed) return null;
+    const clean = sanitizeRemoteElement(element);
+    return {
+      x: this.controller.position.x,
+      y: this.controller.position.y,
+      z: this.controller.position.z,
+      heading: this.controller.yaw,
+      element: clean === 'refused' ? null : clean,
+    };
+  }
+
+  private updateRemoteOperatives(): void {
+    if (!this.remoteRenderer) return;
+    if (!this.remotePartyActive || this.mode !== 'story') {
+      this.remoteRenderer.update([]);
+      return;
+    }
+    this.remoteRenderer.update(this.remoteTracker.frame(Date.now(), {
+      x: this.controller.position.x, z: this.controller.position.z,
+    }));
+  }
 
   /** Analogue touch joystick; (0,0) on release. */
   public setTouchMove(x: number, z: number): void {
@@ -6992,6 +7121,7 @@ export class FiveSleevesEngine {
           isBlocking: Boolean(this.keys['Semicolon'] || this.touchBlock || gp.block),
           hitFlashTimer: this.playerHitFlash,
           elapsed,
+          reducedMotion: this.atmosphereReducedMotion,
         },
         dt,
       );
@@ -8081,7 +8211,14 @@ export class FiveSleevesEngine {
     this.atmosphereElapsed += dt;
     if (!this.atmosphereRegionLocked) {
       const playerDist = Math.hypot(this.controller.position.x, this.controller.position.z);
-      if (playerDist > 42 && this.world?.blueprint) {
+      // Spirit convergence spoke (round 28): the centre disc where the
+      // spoke roads meet reports 'spirit' -- motes, thin luminous fog,
+      // violet horizon, Spirit lighting rig. Atmosphere only: zoneId,
+      // domains and saves are untouched, Dark stays Kael-only, Cipher
+      // Ajaye-only, and a host-locked region still wins over this.
+      if (spiritConvergenceAt(this.controller.position.x, this.controller.position.z)) {
+        this.atmosphereRegion = 'spirit';
+      } else if (playerDist > 42 && this.world?.blueprint) {
         this.atmosphereRegion = this.world.blueprint.regionAt(this.controller.position.x, this.controller.position.z) ?? 'centre';
       } else {
         this.atmosphereRegion = this.stats.zoneId === 'ashlands' ? 'fire'
@@ -8266,6 +8403,9 @@ export class FiveSleevesEngine {
         this.world.skyDome.position.copy(this.camera.position);
       }
 
+      // Remote-operative presence markers (interpolated, interest-
+      // culled, stale-faded; story mode + invited party only).
+      this.updateRemoteOperatives();
       this.renderFrame(elapsed);
 
       // Measured FPS counter + adaptive governor (dynamic resolution).
@@ -8304,6 +8444,9 @@ export class FiveSleevesEngine {
 
   public dispose(): void {
     this.disposed = true;
+    this.remoteTracker.clear();
+    this.remoteRenderer?.dispose();
+    this.remoteRenderer = null;
     this.clearGhostRacer();
     this.playback = null;
     this.recorder = null;

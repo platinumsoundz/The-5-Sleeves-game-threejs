@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Home, LogOut, Plus, Shield, Trash2, UserPlus, Users } from 'lucide-react';
 import {
   GUILD_BANNERS, GUILD_NAME_MAX, GUILD_TAG_MAX, MAX_FRIENDS,
@@ -18,6 +18,13 @@ import {
   type PeerGiftInbox, type PeerPartyGuest, type PeerPartyView,
 } from '../game/peerCoop';
 import { peerGiftDeedScope, recordWorldDeedToStorage } from '../game/moralityWorldEvents';
+import type { RemotePartyUpdate } from '../game/remoteOperatives';
+import type { PeerElement } from '../game/peerCoop';
+import {
+  filterChatForViewer, isBlocked, isMuted, loadSocialSafety, queueReport,
+  saveSocialSafety, socialSafetyView, toggleBlock, toggleMute,
+  type AgeBand, type SocialSafetyState,
+} from '../game/socialSafety';
 import type { DailyLoginState } from '../game/dailyLogin';
 import { DailyLoginPanel } from './DailyLogin';
 import { UnityBackground } from './UnityBackground';
@@ -52,6 +59,13 @@ interface GuildSocialProps {
   onClaimDailyLogin: () => void;
   dailyLoginNotice: string;
   onClose: () => void;
+  /** Invited peer-party view/safety for remote-operative markers. */
+  onPeerPartyChange?: (update: RemotePartyUpdate) => void;
+  /** Local story-mode presence to send to the invited party (or null). */
+  getLocalPresence?: () => {
+    x: number; y: number; z: number; heading: number;
+    element: PeerElement | null;
+  } | null;
 }
 
 function formatJoined(iso: string): string {
@@ -62,22 +76,119 @@ function formatJoined(iso: string): string {
 }
 
 /**
+ * Peer-party session, held at module scope so closing the Guild panel
+ * (menu-only UI) does not drop the connection: the party stays joined
+ * while Story mode renders invited members' presence markers, and the
+ * 5/s presence pump (under the host's 10/s cap) keeps running. Leave
+ * is explicit (button below) and closes the WebRTC channel. Presence
+ * is rendering-only — not authoritative world sim (see docs/ONLINE.md).
+ */
+interface PeerSession {
+  host: PeerPartyHost | null;
+  guest: PeerPartyGuest | null;
+  view: PeerPartyView | null;
+  inviteCode: string;
+  answerCode: string;
+  safety: SocialSafetyState;
+  bridge: {
+    onPeerPartyChange?: (update: RemotePartyUpdate) => void;
+    getLocalPresence?: GuildSocialProps['getLocalPresence'];
+  };
+  pump: number | null;
+}
+const peerSession: PeerSession = {
+  host: null, guest: null, view: null, inviteCode: '', answerCode: '',
+  safety: loadSocialSafety(), bridge: {}, pump: null,
+};
+function reportPeerParty(): void {
+  peerSession.bridge.onPeerPartyChange?.({
+    view: peerSession.view,
+    selfId: peerSession.host ? 'host' : peerSession.guest?.you ?? null,
+    safety: peerSession.safety,
+    invitedParty: Boolean(peerSession.host || peerSession.guest),
+  });
+}
+function ensurePresencePump(): void {
+  if (peerSession.pump !== null || typeof window === 'undefined') return;
+  peerSession.pump = window.setInterval(() => {
+    const { host, guest } = peerSession;
+    if (!host && !guest) return;
+    // Nobody to tell yet: hosting alone / not yet welcomed by the host.
+    if (host && host.view().members.length < 2) return;
+    if (guest && !guest.party) return;
+    const presence = peerSession.bridge.getLocalPresence?.() ?? null;
+    if (presence) {
+      if (host) host.localIntent({ version: 1, type: 'presence', ...presence });
+      else guest?.presence(presence);
+    }
+    if (host) peerSession.view = host.view();
+    else if (guest) peerSession.view = guest.party;
+    reportPeerParty();
+  }, 200);
+}
+function stopPresencePump(): void {
+  if (peerSession.pump !== null && typeof window !== 'undefined') {
+    window.clearInterval(peerSession.pump);
+  }
+  peerSession.pump = null;
+}
+
+/**
  * Peer-hosted party: real WebRTC connection to a host player via
  * manual invite/answer codes (no server, no account). Host is
  * authoritative for roster/chat/gifts; ranked and account social stay
  * closed until Sanctuary/SmartHub verification exists.
  */
-const PeerPartyPanel: React.FC<{ playerName: string }> = ({ playerName }) => {
-  const [host, setHost] = useState<PeerPartyHost | null>(null);
-  const [guest, setGuest] = useState<PeerPartyGuest | null>(null);
-  const [view, setView] = useState<PeerPartyView | null>(null);
-  const [inviteCode, setInviteCode] = useState('');
-  const [answerCode, setAnswerCode] = useState('');
+const PeerPartyPanel: React.FC<{
+  playerName: string;
+  onPeerPartyChange?: GuildSocialProps['onPeerPartyChange'];
+  getLocalPresence?: GuildSocialProps['getLocalPresence'];
+}> = ({ playerName, onPeerPartyChange, getLocalPresence }) => {
+  const [host, setHostState] = useState<PeerPartyHost | null>(peerSession.host);
+  const [guest, setGuestState] = useState<PeerPartyGuest | null>(peerSession.guest);
+  const [view, setViewState] = useState<PeerPartyView | null>(peerSession.view);
+  const [inviteCode, setInviteCodeState] = useState(peerSession.inviteCode);
+  const [answerCode, setAnswerCodeState] = useState(peerSession.answerCode);
   const [paste, setPaste] = useState('');
   const [chatText, setChatText] = useState('');
   const [giftId, setGiftId] = useState(GIFT_CATALOGUE[0].id);
   const [notice, setNotice] = useState('');
   const [inbox, setInbox] = useState<PeerGiftInbox>(() => loadPeerGiftInbox());
+  const [safety, setSafety] = useState<SocialSafetyState>(peerSession.safety);
+  const setHost = (next: PeerPartyHost | null) => {
+    peerSession.host = next; setHostState(next);
+  };
+  const setGuest = (next: PeerPartyGuest | null) => {
+    peerSession.guest = next; setGuestState(next);
+  };
+  const setView = (next: PeerPartyView | null) => {
+    peerSession.view = next; setViewState(next); reportPeerParty();
+  };
+  const setInviteCode = (next: string) => {
+    peerSession.inviteCode = next; setInviteCodeState(next);
+  };
+  const setAnswerCode = (next: string) => {
+    peerSession.answerCode = next; setAnswerCodeState(next);
+  };
+  useEffect(() => {
+    peerSession.bridge = { onPeerPartyChange, getLocalPresence };
+    reportPeerParty();
+  }, [onPeerPartyChange, getLocalPresence]);
+  const applySafety = (next: SocialSafetyState, message: string) => {
+    peerSession.safety = next;
+    setSafety(next);
+    reportPeerParty(); // blocking removes their marker immediately
+    setNotice(saveSocialSafety(next) ? message
+      : `${message} (Could not save on this device — applies this session only.)`);
+  };
+  const leaveParty = () => {
+    peerSession.host?.close();
+    peerSession.guest?.close();
+    stopPresencePump();
+    setHost(null); setGuest(null); setInviteCode(''); setAnswerCode('');
+    setView(null);
+    setNotice('You left the peer party on this device. Remote markers are cleared.');
+  };
   const [, setTick] = useState(0);
   const bump = () => setTick((t) => t + 1);
 
@@ -108,11 +219,11 @@ const PeerPartyPanel: React.FC<{ playerName: string }> = ({ playerName }) => {
       }
       setNotice(`${entry.fromName} sent you ${entry.giftName} (display only, kept on this device).`);
     };
-    setHost(next); setView(next.view());
+    setHost(next); setView(next.view()); ensurePresencePump();
   };
   const startHost = async () => {
     try {
-      const next = new PeerPartyHost({ hostName: playerName });
+      const next = new PeerPartyHost({ hostName: playerName, safety });
       wireHost(next);
       setInviteCode(await next.createInvite());
       setNotice('You are hosting. Send the invite code to a friend, then paste their answer code.');
@@ -126,18 +237,19 @@ const PeerPartyPanel: React.FC<{ playerName: string }> = ({ playerName }) => {
   };
   const join = async () => {
     try {
-      const result = await acceptPeerInvite(paste, { name: playerName });
+      const result = await acceptPeerInvite(paste, { name: playerName, safety });
       if (!result.ok) { setNotice('That invite code was not valid.'); return; }
       result.guest.onChange = () => { setView(result.guest.party); setInbox(result.guest.inbox); bump(); };
       result.guest.onGiftSent = (entryId) => recordGiftDeed('peer-gift-given', entryId);
       result.guest.onGiftReceived = (entry) => recordGiftDeed('peer-gift-received', entry.id);
       setGuest(result.guest); setAnswerCode(result.answerCode); setPaste('');
+      ensurePresencePump(); reportPeerParty();
       setNotice('Send the answer code back to the host. You join once they connect you.');
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Joining failed.'); }
   };
   const promote = async () => {
     if (!guest?.checkpoint) return;
-    const result = PeerPartyHost.fromMigration(guest.checkpoint, { hostName: playerName });
+    const result = PeerPartyHost.fromMigration(guest.checkpoint, { hostName: playerName, safety });
     if (!result.ok) { setNotice('No checkpoint to take over from.'); return; }
     setGuest(null); wireHost(result.host);
     setInviteCode(await result.host.createInvite());
@@ -167,6 +279,27 @@ const PeerPartyPanel: React.FC<{ playerName: string }> = ({ playerName }) => {
         is authoritative for the roster, chat and gifts. Ranked and account
         social stay closed until Sanctuary/SmartHub verification exists.
       </p>
+      <p className="mt-2 text-[11px] sleeves-hud-muted">{socialSafetyView(safety).note}
+        {' '}Voice/video calls are off (TURN not configured); reports queue on this
+        device only and are not sent.</p>
+      <p className="mt-2 text-[11px] sleeves-hud-muted">
+        In Story mode, invited party members appear as element-coloured
+        presence markers (smoothed, nearby only; blocked players never
+        appear). Presence only — not shared combat, loot or saves. The
+        party stays connected when you close this panel; use Leave to
+        disconnect.
+      </p>
+      <label className="mt-2 block text-xs sleeves-hud-soft">
+        Age band (unknown = minor-safe)
+        <select aria-label="Age band" className="sleeves-select ml-2" value={safety.ageBand}
+          onChange={(e) => applySafety(
+            { ...safety, ageBand: e.target.value as AgeBand },
+            'Age band saved on this device. It is not verified by an account service.')}>
+          <option value="unknown">Unknown / prefer not to say</option>
+          <option value="minor">Under 18</option>
+          <option value="adult">18 or over</option>
+        </select>
+      </label>
       {notice && <p className="sleeves-records-empty" role="status">{notice}</p>}
       {guest?.notice && <p className="sleeves-records-empty" role="status">{guest.notice}</p>}
       <div className="mt-3 flex flex-wrap gap-2">
@@ -176,6 +309,11 @@ const PeerPartyPanel: React.FC<{ playerName: string }> = ({ playerName }) => {
         {guest?.checkpoint && !host && (
           <button type="button" className="sleeves-chip" onClick={() => void promote()}>
             Host dropped — take over party
+          </button>
+        )}
+        {(host || guest) && (
+          <button type="button" className="sleeves-chip" onClick={leaveParty}>
+            Leave peer party
           </button>
         )}
       </div>
@@ -216,12 +354,27 @@ const PeerPartyPanel: React.FC<{ playerName: string }> = ({ playerName }) => {
                   </span>
                   <span className="block text-xs sleeves-hud-soft">
                     {member.connected ? 'Connected' : 'Disconnected'} · {member.ready ? 'Ready ✓' : 'Not ready'}
+                    {member.presence ? ` · ${member.presence.element ?? 'no element'} presence` : ''}
                   </span>
                 </span>
                 {member.id !== myId && (
-                  <button type="button" className="sleeves-chip" onClick={() => sendGift(member.id)}>
-                    Send gift
-                  </button>
+                  <>
+                    <button type="button" className="sleeves-chip" onClick={() => sendGift(member.id)}>
+                      Send gift
+                    </button>
+                    <button type="button" className="sleeves-chip" aria-pressed={isMuted(safety, member.name)}
+                      onClick={() => { const r = toggleMute(safety, member.name); applySafety(r.state, r.message); }}>
+                      {isMuted(safety, member.name) ? 'Unmute' : 'Mute'}
+                    </button>
+                    <button type="button" className="sleeves-chip" aria-pressed={isBlocked(safety, member.name)}
+                      onClick={() => { const r = toggleBlock(safety, member.name); applySafety(r.state, r.message); }}>
+                      {isBlocked(safety, member.name) ? 'Unblock' : 'Block'}
+                    </button>
+                    <button type="button" className="sleeves-chip"
+                      onClick={() => { const r = queueReport(safety, { subjectName: member.name, reason: 'harassment' }); applySafety(r.state, r.message); }}>
+                      Report
+                    </button>
+                  </>
                 )}
               </li>
             ))}
@@ -239,7 +392,7 @@ const PeerPartyPanel: React.FC<{ playerName: string }> = ({ playerName }) => {
             </select>
           </div>
           <ul className="sleeves-records-list mt-3" aria-label="Party chat">
-            {view.chat.slice(-8).map((line) => (
+            {filterChatForViewer(view.chat, safety).slice(-8).map((line) => (
               <li key={line.id} className="sleeves-row">
                 <span className="text-sm sleeves-hud-text"><strong>{line.fromName}:</strong> {line.text}</span>
               </li>
@@ -300,7 +453,7 @@ const PeerPartyPanel: React.FC<{ playerName: string }> = ({ playerName }) => {
 export const GuildSocial: React.FC<GuildSocialProps> = ({
   state, playerName, playerIdentityLabel, contribution, onChange,
   socialDaily, onSocialDailyChange, dailyLogin, onClaimDailyLogin,
-  dailyLoginNotice, onClose,
+  dailyLoginNotice, onClose, onPeerPartyChange, getLocalPresence,
 }) => {
   const [tab, setTab] = useState<SocialTab>('guild');
   const [notice, setNotice] = useState('');
@@ -751,7 +904,9 @@ export const GuildSocial: React.FC<GuildSocialProps> = ({
             <p id="party-invite-note" className="mt-2 text-[11px] sleeves-hud-muted">
               Inviting needs an account service that does not exist yet; endpoint: none. {inviteParty(socialDaily).message}
             </p>
-            <PeerPartyPanel playerName={playerName} />
+            <PeerPartyPanel playerName={playerName}
+              onPeerPartyChange={onPeerPartyChange}
+              getLocalPresence={getLocalPresence} />
           </section>
         )}
 

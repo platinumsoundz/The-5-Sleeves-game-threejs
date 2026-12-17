@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import {
   Swords, Compass, UserCog, Volume2, VolumeX, Music, Download, Upload,
   GraduationCap, Trophy, Skull, Crown, Ghost, Shirt, Users, Shield,
-  Store, Home, Car, Fish, Ticket, Gamepad2, Keyboard,
+  Store, Home, Car, Fish, Ticket, Gamepad2, Keyboard, Sparkles,
   Mouse, Smartphone,
   Settings, BookOpen, Calendar, ArrowLeft, ChevronRight,
 } from 'lucide-react';
@@ -26,6 +26,7 @@ interface MainMenuProps {
   onMusicTrackChange: (track: MusicTrackId) => void;
   onOpenPanel: (tab: PanelTab) => void;
   onOpenTutorial: () => void;
+  onOpenBook1?: () => void;
   arenaSummary: string;
   bossRushSummary: string;
   raidSummary: string;
@@ -39,6 +40,8 @@ interface MainMenuProps {
   onOpenGuild: () => void;
   marketplaceSummary: string;
   onOpenMarketplace: () => void;
+  tokenShopSummary: string;
+  onOpenTokenShop: () => void;
   homeBaseSummary: string;
   onOpenHomeBase: () => void;
   armourySummary: string;
@@ -72,6 +75,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onMusicTrackChange,
   onOpenPanel,
   onOpenTutorial,
+  onOpenBook1,
   arenaSummary,
   bossRushSummary,
   raidSummary,
@@ -85,6 +89,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onOpenGuild,
   marketplaceSummary,
   onOpenMarketplace,
+  tokenShopSummary,
+  onOpenTokenShop,
   homeBaseSummary,
   onOpenHomeBase,
   armourySummary,
@@ -496,6 +502,12 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   </div>
                   <p className="mt-1.5 line-clamp-2 text-[11px] text-amber-200/90 sm:text-xs">{marketplaceSummary}</p>
                 </button>
+                <button type="button" onClick={onOpenTokenShop} className="sleeves-mode-btn flex flex-col justify-between rounded-xl p-3 text-left sm:p-4">
+                  <div className="flex items-center gap-2 text-xs font-extrabold sleeves-hud-text sm:text-sm">
+                    <Sparkles aria-hidden="true" className="h-4 w-4 shrink-0 text-amber-300" /> Token Shop
+                  </div>
+                  <p className="mt-1.5 line-clamp-2 text-[11px] text-amber-200/90 sm:text-xs">{tokenShopSummary}</p>
+                </button>
                 <button type="button" onClick={onOpenHomeBase} className="sleeves-mode-btn flex flex-col justify-between rounded-xl p-3 text-left sm:p-4">
                   <div className="flex items-center gap-2 text-xs font-extrabold sleeves-hud-text sm:text-sm">
                     <Home aria-hidden="true" className="h-4 w-4 shrink-0 text-cyan-300" /> {t('common.homeBase')}
@@ -527,6 +539,15 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     <div className="text-[11px] sleeves-hud-muted">Sector lore, field journal &amp; entries</div>
                   </div>
                 </button>
+                {onOpenBook1 && (
+                <button type="button" onClick={onOpenBook1} className="sleeves-mode-btn flex items-center gap-3 rounded-xl p-3.5 text-left">
+                  <BookOpen aria-hidden="true" className="h-5 w-5 shrink-0 text-amber-300" />
+                  <div>
+                    <div className="text-sm font-extrabold sleeves-hud-text">Book 1 · Chapter 1</div>
+                    <div className="text-[11px] sleeves-hud-muted">Before the Fogline — creation to first claim</div>
+                  </div>
+                </button>
+                )}
                 <button type="button" onClick={onOpenTutorial} className="sleeves-mode-btn flex items-center gap-3 rounded-xl p-3.5 text-left">
                   <GraduationCap aria-hidden="true" className="h-5 w-5 shrink-0 text-emerald-300" />
                   <div>

@@ -13,6 +13,7 @@ import {
   TERRAIN_BODIES, createLavaMaterial, createWaterMaterial, moistureAt,
 } from './terrainWaterLava';
 import { SHOP_ITEMS } from './canon';
+import { resolvePbrPreset } from './graphicsReferencePatterns';
 import type { PlatformBox } from './controller';
 
 /**
@@ -866,17 +867,22 @@ export type SpriteLoader = (spriteUri: string) => THREE.Texture | null;
  * and GPU uploads collapse).
  */
 const materialCache = new Map<string, THREE.MeshStandardMaterial>();
+// Defaults resolve through the PBR registry ('world-generic' matches the
+// previous literals exactly: roughness .85, metalness .05, env 1), so
+// every mat() surface is registry-described with no visual change.
 const mat = (color: number, opts: Partial<THREE.MeshStandardMaterialParameters> = {}) => {
+  const base = resolvePbrPreset('world-generic').materialParams;
   const key = [
-    color, opts.roughness ?? 0.85, opts.metalness ?? 0.05,
-    opts.emissive ?? 0, opts.emissiveIntensity ?? 1,
+    color, opts.roughness ?? base.roughness, opts.metalness ?? base.metalness,
+    opts.emissive ?? base.emissive, opts.emissiveIntensity ?? base.emissiveIntensity,
+    opts.envMapIntensity ?? base.envMapIntensity, opts.flatShading ? 1 : 0,
     opts.transparent ? 1 : 0, opts.opacity ?? 1, opts.side ?? 0,
-    opts.map ? (opts.map as THREE.Texture).uuid : '', opts.bumpScale ?? 0,
+    opts.map ? (opts.map as THREE.Texture).uuid : '', opts.bumpScale ?? base.bumpScale,
   ].join('|');
   let material = materialCache.get(key);
   if (!material) {
     material = new THREE.MeshStandardMaterial({
-      color, roughness: 0.85, metalness: 0.05, ...opts,
+      ...base, color, ...opts,
     });
     materialCache.set(key, material);
   }
@@ -1368,7 +1374,7 @@ function buildLandscape(ctx: Ctx): void {
   const canopyGeo = new THREE.ConeGeometry(1.55, 4.4, 8);
   const trunks = new THREE.InstancedMesh(trunkGeo, mat(0x4a3225), treeSpots.length);
   const canopies = new THREE.InstancedMesh(
-    canopyGeo, new THREE.MeshStandardMaterial({ roughness: 0.92, flatShading: true }), treeSpots.length,
+    canopyGeo, new THREE.MeshStandardMaterial(resolvePbrPreset('foliage-canopy').materialParams), treeSpots.length,
   );
   // Second, narrower canopy tier offset up the trunk: layered pines
   // read as trees at distance instead of single green cones, for one
@@ -2312,7 +2318,9 @@ function buildSettlementsAndTowers(
     const toCentre = Math.atan2(-centre.x, -centre.z);
     const doorDir = { x: Math.sin(toCentre), z: Math.cos(toCentre) };
     const tangent = { x: doorDir.z, z: -doorDir.x };
-    const shaftMat = mat(0x374151, { roughness: 0.55, metalness: 0.3 });
+    const shaftPreset = resolvePbrPreset('tower-stone').materialParams;
+    const shaftMat = mat(shaftPreset.color, { roughness: shaftPreset.roughness,
+      metalness: shaftPreset.metalness, envMapIntensity: shaftPreset.envMapIntensity });
     // Local frame: angle 0 = door side, +angle toward tangent.
     const polarAt = (angle: number, radius: number, height: number) => ({
       x: centre.x + doorDir.x * Math.cos(angle) * radius
@@ -2571,7 +2579,8 @@ function buildSettlementsAndTowers(
       ctx.counts.litWindows += 1;
     }
     const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(1.35, 0),
-      mat(colour, { emissive: colour, emissiveIntensity: 1.35, roughness: 0.2 }));
+      mat(colour, { ...resolvePbrPreset('tower-crystal').materialParams,
+        color: colour, emissive: colour }));
     crystal.position.set(centre.x, y + 15.6, centre.z);
     crystal.name = `tower-${spoke}-crystal`;
     ctx.group.add(crystal);
@@ -3256,14 +3265,13 @@ export function buildBlueprintWorld(options: {
       environmentFeatures: 0, forestTrees: 0,
       cullables: 0, detailScatter: 0, litWindows: 0, entranceTorches: 0,
     },
-    windowMat: new THREE.MeshStandardMaterial({
-      color: 0xfde68a, emissive: 0xd9a441, emissiveIntensity: 0.9,
-      roughness: 0.6 }),
+    windowMat: new THREE.MeshStandardMaterial(
+      resolvePbrPreset('lit-window').materialParams),
     safeRingMat: new THREE.MeshStandardMaterial({
-      color: 0x22c55e, emissive: 0x16a34a, emissiveIntensity: 0.85,
+      ...resolvePbrPreset('safe-ring').materialParams,
       transparent: true, opacity: 0.75, side: THREE.DoubleSide }),
     foamMat: new THREE.MeshStandardMaterial({
-      color: 0xe8f6ff, emissive: 0x9fd8e8, emissiveIntensity: 0.4,
+      ...resolvePbrPreset('shore-foam').materialParams,
       transparent: true, opacity: 0.5, side: THREE.DoubleSide }),
     detailGlowMat: new THREE.MeshBasicMaterial({
       color: 0xffffff, transparent: true, opacity: 0.85 }),

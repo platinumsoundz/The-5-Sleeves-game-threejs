@@ -3,6 +3,10 @@ import { CharacterConfig, ElementDomain } from '../types/game';
 import { DOMAINS } from './canon';
 import { modelManager } from './assetLoader';
 import type { EmotePose, WardrobeVisual } from './wardrobe';
+import {
+  blendPoseValue, createAnimationBlend, createBlendWeights, locomotionWeightsInto,
+  type AnimationBlend, type BlendStateId, type BlendWeights, type MutableBlendWeights,
+} from './graphicsReferencePatterns';
 
 export interface ArticulatedCharacter {
   root: THREE.Group;
@@ -45,6 +49,8 @@ export interface RigAnimInput {
   isBlocking: boolean;
   hitFlashTimer: number;
   elapsed: number;
+  /** Shortens state crossfades to near-instant (accessibility). */
+  reducedMotion?: boolean;
 }
 
 export function createAjayeRig(domain: ElementDomain, outfitHex = 0x27272a, skinHex = 0x8d5524): ArticulatedCharacter {
@@ -717,10 +723,149 @@ export async function swapRigWeapon(rig: ArticulatedCharacter, weaponModelPath: 
   }
 }
 
+
+// --- Animation blend wiring -------------------------------------------------
+// The blend helper in graphicsReferencePatterns.ts drives real rigs here:
+// every animateCharacterRig caller (local player, NPCs, companions,
+// fighters, ghost) gets bounded crossfades between locomotion/combat
+// states instead of pose snaps, plus speed-blended stride frequency (no
+// walk/run threshold pop at 6.2). Per-rig state lives in a WeakMap with
+// preallocated weights/pose buffers, so the hot path allocates nothing
+// and a disposed rig's state is collected with it. Missing rig parts are
+// skipped, never invented; a rig with no bodyGroup is a no-op.
+
+const BLEND_FADE_SECONDS: Readonly<Record<BlendStateId, number>> = Object.freeze({
+  idle: 0.22, walk: 0.22, run: 0.2, climb: 0.18, glide: 0.18, slide: 0.16,
+  block: 0.12, cast: 0.12, attack: 0.07, hurt: 0.08,
+});
+const STRIDE_FREQ_PROCEDURAL: Readonly<Partial<Record<BlendStateId, number>>> =
+  Object.freeze({ idle: 8.8, walk: 8.8, run: 12.5 });
+const STRIDE_FREQ_MODEL: Readonly<Partial<Record<BlendStateId, number>>> =
+  Object.freeze({ idle: 9.2, walk: 9.2, run: 12.5 });
+
+/** Dominant animation state for one frame of rig input. Vault/air poses
+ *  ride the slide/glide fades (parkour/airborne) — there is no separate
+ *  clip for them in the procedural rig. */
+export function deriveRigBlendState(anim: RigAnimInput, loco: BlendWeights): BlendStateId {
+  if (anim.hitFlashTimer > 0) return 'hurt';
+  if (anim.attackTimer > 0) return 'attack';
+  if (anim.castTimer > 0) return 'cast';
+  if (anim.isBlocking) return 'block';
+  if (anim.isSliding || anim.isVaulting) return 'slide';
+  if (anim.isClimbing || anim.isLedgeHanging) return 'climb';
+  if (anim.isGliding || !anim.isGrounded) return 'glide';
+  if (loco.run >= loco.walk && loco.run >= loco.idle) return 'run';
+  if (loco.walk >= loco.idle) return 'walk';
+  return 'idle';
+}
+
+interface RigBlendState {
+  blend: AnimationBlend;
+  weights: MutableBlendWeights;
+  loco: MutableBlendWeights;
+  /** Pose captured when the current fade was accepted (12 channels). */
+  fromPose: Float64Array;
+  active: BlendStateId | null;
+}
+
+const rigBlendStates = new WeakMap<ArticulatedCharacter, RigBlendState>();
+
+function rigBlendState(rig: ArticulatedCharacter): RigBlendState {
+  let state = rigBlendStates.get(rig);
+  if (!state) {
+    state = {
+      blend: createAnimationBlend('idle'),
+      weights: createBlendWeights('idle'),
+      loco: createBlendWeights('idle'),
+      fromPose: new Float64Array(12),
+      active: null,
+    };
+    rigBlendStates.set(rig, state);
+  }
+  return state;
+}
+
+function capturePose(rig: ArticulatedCharacter, out: Float64Array): void {
+  out[0] = rig.bodyGroup.rotation.x;
+  out[1] = rig.bodyGroup.rotation.y;
+  out[2] = rig.bodyGroup.position.y;
+  out[3] = rig.bodyGroup.position.z;
+  out[4] = rig.leftArm?.rotation.x ?? 0;
+  out[5] = rig.leftArm?.rotation.z ?? 0;
+  out[6] = rig.rightArm?.rotation.x ?? 0;
+  out[7] = rig.rightArm?.rotation.z ?? 0;
+  out[8] = rig.leftLeg?.rotation.x ?? 0;
+  out[9] = rig.rightLeg?.rotation.x ?? 0;
+  out[10] = rig.weaponAnchor?.rotation.x ?? 0;
+  out[11] = rig.weaponAnchor?.rotation.z ?? 0;
+}
+
+/** Crossfade the just-computed pose from the captured pre-transition pose.
+ *  t=1 (steady state) is a no-op; spin poses (large body-yaw delta) keep
+ *  their accumulated yaw instead of being lerped backwards. */
+function applyPoseBlend(rig: ArticulatedCharacter, from: Float64Array, t: number): void {
+  if (!(t < 0.999)) return;
+  const k = Math.max(0, t);
+  const lerp = (a: number, b: number): number => a + (b - a) * k;
+  rig.bodyGroup.rotation.x = lerp(from[0], rig.bodyGroup.rotation.x);
+  if (Math.abs(rig.bodyGroup.rotation.y - from[1]) <= 1) {
+    rig.bodyGroup.rotation.y = lerp(from[1], rig.bodyGroup.rotation.y);
+  }
+  rig.bodyGroup.position.y = lerp(from[2], rig.bodyGroup.position.y);
+  rig.bodyGroup.position.z = lerp(from[3], rig.bodyGroup.position.z);
+  if (rig.leftArm) {
+    rig.leftArm.rotation.x = lerp(from[4], rig.leftArm.rotation.x);
+    rig.leftArm.rotation.z = lerp(from[5], rig.leftArm.rotation.z);
+  }
+  if (rig.rightArm) {
+    rig.rightArm.rotation.x = lerp(from[6], rig.rightArm.rotation.x);
+    rig.rightArm.rotation.z = lerp(from[7], rig.rightArm.rotation.z);
+  }
+  if (rig.leftLeg) rig.leftLeg.rotation.x = lerp(from[8], rig.leftLeg.rotation.x);
+  if (rig.rightLeg) rig.rightLeg.rotation.x = lerp(from[9], rig.rightLeg.rotation.x);
+  if (rig.weaponAnchor) {
+    rig.weaponAnchor.rotation.x = lerp(from[10], rig.weaponAnchor.rotation.x);
+    rig.weaponAnchor.rotation.z = lerp(from[11], rig.weaponAnchor.rotation.z);
+  }
+}
+
+/** Diagnostics/test snapshot (allocates; not for the per-frame path). */
+export function rigBlendSnapshot(rig: ArticulatedCharacter): {
+  active: BlendStateId | null; weights: BlendWeights; loco: BlendWeights;
+} | null {
+  const state = rigBlendStates.get(rig);
+  if (!state) return null;
+  return { active: state.active, weights: { ...state.weights }, loco: { ...state.loco } };
+}
+
 export function animateCharacterRig(rig: ArticulatedCharacter, anim: RigAnimInput, dt: number): void {
+  // Safe fallback: a missing/partial rig never crashes the frame loop.
+  if (!rig || !rig.bodyGroup) return;
+  // Partial rigs (missing limb anchors) get inert stand-ins so pose code
+  // below can never crash on a half-built/clip-less character.
+  rig.leftArm ??= new THREE.Group();
+  rig.rightArm ??= new THREE.Group();
+  rig.leftLeg ??= new THREE.Group();
+  rig.rightLeg ??= new THREE.Group();
+  rig.weaponAnchor ??= new THREE.Group();
+  dt = Number.isFinite(dt) ? Math.min(0.25, Math.max(0, dt)) : 0;
+
+  // Blend state for this frame (preallocated per rig; see adapter above).
+  const blendState = rigBlendState(rig);
+  locomotionWeightsInto(anim.speed, blendState.loco);
+  const desired = deriveRigBlendState(anim, blendState.loco);
+  const fade = anim.reducedMotion ? 0.05 : BLEND_FADE_SECONDS[desired];
+  const accepted = blendState.blend.request(desired, fade);
+  if (accepted !== blendState.active) {
+    capturePose(rig, blendState.fromPose);
+    blendState.active = accepted;
+  }
+  blendState.blend.advanceInto(dt, blendState.weights);
+  const blendT = blendState.active ? blendState.weights[blendState.active] : 1;
+
   // Hit flash tint
   const flash = anim.hitFlashTimer > 0;
-  for (const mat of rig.hitMaterials) {
+  for (const mat of rig.hitMaterials ?? []) {
     if (mat.emissive) {
       if (flash) {
         mat.emissive.setHex(0xffffff);
@@ -734,8 +879,8 @@ export function animateCharacterRig(rig: ArticulatedCharacter, anim: RigAnimInpu
   // Cipher floating orb orbit
   if (rig.cipherOrb) {
     rig.cipherOrb.position.y = 1.32 + Math.sin(anim.elapsed * 3.2) * 0.09;
-    rig.cipherOrb.children[1].rotation.z += dt * 2.2;
-    rig.cipherOrb.children[2].rotation.y += dt * 1.8;
+    if (rig.cipherOrb.children[1]) rig.cipherOrb.children[1].rotation.z += dt * 2.2;
+    if (rig.cipherOrb.children[2]) rig.cipherOrb.children[2].rotation.y += dt * 1.8;
   }
 
   // Show/hide 3D Glider Wing Mesh
@@ -749,7 +894,7 @@ export function animateCharacterRig(rig: ArticulatedCharacter, anim: RigAnimInpu
 
   if (!rig.isProcedural) {
     const moving = anim.speed > 0.25;
-    const strideFreq = anim.speed > 6.2 ? 12.5 : 9.2;
+    const strideFreq = blendPoseValue(blendState.loco, STRIDE_FREQ_MODEL);
     const bob = anim.isClimbing
       ? Math.sin(anim.elapsed * 11) * 0.08
       : moving && anim.isGrounded && !anim.isSliding
@@ -836,11 +981,12 @@ export function animateCharacterRig(rig: ArticulatedCharacter, anim: RigAnimInpu
       const pulse = anim.castTimer > 0 ? 1.24 + Math.sin(anim.elapsed * 24) * 0.12 : 1.0;
       rig.sleeveMesh.scale.setScalar(THREE.MathUtils.damp(rig.sleeveMesh.scale.x, pulse, 16, dt));
     }
+    applyPoseBlend(rig, blendState.fromPose, blendT);
     return;
   }
 
   const moving = anim.speed > 0.2;
-  const strideFreq = anim.speed > 6.2 ? 12.5 : 8.8;
+  const strideFreq = blendPoseValue(blendState.loco, STRIDE_FREQ_PROCEDURAL);
   const strideAmp = moving ? Math.min(0.75, anim.speed * 0.1) : 0;
 
   // Reset torso posture defaults cleanly
@@ -1094,6 +1240,7 @@ export function animateCharacterRig(rig: ArticulatedCharacter, anim: RigAnimInpu
     rig.bodyGroup.rotation.y = THREE.MathUtils.damp(rig.bodyGroup.rotation.y, 0, 12, dt);
   }
   rig.bodyGroup.position.z = THREE.MathUtils.damp(rig.bodyGroup.position.z, targetLungeZ, 18, dt);
+  applyPoseBlend(rig, blendState.fromPose, blendT);
 }
 
 // --- Wardrobe cosmetics on the rig (display-only) ---
