@@ -926,18 +926,18 @@ export async function buildWorlds(
      *  builder falls back to procedural automatically. */
     body?: string;
   }[] = [
-    { id: 'npc-scout', name: 'Settlement Scout', role: 'scout', domain: 'wind', x: 5.5, z: 14.5, outfit: '#334155', skin: '#8d5524', weapon: 'procedural:bo-staff', speed: 1.9, body: 'kaykit:scout' },
+    { id: 'npc-scout', name: 'Settlement Scout', role: 'scout', domain: 'wind', x: 5.5, z: 14.5, outfit: '#334155', skin: '#8d5524', weapon: 'procedural:bo-staff', speed: 1.9, body: 'realistic:npc-operative-wind' },
     { id: 'npc-medic', name: 'Dr. Sera (Bio-Medic)', role: 'medic', domain: 'water', x: -7.5, z: 17.5, outfit: '#10b981', skin: '#c68642', weapon: 'none', speed: 1.6 },
     { id: 'npc-armorer', name: 'Armorer Kael', role: 'quartermaster', domain: 'earth', x: 7.5, z: 10.5, outfit: '#f59e0b', skin: '#5c3818', weapon: MODEL_CATALOG.weapons[2].path, speed: 1.5 },
-    { id: 'npc-sentry-w', name: 'Sanctuary West Sentry', role: 'sentry', domain: 'wind', x: -10.5, z: 8.5, outfit: '#15803d', skin: '#8d5524', weapon: MODEL_CATALOG.weapons[4].path, speed: 2.2, body: 'kaykit:vanguard' },
-    { id: 'npc-sentry-e', name: 'Sanctuary East Sentry', role: 'sentry', domain: 'wind', x: 10.5, z: 8.5, outfit: '#15803d', skin: '#8d5524', weapon: MODEL_CATALOG.weapons[4].path, speed: 2.2, body: 'kaykit:vanguard' },
+    { id: 'npc-sentry-w', name: 'Sanctuary West Sentry', role: 'sentry', domain: 'wind', x: -10.5, z: 8.5, outfit: '#15803d', skin: '#8d5524', weapon: MODEL_CATALOG.weapons[4].path, speed: 2.2, body: 'realistic:npc-operative-wind' },
+    { id: 'npc-sentry-e', name: 'Sanctuary East Sentry', role: 'sentry', domain: 'wind', x: 10.5, z: 8.5, outfit: '#15803d', skin: '#8d5524', weapon: MODEL_CATALOG.weapons[4].path, speed: 2.2, body: 'realistic:npc-operative-wind' },
     { id: 'npc-sensei', name: 'Sensei', role: 'scout', domain: 'fire', x: 7.4, z: 17.5, outfit: '#7c2d12', skin: '#d2a679', weapon: 'procedural:katana', speed: 1.4 },
     // Regional Settlement NPCs across the 5 Spoke Settlements (r ~ 75m)
-    { id: 'npc-wind-watch', name: 'Windstep Watchman', role: 'sentry', domain: 'wind', x: 5.5, z: -72, outfit: '#166534', skin: '#8d5524', weapon: MODEL_CATALOG.weapons[3].path, speed: 2.0, body: 'kaykit:scout' },
-    { id: 'npc-water-envoy', name: 'Rilldock Envoy', role: 'medic', domain: 'water', x: 67, z: -26, outfit: '#0284c7', skin: '#c68642', weapon: 'none', speed: 1.6, body: 'kaykit:signal' },
-    { id: 'npc-earth-warden', name: 'Quarry Ledger Warden', role: 'quartermaster', domain: 'earth', x: 40, z: 57, outfit: '#a16207', skin: '#5c3818', weapon: 'procedural:blunt-maul', speed: 1.5, body: 'kaykit:vanguard' },
-    { id: 'npc-fire-outrider', name: 'Ashwatch Outrider', role: 'scout', domain: 'fire', x: -40, z: 57, outfit: '#b91c1c', skin: '#8d5524', weapon: MODEL_CATALOG.weapons[1].path, speed: 2.1, body: 'kaykit:bruiser' },
-    { id: 'npc-dark-ranger', name: 'Shadecairn Ranger', role: 'sentry', domain: 'wind', x: -67, z: -26, outfit: '#312e81', skin: '#c68642', weapon: MODEL_CATALOG.weapons[4].path, speed: 2.0, body: 'kaykit:fogline-scout' },
+    { id: 'npc-wind-watch', name: 'Windstep Watchman', role: 'sentry', domain: 'wind', x: 5.5, z: -72, outfit: '#166534', skin: '#8d5524', weapon: MODEL_CATALOG.weapons[3].path, speed: 2.0, body: 'realistic:npc-operative-wind' },
+    { id: 'npc-water-envoy', name: 'Rilldock Envoy', role: 'medic', domain: 'water', x: 67, z: -26, outfit: '#0284c7', skin: '#c68642', weapon: 'none', speed: 1.6, body: 'realistic:npc-operative-water' },
+    { id: 'npc-earth-warden', name: 'Quarry Ledger Warden', role: 'quartermaster', domain: 'earth', x: 40, z: 57, outfit: '#a16207', skin: '#5c3818', weapon: 'procedural:blunt-maul', speed: 1.5, body: 'realistic:npc-operative-earth' },
+    { id: 'npc-fire-outrider', name: 'Ashwatch Outrider', role: 'scout', domain: 'fire', x: -40, z: 57, outfit: '#b91c1c', skin: '#8d5524', weapon: MODEL_CATALOG.weapons[1].path, speed: 2.1, body: 'realistic:npc-operative-fire' },
+    { id: 'npc-dark-ranger', name: 'Shadecairn Ranger', role: 'sentry', domain: 'wind', x: -67, z: -26, outfit: '#312e81', skin: '#c68642', weapon: MODEL_CATALOG.weapons[4].path, speed: 2.0, body: 'realistic:npc-civilian-m2' },
   ];
 
   // Build rigs in parallel: KayKit bodies share the loader's in-flight
@@ -955,11 +955,16 @@ export async function buildWorlds(
       cfg.colours.skin = nc.skin;
       return buildOperativeCharacter(cfg, nc.id, { weaponModel: nc.weapon });
     }
+    const realisticNpc: Record<string, string> = {
+      'npc-sensei': 'realistic:sensei',
+      'npc-medic': 'realistic:npc-civilian-f4',
+      'npc-armorer': 'realistic:npc-civilian-m4',
+    };
     return buildCharacterFromConfig({
       id: nc.id,
       name: nc.name,
       isAjaye: false,
-      bodyModel: 'procedural-ajaye',
+      bodyModel: realisticNpc[nc.id] ?? 'realistic:npc-civilian-f1',
       hairModel: 'none',
       weaponModel: nc.weapon,
       sleeveDomain: nc.domain,

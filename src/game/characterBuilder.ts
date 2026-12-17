@@ -6,6 +6,10 @@ import {
   KaykitAnimator, isKaykitHiddenNode, kaykitModelUrl, kaykitOperative,
   type KaykitAnimState,
 } from './kaykitOperatives';
+import {
+  RealisticAnimator, isRealisticBodyModel, loadRealisticCharacter,
+  type RealisticAnimState,
+} from './realisticCharacters';
 import type { EmotePose, WardrobeVisual } from './wardrobe';
 import {
   blendPoseValue, createAnimationBlend, createBlendWeights, locomotionWeightsInto,
@@ -42,6 +46,8 @@ export interface ArticulatedCharacter {
    *  drives the embedded idle/walk/run/jump/combat clips. Null/absent
    *  for procedural and local-GLB rigs, which pose procedurally. */
   kaykitAnimator?: KaykitAnimator | null;
+  /** Realistic MakeHuman cast/NPC body (realisticCharacters.ts). */
+  realisticAnimator?: RealisticAnimator | null;
 }
 
 export interface RigAnimInput {
@@ -600,18 +606,31 @@ export async function buildCharacterFromConfig(
   // other bodyModel keeps its local path. Either way a failed/timed-out
   // load falls back to the procedural rig below (offline-safe).
   const kaykit = kaykitOperative(config.bodyModel);
+  const realistic = isRealisticBodyModel(config.bodyModel)
+    ? await loadRealisticCharacter(config.bodyModel) : null;
   const modelUrl = kaykit ? kaykitModelUrl(config.bodyModel) : config.bodyModel;
-  const loadedModel = modelUrl
+  const loadedModel = realistic ? null : modelUrl
     ? await modelManager.loadWithAnimations(modelUrl, {
       tintHex: outfitTintHex,
       smoothTexture: Boolean(kaykit),
     })
     : null;
-  const loaded = loadedModel?.group ?? null;
+  const loaded = realistic?.group ?? loadedModel?.group ?? null;
   let kaykitAnimator: KaykitAnimator | null = null;
+  let realisticAnimator: RealisticAnimator | null = null;
   let leftForearmBone: THREE.Object3D | null = null;
 
-  if (loaded && loadedModel) {
+  if (loaded && (loadedModel || realistic)) {
+    if (realistic) {
+      // Realistic MakeHuman body: authored height, baked Sleeve bands
+      // already skinned to lowerarm_l; procedural bone animator.
+      const targetH = options.heightM ?? realistic.def.heightM;
+      const sc = targetH / realistic.def.heightM;
+      loaded.scale.setScalar(sc * (options.bulk ?? 1));
+      leftForearmBone = loaded.getObjectByName('lowerarm_l') ?? null;
+      realisticAnimator = new RealisticAnimator(loaded);
+      if (!realisticAnimator.hasBones) realisticAnimator = null;
+    }
     if (kaykit) {
       // Hide the baked held-prop variants (and the signal operative's
       // pointed hat) so the Sleeves weapon socket reads clean, then
@@ -637,7 +656,7 @@ export async function buildCharacterFromConfig(
       const sideSuffix = options.sleeveSide === 'right' ? 'r' : 'l';
       leftForearmBone = loaded.getObjectByName(`lowerarm${sideSuffix}`)
         ?? loaded.getObjectByName(`lowerarm.${sideSuffix}`) ?? null;
-      if (loadedModel.animations.length > 0) {
+      if (loadedModel && loadedModel.animations.length > 0) {
         kaykitAnimator = new KaykitAnimator(loaded, loadedModel.animations);
         if (!kaykitAnimator.hasClips) kaykitAnimator = null;
         else kaykitAnimator.setState(options.initialAnimState ?? 'idle', 0.01);
@@ -694,7 +713,7 @@ export async function buildCharacterFromConfig(
 
   // Attach hair GLB if selected (KayKit operatives wear their modelled
   // helmet/hood/cap — a floating hair GLB would clip through it)
-  if (!kaykit && config.hairModel && config.hairModel !== 'none' && config.hairModel !== 'procedural-curls') {
+  if (!kaykit && !realistic && config.hairModel && config.hairModel !== 'none' && config.hairModel !== 'procedural-curls') {
     const hair = await modelManager.load(config.hairModel, { tintHex: 0x18181b });
     if (hair) {
       hair.position.set(0, 1.38, 0);
@@ -718,7 +737,11 @@ export async function buildCharacterFromConfig(
   );
   const sleeveGlowLight = new THREE.PointLight(
     sleeveHex, options.sleeveGlow === false ? 0 : 0.8, 2.2);
-  if (kaykit && leftForearmBone) {
+  if (realistic && leftForearmBone) {
+    sleeveMesh.visible = false;
+    sleeveGlowLight.position.set(0, 0.1, 0.1);
+    leftForearmBone.add(sleeveGlowLight);
+  } else if (kaykit && leftForearmBone) {
     // Canon: Sleeve on the LEFT forearm only — parented to the
     // lowerarm.l bone so it tracks every clip. The forearm runs along
     // the bone's local +Y toward wrist.l (0.26 model units), so the
@@ -776,6 +799,7 @@ export async function buildCharacterFromConfig(
         outfitMaterials,
         baseOutfitColor: config.outfitColor,
         kaykitAnimator,
+        realisticAnimator,
       },
       config.weaponModel,
     );
@@ -804,6 +828,7 @@ export async function buildCharacterFromConfig(
     outfitMaterials,
     baseOutfitColor: config.outfitColor,
     kaykitAnimator,
+    realisticAnimator,
   };
 }
 
@@ -1170,7 +1195,21 @@ export function animateCharacterRig(rig: ArticulatedCharacter, anim: RigAnimInpu
       kaykit.setState(clipState, anim.reducedMotion ? 0.05 : 0.18);
       kaykit.update(dt, anim.speed);
     }
-    const bobScale = kaykit ? 0.25 : 1;
+    const realisticAnim = rig.realisticAnimator ?? null;
+    if (realisticAnim) {
+      const st: RealisticAnimState = anim.hitFlashTimer > 0 ? 'hit'
+        : anim.attackTimer > 0 ? 'attack'
+        : anim.castTimer > 0 ? 'cast'
+        : anim.isBlocking ? 'block'
+        : anim.isSliding || anim.isVaulting ? 'dodge'
+        : anim.isClimbing || anim.isLedgeHanging || anim.isGliding
+          || !anim.isGrounded ? 'jump'
+        : moving && anim.speed > 4.5 ? 'run'
+        : moving ? 'walk' : 'idle';
+      realisticAnim.setState(st);
+      realisticAnim.update(dt, anim.speed);
+    }
+    const bobScale = kaykit || realisticAnim ? 0.25 : 1;
     const bob = (anim.isClimbing
       ? Math.sin(anim.elapsed * 11) * 0.08
       : moving && anim.isGrounded && !anim.isSliding

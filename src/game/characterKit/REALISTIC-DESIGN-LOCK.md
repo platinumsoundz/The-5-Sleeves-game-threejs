@@ -42,3 +42,15 @@ MakeHuman Ajaye/Korb/Ella proof.
 Dark is Kael-only and Cipher Ajaye-only in canon; operatives are
 Wind/Water/Earth/Fire; Dark Signal/Multiverse are non-canon exceptions.
 No vampires/werewolves/witches/magicians/superheroes.
+
+## Cast + NPCs shipped (2026-12-17, platinum: "Finish the cast and npcs realistic")
+All 8 cast (Ajaye/Korb/Ella/Oscar/Reegan/Sensei/Lex/Kael), 4 domain
+operatives and 8 diverse civilians built from MakeHuman CC0 assets,
+decimated ~8-12k tris, 256px textures, Sleeve bands skinned to
+lowerarm_l (cast/operatives; civilians none). GLBs ship as base64
+text in public/characters/realistic/ (snapshot push is UTF-8-only),
+fetched lazily per character, decoded + parsed at runtime with
+procedural/KayKit fallback. Animation is a procedural bone animator
+(idle/walk/run/jump/attack/block/cast/hit) on the game_engine rig —
+no baked clips yet. Faces remain generic MakeHuman, not final
+likenesses; Ajaye freckles/custom curls/signature hoodie still owed.

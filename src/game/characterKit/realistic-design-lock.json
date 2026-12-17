@@ -65,9 +65,27 @@
     "Dark Kael-only / Cipher Ajaye-only in canon; Dark Signal/Multiverse are non-canon exceptions."
   ],
   "next": [
-    "Decimate + GLB export Ajaye/Korb/Ella, retarget animation set, wire as hero bodies with KayKit/procedural fallback",
     "Signature wardrobe (Ajaye hoodie) + freckles/face texture + custom curly hair",
-    "Extend presets to Oscar/Reegan/Sensei/Lex/Kael on same base",
     "Wardrobe/hair catalogue expansion for player creator"
-  ]
+  ],
+  "castNpcGlbPipeline": {
+    "status": "shipped 2026-12-17",
+    "characters": 20,
+    "cast": [
+      "ajaye",
+      "korb",
+      "ella",
+      "oscar",
+      "reegan",
+      "sensei",
+      "lex",
+      "kael"
+    ],
+    "operatives": 4,
+    "civilians": 8,
+    "format": "GLB base64 text, lazy fetch",
+    "path": "public/characters/realistic/",
+    "animation": "procedural bone animator",
+    "fallback": "procedural/KayKit on load failure"
+  }
 }

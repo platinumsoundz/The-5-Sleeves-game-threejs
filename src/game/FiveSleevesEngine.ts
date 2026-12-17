@@ -954,7 +954,7 @@ export class FiveSleevesEngine {
     // character profile; weapon none — his bolts are Sleeve casts).
     this.korbRig = await buildCharacterFromConfig({
       id: 'korb-companion', name: 'Korb', isAjaye: false,
-      bodyModel: 'procedural-ajaye', hairModel: 'procedural-curls',
+      bodyModel: 'realistic:korb', hairModel: 'none',
       weaponModel: 'none', sleeveDomain: 'wind',
       outfitColor: '#3f6212', skinTone: '#c68642',
     });
@@ -967,8 +967,8 @@ export class FiveSleevesEngine {
     for (const actor of this.sectorActors) {
       actor.rig = await buildCharacterFromConfig({
         id: `${actor.def.id}-companion`, name: actor.def.name,
-        isAjaye: false, bodyModel: 'procedural-ajaye',
-        hairModel: 'procedural-curls', weaponModel: 'none',
+        isAjaye: false, bodyModel: `realistic:${actor.def.id}`,
+        hairModel: 'none', weaponModel: 'none',
         sleeveDomain: actor.def.domain,
         outfitColor: actor.def.outfitColor, skinTone: actor.def.skinTone,
       });
@@ -1628,8 +1628,8 @@ export class FiveSleevesEngine {
       id: `local-p${guest.slot}-${slot.profileId}`,
       name: slot.name,
       isAjaye: false,
-      bodyModel: 'procedural-ajaye',
-      hairModel: 'procedural-curls',
+      bodyModel: `realistic:npc-operative-${slot.element}`,
+      hairModel: 'none',
       weaponModel: 'none',
       sleeveDomain: slot.element,
       outfitColor: slot.colour,
