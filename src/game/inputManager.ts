@@ -72,10 +72,25 @@ function buttonDown(gp: Gamepad, idx: number, threshold = 0.45): boolean {
  * Polls standard HTML5 Gamepad API state once per animation frame with
  * edge-triggered action detection for Story Mode, Fighting Mode, and menus.
  */
+/**
+ * L3 sprint latch (platinum 2026-12-17): clicking the left stick toggles
+ * sprint on, clicking again (or stopping) toggles it off — holding L3
+ * down while steering is awkward, so a click must be enough. Pure so the
+ * check script can drive it without a pad.
+ */
+export function nextSprintLatch(
+  latched: boolean, l3JustPressed: boolean, moving: boolean,
+): boolean {
+  if (!moving) return false;
+  return l3JustPressed ? !latched : latched;
+}
+
 export class GamepadPoller {
   private prevButtons: boolean[] = [];
   private prevStickUp = false;
   private prevPhysical: boolean[] = [];
+  private sprintLatched = false;
+  private wasMoving = false;
   private bindings: Bindings = defaultBindings();
 
   /** Player remaps (bindings.ts); physical buttons translate to the
@@ -116,6 +131,7 @@ export class GamepadPoller {
       this.prevButtons = [];
       this.prevPhysical = [];
       this.prevStickUp = false;
+      this.sprintLatched = false;
       return empty;
     }
 
@@ -193,6 +209,12 @@ export class GamepadPoller {
     const hadButtonPress = gp.buttons.some((_, i) => buttonDown(gp, i));
     const hadStickMove = Math.abs(lsX) > 0.1 || Math.abs(lsY) > 0.1 || Math.abs(rsX) > 0.1 || Math.abs(rsY) > 0.1;
 
+    const movingNow = Math.hypot(moveX, moveZ) > 0.2;
+    // Clear on the moving->stopped transition only, so clicking L3
+    // while stationary still arms sprint for the next move.
+    this.sprintLatched = nextSprintLatch(
+      this.sprintLatched, justPressed(10), movingNow || !this.wasMoving);
+    this.wasMoving = movingNow;
     this.prevButtons = curButtons;
     this.prevPhysical = gp.buttons.map((_, i) => buttonDown(gp, i));
     this.prevStickUp = stickUpNow;
@@ -206,7 +228,10 @@ export class GamepadPoller {
       camX: rsX,
       camY: rsY,
       // Held states read canonical space so sprint/guard rebinds hold.
-      sprint: Boolean(curButtons[10]) || buttonDown(gp, 6, 0.35), // L3 or LT
+      // Sprint: L3 click toggles the latch (clears when you stop), L3
+      // hold and LT hold also sprint, Shift/touch unchanged in engine.
+      sprint: this.sprintLatched
+        || Boolean(curButtons[10]) || buttonDown(gp, 6, 0.35),
       block: Boolean(curButtons[4]),                               // LB / L1
       crouch: lsY > 0.55 || dDown,
       storyActions,

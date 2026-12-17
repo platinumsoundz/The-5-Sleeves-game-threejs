@@ -55,7 +55,7 @@ export const ONBOARDING_CARDS: readonly OnboardingCard[] = Object.freeze([
     title: 'Move and look',
     body: {
       pc: 'Move with WASD or arrows, Shift to sprint. Space jumps, climbs and mantles — in mid-air it deploys the Rebind Glider. Q / C turn the camera, V changes view.',
-      pad: 'Move with the left stick, click it (L3) to sprint. A / Cross jumps and climbs; R3 glides in mid-air. The right stick looks around.',
+      pad: 'Move with the left stick, click it (L3) to toggle sprint on/off — it also stops when you stop. A / Cross jumps and climbs; R3 glides in mid-air. The right stick looks around.',
       touch: 'Move with the on-screen stick. The jump button climbs and mantles, and glides in mid-air. Drag to look around.',
     },
   },
