@@ -94,7 +94,8 @@
     "check:rig-blend-wiring": "node scripts/check-rig-blend-wiring.mjs",
     "check:lighting-rig-wiring": "node scripts/check-lighting-rig-wiring.mjs",
     "check:round28-spirit-pbr": "node scripts/check-round28-spirit-pbr.mjs",
-    "check:traverse-yard": "node scripts/check-traverse-yard.mjs"
+    "check:traverse-yard": "node scripts/check-traverse-yard.mjs",
+    "check:splitscreen-controllers": "node scripts/check-splitscreen-controllers.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.475.0",

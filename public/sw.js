@@ -8,7 +8,7 @@
 // every tab closes, or until the page posts { type: 'SKIP_WAITING' } (wire
 // that to an explicit "update ready — reload" prompt, never silently, so a
 // session is never swapped mid-game).
-const VERSION = 'v20'; // Spirit convergence spoke + PBR registry expansion (overnight round 28); v19: lighting-rig engine wiring; v18: rig animation blend wiring
+const VERSION = 'v21'; // v21: phone-controller page + local co-op splitscreen; v20: // Spirit convergence spoke + PBR registry expansion (overnight round 28); v19: lighting-rig engine wiring; v18: rig animation blend wiring
 const SHELL_CACHE = `sleeves-threejs-shell-${VERSION}`;
 const RUNTIME_CACHE = `sleeves-threejs-runtime-${VERSION}`;
 const KNOWN_CACHES = [SHELL_CACHE, RUNTIME_CACHE];
@@ -16,6 +16,7 @@ const KNOWN_CACHES = [SHELL_CACHE, RUNTIME_CACHE];
 const SHELL = [
   './',
   './index.html',
+  './controller.html',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',
@@ -102,10 +103,14 @@ self.addEventListener('fetch', (event) => {
   // falls back to the cached shell. The shell is stored under the canonical
   // index URL so query-string visits (?guildGameId=…) share one entry.
   if (request.mode === 'navigate') {
+    // Controller page keeps its own shell entry: an offline phone
+    // must not be served the game index (or vice versa).
+    const isController = url.pathname.endsWith('/controller.html');
+    const shellKey = isController ? './controller.html' : './index.html';
     event.respondWith(
       fetch(request)
-        .then((response) => put(SHELL_CACHE, './index.html', response))
-        .catch(async () => (await caches.match('./index.html')) || caches.match('./')),
+        .then((response) => put(SHELL_CACHE, shellKey, response))
+        .catch(async () => (await caches.match(shellKey)) || caches.match('./index.html') || caches.match('./')),
     );
     return;
   }

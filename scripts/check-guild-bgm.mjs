@@ -171,7 +171,10 @@ for (const referrer of [
   const h = fakeHost();
   const handle = bridge.createGuildBridge({ audio: h.fakeAudio, windowRef: h.windowRef, documentRef: h.documentRef });
   check(handle !== null && handle.parentOrigin === 'https://guild-world.vercel.app', 'exact Guild referrer installs bridge');
-  check(h.sent.length === 1 && h.sent[0].origin === 'https://guild-world.vercel.app', 'ready posted to exact parent origin');
+  check(h.sent.length === 2 && h.sent.every((entry) => entry.origin === 'https://guild-world.vercel.app'), 'ready + controllers.ready posted to exact parent origin');
+  check(h.sent[1].msg.protocol === 'guild.controllers'
+    && h.sent[1].msg.type === 'controllers.ready'
+    && h.sent[1].msg.maxPlayers === 4, 'controllers.ready envelope');
   const ready = h.sent[0].msg;
   check(ready.channel === 'guild.game' && ready.version === 1
     && ready.gameId === 'the-5-sleeves-threejs' && ready.type === 'ready', 'ready envelope is guild.game v1');
@@ -186,7 +189,7 @@ for (const referrer of [
   h.deliver({ ...h.cmd('bgm-pause'), version: 2 });
   h.deliver({ ...h.cmd('bgm-pause'), gameId: 'fighting' });
   h.deliver(null);
-  check(h.calls.length === 0 && h.sent.length === 1, 'wrong origin/source/channel/version/gameId ignored');
+  check(h.calls.length === 0 && h.sent.length === 2, 'wrong origin/source/channel/version/gameId ignored');
 
   h.deliver(h.cmd('bgm-duck', { requestId: 'req-1' }));
   let ack = h.sent.at(-1);

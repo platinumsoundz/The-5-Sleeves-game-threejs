@@ -5,11 +5,18 @@ import tailwindcss from '@tailwindcss/vite';
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
+    rollupOptions: {
+      // Phone-controller guest page ships beside the game so the
+      // pairing QR resolves on the same origin (standalone fallback;
+      // Guild-embedded sessions pair through the Guild hub instead).
+      input: {
+        main: 'index.html',
+        controller: 'controller.html',
+      },
     // No modulepreload polyfill: every target that can run React 19 /
     // Three.js (and the Capacitor Android WebView) supports
     // <link rel="modulepreload"> natively.
     modulePreload: { polyfill: false },
-    rollupOptions: {
       output: {
         // Stable vendor chunks: React/Three cache independently of game
         // code, so a gameplay-only update does not re-download the libs.

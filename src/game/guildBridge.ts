@@ -1,4 +1,10 @@
 import type { GuildBgmStateInput, GuildBgmStateSnapshot } from './audio';
+import {
+  parseGuildControllersMessage,
+  type ControllerSlotsState,
+} from './splitscreen';
+import type { PadInput } from './phonePad';
+import type { SlotIndex } from './splitscreen';
 
 /**
  * guild.game v1 host bridge (BGM, host pause/resume/exit-to-title,
@@ -43,6 +49,9 @@ export const GUILD_PARENT_ORIGIN = 'https://guild-world.vercel.app';
 export const GUILD_DEFAULT_DUCK_LEVEL = 0.25;
 
 export const GUILD_CAPABILITIES = Object.freeze({
+  controllers: true,
+  localPlayers: 4,
+  splitscreen: true,
   bgm: true,
   bgmDuck: true,
   exit: true,
@@ -135,6 +144,10 @@ export function createGuildBridge(options: {
   windowRef?: GuildBridgeWindow | null;
   documentRef?: GuildBridgeDocument | null;
   onHostCommand?: (command: GuildHostCommand) => void;
+  /** Guild lobby slots (P1-P4 profiles/colours/sources/layout). */
+  onSlotsState?: (state: ControllerSlotsState) => void;
+  /** Per-slot forwarded input (phone/gamepad owned by the Guild). */
+  onSlotInput?: (slot: SlotIndex, seq: number, input: PadInput) => void;
 }): GuildBridgeHandle | null {
   const windowRef = options.windowRef
     ?? (typeof window !== 'undefined' ? (window as unknown as GuildBridgeWindow) : null);
@@ -231,6 +244,19 @@ export function createGuildBridge(options: {
       }
       return;
     }
+    // guild.controllers: Guild-owned lobby slots + forwarded input.
+    // Same exact origin + parent-source gate as everything above.
+    const controllers = parseGuildControllersMessage(message, GUILD_GAME_ID);
+    if (controllers) {
+      if (controllers.type === 'slots.state') {
+        (options.onSlotsState ?? slotsStateHandler)?.(controllers.state);
+        send({ type: 'ack', command: 'slots.state', bgmState: currentBgmState(), requestId });
+      } else {
+        (options.onSlotInput ?? slotInputHandler)?.(
+          controllers.slot, controllers.seq, controllers.input);
+      }
+      return;
+    }
     if (
       message.channel !== GUILD_GAME_CHANNEL
       || message.gameId !== GUILD_GAME_ID
@@ -255,6 +281,14 @@ export function createGuildBridge(options: {
 
   windowRef.addEventListener('message', handleMessage);
   send({ type: 'ready', capabilities: { ...GUILD_CAPABILITIES } });
+  // guild.controllers dialect: ask the Guild hub to (re)send the
+  // P1-P4 lobby roster + current slot input.
+  try {
+    parent.postMessage({
+      protocol: 'guild.controllers', version: 1, gameId: GUILD_GAME_ID,
+      type: 'controllers.ready', maxPlayers: 4,
+    }, parentOrigin);
+  } catch { /* host gone */ }
 
   const handle: GuildBridgeHandle = {
     gameId: GUILD_GAME_ID,
@@ -281,6 +315,17 @@ export function createGuildBridge(options: {
 
 let activeBridge: GuildBridgeHandle | null = null;
 let hostCommandHandler: ((command: GuildHostCommand) => void) | null = null;
+let slotsStateHandler: ((state: ControllerSlotsState) => void) | null = null;
+let slotInputHandler: ((slot: SlotIndex, seq: number, input: PadInput) => void) | null = null;
+
+/** App registers Guild lobby slot/input handling here. */
+export function setGuildControllersHandlers(handlers: {
+  onSlotsState?: ((state: ControllerSlotsState) => void) | null;
+  onSlotInput?: ((slot: SlotIndex, seq: number, input: PadInput) => void) | null;
+}): void {
+  slotsStateHandler = handlers.onSlotsState ?? null;
+  slotInputHandler = handlers.onSlotInput ?? null;
+}
 
 /** App registers host pause/resume/exit-to-title handling here. */
 export function setGuildHostCommandHandler(

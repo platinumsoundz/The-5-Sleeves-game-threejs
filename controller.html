@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0e34">
+<title>The 5 Sleeves — Phone Controller</title>
+<meta name="description" content="Use this phone as a guest controller for local co-op in The 5 Sleeves. No account, no tokens — input only, peer to peer.">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root { color-scheme: dark; --bg:#070a24; --panel:#10164a; --ink:#f6ecd4;
+    --muted:#b9c0e8; --accent:#e8b13c; --good:#57c785; --bad:#e06c5a; --btn:#1e2a5a; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; font-family:system-ui,sans-serif; background:var(--bg); color:var(--ink);
+    min-height:100dvh; padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom)); }
+  main { max-width:640px; margin:0 auto; display:flex; flex-direction:column; gap:12px; }
+  h1 { font-size:22px; margin:4px 0 0; }
+  .sub { color:var(--muted); margin:0; font-size:14px; }
+  section { background:var(--panel); border:1px solid #2b3577; border-radius:14px; padding:12px; }
+  section h2 { font-size:15px; margin:0 0 8px; letter-spacing:.04em; text-transform:uppercase; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  label { font-size:14px; color:var(--muted); }
+  input[type="text"], textarea { background:#070a24; color:var(--ink); border:1px solid #2b3577;
+    border-radius:10px; padding:10px; font:inherit; }
+  input[type="text"] { text-transform:uppercase; letter-spacing:.2em; width:9em; text-align:center; font-weight:700; }
+  textarea { width:100%; min-height:60px; word-break:break-all; font-size:12px; }
+  button { background:var(--btn); color:var(--ink); border:1px solid #4b5aa8; border-radius:12px;
+    padding:12px 14px; font:700 15px system-ui,sans-serif; cursor:pointer; touch-action:none;
+    user-select:none; -webkit-user-select:none; min-height:48px; }
+  button:active, button.is-down { background:var(--accent); color:#241a02; }
+  button.primary { background:var(--accent); color:#241a02; }
+  button[disabled] { opacity:.45; }
+  .status { font-weight:700; }
+  .status[data-state="connected"] { color:var(--good); }
+  .status[data-state="disconnected"], .status[data-state="error"] { color:var(--bad); }
+  .sticks { display:flex; justify-content:space-between; gap:12px; }
+  .stick { position:relative; width:min(38vw,170px); aspect-ratio:1; border-radius:50%;
+    background:rgba(255,255,255,.06); border:2px solid #2b3577; touch-action:none; }
+  .stick .nub { position:absolute; left:50%; top:50%; width:44%; aspect-ratio:1; border-radius:50%;
+    background:var(--btn); border:2px solid #4b5aa8; transform:translate(-50%,-50%); pointer-events:none; }
+  .stick .cap { position:absolute; inset:auto 0 -22px; text-align:center; font-size:12px; color:var(--muted); }
+  .pad { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-top:26px; }
+  .pad button { min-height:64px; font-size:15px; }
+  .qr-code { width:min(220px,70vw); height:auto; display:block; margin:8px auto; border-radius:8px; }
+  .note { color:var(--muted); font-size:13px; margin:6px 0 0; }
+  .hidden { display:none !important; }
+  video { width:100%; border-radius:12px; }
+  @media (prefers-reduced-motion: reduce) { * { transition:none !important; animation:none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>📱 The 5 Sleeves — Phone Controller</h1>
+    <p class="sub">Guest controller for local co-op splitscreen — no account, no tokens,
+      nothing to spend or unlock. Your phone sends sticks/buttons only, directly to the
+      game (peer to peer, no server).</p>
+  </header>
+
+  <section aria-labelledby="pairHeading">
+    <h2 id="pairHeading">1 · Pair</h2>
+    <div class="row">
+      <label for="roomInput">Room code</label>
+      <input id="roomInput" type="text" maxlength="6" autocomplete="off"
+        autocapitalize="characters" placeholder="ABC123">
+    </div>
+    <p class="status" id="status" data-state="idle" role="status" aria-live="polite">Not connected.</p>
+    <div class="row">
+      <button id="sameDeviceButton" type="button">Connect on this device</button>
+      <button id="disconnectButton" type="button" disabled>Disconnect</button>
+    </div>
+    <p class="note">Same device = the game (or Guild) is open in another tab/window here.
+      Different device: use the session code below.</p>
+    <details id="webrtcDetails">
+      <summary>Different device — session code</summary>
+      <p class="note">Paste (or scan) the host offer code from the game/Guild screen.
+        This phone makes an answer code — show its QR to the host camera or copy it back.</p>
+      <textarea id="offerInput" placeholder="SL1.… offer code from the host screen"
+        aria-label="Host offer code"></textarea>
+      <div class="row">
+        <button id="answerButton" type="button" class="primary">Make answer code</button>
+        <button id="scanButton" type="button">Scan host QR</button>
+      </div>
+      <video id="scanVideo" class="hidden" playsinline muted></video>
+      <div id="answerBox" class="hidden">
+        <div id="answerQr" aria-label="Answer QR code"></div>
+        <textarea id="answerOutput" readonly aria-label="Your answer code"></textarea>
+        <div class="row"><button id="copyAnswerButton" type="button">Copy answer code</button></div>
+        <p class="note">Waiting for the host to accept… keep this page open.</p>
+      </div>
+    </details>
+  </section>
+
+  <section aria-labelledby="playHeading">
+    <h2 id="playHeading">2 · Play</h2>
+    <div class="sticks">
+      <div class="stick" id="moveStick" role="application" aria-label="Move stick">
+        <div class="nub"></div><span class="cap">MOVE</span>
+      </div>
+      <div class="stick" id="camStick" role="application" aria-label="Camera stick">
+        <div class="nub"></div><span class="cap">CAMERA</span>
+      </div>
+    </div>
+    <div class="pad">
+      <button type="button" data-hold="jump">JUMP</button>
+      <button type="button" data-hold="attack">ATTACK</button>
+      <button type="button" data-hold="cast">CAST</button>
+      <button type="button" data-hold="dash">DASH</button>
+      <button type="button" data-hold="block">BLOCK</button>
+      <button type="button" data-hold="sprint">SPRINT</button>
+      <button type="button" data-hold="interact">USE</button>
+      <button type="button" data-hold="pause">PAUSE</button>
+    </div>
+    <p class="note">If this phone disconnects, the game pauses and holds your
+      viewport — reconnect with the same room code to rejoin.</p>
+  </section>
+</main>
+<script type="module" src="/src/controller.ts"></script>
+</body>
+</html>

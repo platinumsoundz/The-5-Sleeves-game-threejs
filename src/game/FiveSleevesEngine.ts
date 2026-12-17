@@ -253,6 +253,16 @@ import {
 import {
   resolveShaftCamera, shaftColliders, towerShaftAt,
 } from './towerCamera';
+import {
+  neutralPadInput, padButtonEdges, type PadInput,
+} from './phonePad';
+import {
+  DEFAULT_SLOTS, P2_ATTACK_DAMAGE, P2_CAST_DAMAGE, P2_CAST_ENERGY_COST,
+  SLOT_ELEMENT_COLOURS, activeGuestCount, activeGuests, awaitingRejoinSlots,
+  freshP2Vitals, glViewport, localPlayerCount, sanitiseSlotsState,
+  splitActive, splitGeometry, splitQuality, tickP2Vitals,
+  type ControllerSlotsState, type P2Vitals, type SlotIndex, type SplitGeometry,
+} from './splitscreen';
 
 interface Projectile {
   mesh: THREE.Group;
@@ -300,6 +310,41 @@ export interface EngineCallbacks {
   onGamepadActivity?: (name: string) => void;
   /** Fired on Gamepad Start/Select presses. */
   onGamepadUiAction?: (action: 'pause' | 'map') => void;
+  /** Local co-op slot state + guest vitals for per-player HUD. */
+  onLocalCoopChange?: (view: LocalCoopView) => void;
+  /** A guest dropped mid-session: App pauses for rejoin/drop. */
+  onLocalCoopDisconnect?: (slots: SlotIndex[]) => void;
+}
+
+export interface LocalCoopGuestView extends P2Vitals {
+  slot: SlotIndex;
+  x: number; z: number;
+  connected: boolean;
+  awaitingRejoin: boolean;
+}
+
+export interface LocalCoopView {
+  state: ControllerSlotsState;
+  split: boolean;
+  layout: 'side-by-side' | 'top-bottom' | 'trio' | 'quadrant' | null;
+  guests: LocalCoopGuestView[];
+  awaiting: SlotIndex[];
+}
+
+interface GuestOperative {
+  slot: SlotIndex;
+  controller: ThirdPersonPlayerController;
+  camera: THREE.PerspectiveCamera;
+  rig: ArticulatedCharacter | null;
+  rigKey: string;
+  shadow: THREE.Mesh | null;
+  input: PadInput;
+  prevInput: PadInput;
+  vitals: P2Vitals;
+  attackTimer: number; castTimer: number;
+  attackCooldown: number; castCooldown: number; dashCooldown: number;
+  hitFlash: number;
+  spawned: boolean;
 }
 
 const _vec3A = new THREE.Vector3();
@@ -353,6 +398,17 @@ export class FiveSleevesEngine {
   private shaftColliderCache = new Map<
     string, ReturnType<typeof shaftColliders>>();
   private controller = new ThirdPersonPlayerController();
+  // Local co-op / splitscreen (splitscreen.ts): Guild owns slots when
+  // embedded (guild.controllers bridge); standalone pairing panel is
+  // the fallback. P2 is a second operative in the same world with its
+  // own controller, camera, rig and vitals — P1 sim/save untouched.
+  private slotsState: ControllerSlotsState = sanitiseSlotsState(DEFAULT_SLOTS);
+  private guests = new Map<SlotIndex, GuestOperative>();
+  private p1GuildInput: PadInput = neutralPadInput();
+  private p1GuildPrevInput: PadInput = neutralPadInput();
+  private coopSyncTimer = 0;
+  private splitGeometryCache: SplitGeometry | null = null;
+  private splitPlayerCount = 1;
   private weather: WeatherKind = 'clear';
   private autoWeatherCycle = true;
   private weatherCycleTimer = 75;
@@ -1041,8 +1097,11 @@ export class FiveSleevesEngine {
   }
 
   private applyPixelRatio(w: number, h: number): void {
+    const splitFactor = this.splitRendering()
+      ? splitQuality(this.fpsSettings.quality, 1024,
+          localPlayerCount(this.slotsState)).pixelRatioFactor : 1;
     const ratio = effectivePixelRatio(this.fpsSettings, window.devicePixelRatio || 1,
-      w, h, this.frameGovernor.scale);
+      w, h, this.frameGovernor.scale) * splitFactor;
     this.renderer.setPixelRatio(this.isSoftwareGl ? Math.min(1, ratio) : ratio);
     this.postPipeline?.setGovernorScale(this.frameGovernor.scale);
     this.postPipeline?.setSize(w, h, this.renderer.getPixelRatio());
@@ -1083,6 +1142,12 @@ export class FiveSleevesEngine {
       if (this.camera.far !== far) {
         this.camera.far = far;
         this.camera.updateProjectionMatrix();
+      }
+      for (const guest of this.guests.values()) {
+        if (guest.camera.far !== far) {
+          guest.camera.far = far;
+          guest.camera.updateProjectionMatrix();
+        }
       }
     }
     if (capChanged) {
@@ -1192,12 +1257,485 @@ export class FiveSleevesEngine {
     }
   }
 
+  /** Splitscreen renders only in story free-roam with a guest present. */
+  private splitRendering(): boolean {
+    return this.mode === 'story' && splitActive(this.slotsState);
+  }
+
+  private guestFor(slot: SlotIndex): GuestOperative {
+    let guest = this.guests.get(slot);
+    if (!guest) {
+      const camera = new THREE.PerspectiveCamera(
+        60, 1, 0.1, this.camera.far);
+      camera.position.set(slot * 2, 5.5, 24);
+      guest = {
+        slot,
+        controller: new ThirdPersonPlayerController(),
+        camera,
+        rig: null, rigKey: '', shadow: null,
+        input: neutralPadInput(), prevInput: neutralPadInput(),
+        vitals: freshP2Vitals(),
+        attackTimer: 0, castTimer: 0, attackCooldown: 0,
+        castCooldown: 0, dashCooldown: 0, hitFlash: 0,
+        spawned: false,
+      };
+      this.guests.set(slot, guest);
+    }
+    return guest;
+  }
+
+  /** Guests occupying viewports, in slot order. */
+  private activeGuestList(): GuestOperative[] {
+    return activeGuests(this.slotsState).map((slot) => this.guestFor(slot.slot));
+  }
+
   private renderFrame(elapsedSeconds: number): void {
+    if (this.splitRendering()) {
+      // Scissored viewports (2P halves, 3-4P quadrants), post off
+      // (single-camera pipeline), sky dome follows each camera.
+      // Quality/pixel-ratio stepped down in setSlotsState/applyPixelRatio.
+      const w = this.container.clientWidth || window.innerWidth;
+      const h = this.container.clientHeight || window.innerHeight;
+      const guests = this.activeGuestList();
+      const geometry = splitGeometry(
+        w, h, this.slotsState.layout, 4, 1 + guests.length);
+      this.splitGeometryCache = geometry;
+      const ratio = this.renderer.getPixelRatio();
+      const cameras = [this.camera, ...guests.map((guest) => guest.camera)];
+      this.renderer.setScissorTest(true);
+      this.renderer.setClearColor(0x05070f, 1);
+      this.renderer.clear(true, true);
+      geometry.viewports.forEach((viewport, index) => {
+        const cam = cameras[index];
+        if (!cam) return;
+        cam.aspect = viewport.aspect;
+        cam.updateProjectionMatrix();
+        const gl = glViewport(viewport, h, ratio);
+        this.renderer.setViewport(gl.x, gl.y, gl.width, gl.height);
+        this.renderer.setScissor(gl.x, gl.y, gl.width, gl.height);
+        if (this.world) this.world.skyDome.position.copy(cam.position);
+        this.renderer.render(this.scene, cam);
+      });
+      this.renderer.setScissorTest(false);
+      this.renderer.setViewport(0, 0, Math.round(w * ratio), Math.round(h * ratio));
+      if (this.world) this.world.skyDome.position.copy(this.camera.position);
+      return;
+    }
+    this.splitGeometryCache = null;
     if (this.postPipeline) {
       this.postPipeline.render(this.scene, this.camera, elapsedSeconds);
     } else {
       this.renderer.render(this.scene, this.camera);
     }
+  }
+
+  /* ---------------- Local co-op slots / guests ----------------------- */
+
+  public getSlotsState(): ControllerSlotsState {
+    return sanitiseSlotsState(this.slotsState);
+  }
+
+  public localCoopView(): LocalCoopView {
+    const split = this.splitRendering();
+    return {
+      state: this.getSlotsState(),
+      split,
+      layout: split
+        ? (this.splitGeometryCache?.layout
+          ?? splitGeometry(
+            this.container.clientWidth || window.innerWidth,
+            this.container.clientHeight || window.innerHeight,
+            this.slotsState.layout, 4, localPlayerCount(this.slotsState)).layout)
+        : null,
+      guests: this.slotsState.slots.slice(1).map((slot) => {
+        const guest = this.guests.get(slot.slot);
+        return {
+          slot: slot.slot,
+          ...(guest ? guest.vitals : freshP2Vitals()),
+          x: guest?.controller.position.x ?? 0,
+          z: guest?.controller.position.z ?? 0,
+          connected: slot.connected,
+          awaitingRejoin: slot.awaitingRejoin,
+        };
+      }),
+      awaiting: awaitingRejoinSlots(this.slotsState),
+    };
+  }
+
+  private emitLocalCoop(): void {
+    this.callbacks.onLocalCoopChange?.(this.localCoopView());
+  }
+
+  /**
+   * Apply slot state from the Guild hub (guild.controllers) or the
+   * standalone pairing panel. Spawns guest operatives, rebuilds rigs
+   * when profile/colour/element changes, steps quality down while
+   * split, and raises the disconnect pause when a guest drops.
+   */
+  public setSlotsState(next: ControllerSlotsState): void {
+    const wasSplit = this.splitRendering();
+    const prevAwaiting = new Set(awaitingRejoinSlots(this.slotsState));
+    this.slotsState = sanitiseSlotsState(next);
+    for (const slot of this.slotsState.slots.slice(1)) {
+      const guest = this.guestFor(slot.slot);
+      if (!slot.connected) {
+        // Disconnect/drop neutralises immediately: no stale movement.
+        guest.input = neutralPadInput();
+        guest.prevInput = neutralPadInput();
+      }
+      const present = slot.connected || slot.awaitingRejoin;
+      if (present && !guest.spawned) this.spawnGuest(guest);
+      if (guest.rig) guest.rig.root.visible = present && this.mode === 'story';
+      if (guest.shadow) guest.shadow.visible = present && this.mode === 'story';
+      const rigKey = `${slot.profileId}|${slot.colour}|${slot.element}`;
+      if (present && rigKey !== guest.rigKey) {
+        guest.rigKey = rigKey;
+        void this.rebuildGuestRig(guest);
+      }
+    }
+    const nowAwaiting = awaitingRejoinSlots(this.slotsState);
+    const newlyAwaiting = nowAwaiting.filter((slot) => !prevAwaiting.has(slot));
+    if (newlyAwaiting.length && this.mode === 'story') {
+      // Disconnect pause: App freezes the sim and shows rejoin/drop.
+      this.callbacks.onLocalCoopDisconnect?.(newlyAwaiting);
+    }
+    const nowSplit = this.splitRendering();
+    if (wasSplit !== nowSplit
+      || (nowSplit && localPlayerCount(this.slotsState) !== this.splitPlayerCount)) {
+      this.splitPlayerCount = localPlayerCount(this.slotsState);
+      const shadowSize = nowSplit
+        ? splitQuality(this.fpsSettings.quality, 1024, this.splitPlayerCount).shadowMapSize
+        : 1024;
+      if (this.keyLight.shadow.mapSize.x !== shadowSize) {
+        this.keyLight.shadow.mapSize.set(shadowSize, shadowSize);
+        if (this.keyLight.shadow.map) {
+          this.keyLight.shadow.map.dispose();
+          this.keyLight.shadow.map = null;
+        }
+      }
+      this.applyPixelRatio(
+        this.container.clientWidth || window.innerWidth,
+        this.container.clientHeight || window.innerHeight);
+      this.onResize();
+    }
+    this.emitLocalCoop();
+  }
+
+  /** Per-slot input from Guild bridge / standalone phone / keyboard. */
+  public setSlotInput(slot: SlotIndex, input: PadInput): void {
+    if (slot === 1) {
+      this.p1GuildInput = input;
+      return;
+    }
+    const slotState = this.slotsState.slots[slot - 1];
+    if (!slotState?.connected) return;
+    this.guestFor(slot).input = input;
+  }
+
+  /** Standalone fallback: panel owns pairing, engine owns the sim. */
+  public setStandaloneGuest(
+    slot: SlotIndex, connected: boolean,
+    source: 'phone' | 'keyboard-p2' | 'gamepad' | 'none',
+    profile?: {
+      name?: string; colour?: string;
+      element?: ControllerSlotsState['slots'][1]['element'];
+    },
+    awaitingRejoin = false,
+  ): void {
+    if (slot === 1) return;
+    const next = this.getSlotsState();
+    next.gamepadOwner = 'game';
+    next.slots[slot - 1] = {
+      ...next.slots[slot - 1],
+      ...(profile?.name ? { name: profile.name } : {}),
+      ...(profile?.colour ? { colour: profile.colour } : {}),
+      ...(profile?.element ? { element: profile.element } : {}),
+      source: connected || awaitingRejoin ? source : 'none',
+      connected,
+      awaitingRejoin: awaitingRejoin && !connected,
+    };
+    next.splitscreen = activeGuestCount(next) > 0;
+    this.setSlotsState(next);
+  }
+
+  public setStandaloneP2(
+    connected: boolean, source: 'phone' | 'keyboard-p2' | 'none',
+    profile?: {
+      name?: string; colour?: string;
+      element?: ControllerSlotsState['slots'][1]['element'];
+    },
+  ): void {
+    this.setStandaloneGuest(2, connected, source, profile);
+  }
+
+  public setSplitLayout(layout: ControllerSlotsState['layout']): void {
+    const next = this.getSlotsState();
+    next.layout = layout;
+    this.setSlotsState(next);
+  }
+
+  private spawnGuest(guest: GuestOperative): void {
+    const p1 = this.controller.position;
+    // Fan guests out beside/behind P1 so quadrants start readable.
+    const offsets: Record<number, [number, number]> = {
+      2: [2.2, 0], 3: [-2.2, 0], 4: [0, 2.6],
+    };
+    const [ox, oz] = offsets[guest.slot] ?? [2.2, 0];
+    const cos = Math.cos(this.controller.yaw);
+    const sin = Math.sin(this.controller.yaw);
+    guest.controller.reset(
+      p1.x + ox * cos + oz * sin, p1.y, p1.z - ox * sin + oz * cos,
+      this.controller.yaw);
+    guest.controller.cameraYaw = this.controller.cameraYaw;
+    guest.controller.cameraPitch = this.controller.cameraPitch;
+    guest.vitals = freshP2Vitals();
+    guest.spawned = true;
+    const slot = this.slotsState.slots[guest.slot - 1];
+    this.callbacks.onCipherComms('REBIND',
+      `${slot.name} joined locally as P${guest.slot} — splitscreen operative ready.`);
+  }
+
+  private async rebuildGuestRig(guest: GuestOperative): Promise<void> {
+    const slot = this.slotsState.slots[guest.slot - 1];
+    const rig = await buildCharacterFromConfig({
+      id: `local-p${guest.slot}-${slot.profileId}`,
+      name: slot.name,
+      isAjaye: false,
+      bodyModel: 'procedural-ajaye',
+      hairModel: 'procedural-curls',
+      weaponModel: 'none',
+      sleeveDomain: slot.element,
+      outfitColor: slot.colour,
+      skinTone: '#c68642',
+    });
+    if (this.disposed) return;
+    if (guest.rig) this.scene.remove(guest.rig.root);
+    guest.rig = rig;
+    rig.root.position.copy(guest.controller.position);
+    const present = slot.connected || slot.awaitingRejoin;
+    rig.root.visible = present && this.mode === 'story';
+    this.scene.add(rig.root);
+    if (!guest.shadow) {
+      guest.shadow = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.15, 1.15),
+        new THREE.MeshBasicMaterial({
+          map: createContactShadowTexture(), transparent: true, depthWrite: false,
+        }),
+      );
+      guest.shadow.rotation.x = -Math.PI / 2;
+      this.scene.add(guest.shadow);
+    }
+    // Slot-colour ground ring so each viewport owner is readable.
+    guest.shadow.material = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(slot.colour), transparent: true, opacity: 0.35,
+      depthWrite: false,
+    });
+  }
+
+  private updateGuests(dt: number, elapsed: number): void {
+    if (!this.world) return;
+    for (const slot of this.slotsState.slots.slice(1)) {
+      if (!slot.connected) continue;
+      this.updateGuest(this.guestFor(slot.slot), dt, elapsed);
+    }
+    this.coopSyncTimer += dt;
+    if (this.coopSyncTimer >= 0.12 && activeGuestCount(this.slotsState) > 0) {
+      this.coopSyncTimer = 0;
+      this.emitLocalCoop();
+    }
+  }
+
+  /**
+   * One guest's sim tick (story only): camera-relative move via its
+   * own ThirdPersonPlayerController (same parkour/colliders as P1),
+   * jump/dash/attack/cast/block/sprint/interact, vitals, rig anim,
+   * third-person camera with the same collision rule as P1. Enemies
+   * keep targeting P1 (host-authoritative story); guest damage goes
+   * through the shared damageEnemy path.
+   */
+  private updateGuest(guest: GuestOperative, dt: number, elapsed: number): void {
+    if (!this.world) return;
+    const slot = this.slotsState.slots[guest.slot - 1];
+    if (!guest.spawned) this.spawnGuest(guest);
+    let input = guest.input;
+    if (slot.source === 'keyboard-p2') {
+      const kb = neutralPadInput();
+      kb.axes.moveX = (this.keys['KeyL'] ? 1 : 0) - (this.keys['KeyJ'] ? 1 : 0);
+      kb.axes.moveY = (this.keys['KeyK'] ? 1 : 0) - (this.keys['KeyI'] ? 1 : 0);
+      kb.axes.camX = (this.keys['KeyO'] ? 1 : 0) - (this.keys['KeyU'] ? 1 : 0);
+      // Numpad actions (fighting local-2P precedent); IJKL/UO are
+      // suppressed for P1 while a keyboard guest is active (onKeyDown).
+      kb.buttons.jump = Boolean(this.keys['Numpad0']);
+      kb.buttons.attack = Boolean(this.keys['Numpad1']);
+      kb.buttons.cast = Boolean(this.keys['Numpad2']);
+      kb.buttons.dash = Boolean(this.keys['Numpad3']);
+      kb.buttons.sprint = Boolean(this.keys['ShiftRight']);
+      kb.buttons.block = Boolean(this.keys['NumpadEnter']);
+      kb.buttons.interact = Boolean(this.keys['Numpad5']);
+      input = kb;
+      guest.input = kb;
+    }
+    const edges = padButtonEdges(input, guest.prevInput);
+    guest.prevInput = input;
+    const ctrl = guest.controller;
+
+    if (Math.abs(input.axes.camX) > 0.05) {
+      ctrl.cameraYaw -= input.axes.camX * dt * 2.5 * ctrl.cameraSensitivity;
+    }
+    if (Math.abs(input.axes.camY) > 0.05) {
+      ctrl.cameraPitch = THREE.MathUtils.clamp(
+        ctrl.cameraPitch + input.axes.camY * dt * 1.7 * ctrl.cameraSensitivity,
+        -0.25, 1.05);
+    }
+    const sprinting = input.buttons.sprint && guest.vitals.stamina > 1
+      && Math.hypot(input.axes.moveX, input.axes.moveY) > 0.2;
+    guest.vitals = tickP2Vitals(guest.vitals, dt, sprinting);
+    ctrl.movementSpeed = 5.5;
+    ctrl.sprintSpeed = 8.8;
+    ctrl.update(
+      dt,
+      {
+        moveX: input.axes.moveX,
+        // Pad moveY is screen-space (up = -1); controller wants forward +.
+        moveZ: -input.axes.moveY,
+        jumpPressed: edges.includes('jump'),
+        sprint: sprinting,
+        moveMagnitude: Math.min(1, Math.hypot(input.axes.moveX, input.axes.moveY)),
+      },
+      resolveTerrainFloorY,
+      this.world.colliders,
+      142,
+    );
+    guest.attackCooldown = Math.max(0, guest.attackCooldown - dt);
+    guest.castCooldown = Math.max(0, guest.castCooldown - dt);
+    guest.dashCooldown = Math.max(0, guest.dashCooldown - dt);
+    guest.attackTimer = Math.max(0, guest.attackTimer - dt);
+    guest.castTimer = Math.max(0, guest.castTimer - dt);
+    guest.hitFlash = Math.max(0, guest.hitFlash - dt);
+
+    const pos = ctrl.position;
+    const yaw = ctrl.yaw;
+    const fx = Math.sin(yaw); const fz = Math.cos(yaw);
+    const colourHex = new THREE.Color(slot.colour).getHex();
+    const elementHex = new THREE.Color(SLOT_ELEMENT_COLOURS[slot.element]).getHex();
+    if (edges.includes('dash') && guest.dashCooldown <= 0) {
+      guest.dashCooldown = 0.9;
+      ctrl.triggerDash(fx, fz, 16, 0.16);
+      this.spawnSparks(pos.clone().setY(pos.y + 0.9), colourHex, 10);
+    }
+    if (edges.includes('attack') && guest.attackCooldown <= 0) {
+      guest.attackCooldown = 0.42;
+      guest.attackTimer = 0.32;
+      let best: WorldHandles['enemies'][number] | null = null;
+      let bestDist = 2.6;
+      for (const enemy of this.world.enemies) {
+        if (!enemy.alive) continue;
+        const dx = enemy.position.x - pos.x;
+        const dz = enemy.position.z - pos.z;
+        const dist = Math.hypot(dx, dz);
+        const facing = dist < 0.01 || (dx * fx + dz * fz) / dist > 0.35;
+        if (facing && dist < bestDist) { best = enemy; bestDist = dist; }
+      }
+      if (best) {
+        this.damageEnemy(best, P2_ATTACK_DAMAGE, elementHex);
+      } else {
+        this.spawnSparks(
+          new THREE.Vector3(pos.x + fx * 1.2, pos.y + 1.1, pos.z + fz * 1.2),
+          colourHex, 5);
+      }
+    }
+    if (edges.includes('cast') && guest.castCooldown <= 0
+      && guest.vitals.energy >= P2_CAST_ENERGY_COST) {
+      guest.castCooldown = 0.8;
+      guest.castTimer = 0.4;
+      guest.vitals = {
+        ...guest.vitals,
+        energy: guest.vitals.energy - P2_CAST_ENERGY_COST,
+      };
+      const mesh = new THREE.Group();
+      const core = new THREE.Mesh(
+        new THREE.SphereGeometry(0.16, 12, 10),
+        new THREE.MeshStandardMaterial({
+          color: elementHex, emissive: elementHex, emissiveIntensity: 1.4,
+        }),
+      );
+      mesh.add(core);
+      mesh.position.set(pos.x + fx * 0.9, pos.y + 1.35, pos.z + fz * 0.9);
+      this.scene.add(mesh);
+      this.projectiles.push({
+        mesh,
+        velocity: new THREE.Vector3(fx * 22, 0.5, fz * 22),
+        life: 1.6,
+        damage: P2_CAST_DAMAGE,
+        domain: slot.element,
+        fromPlayer: true,
+        owner: 'p2',
+      });
+    }
+    if (edges.includes('interact')) {
+      // Guest interact: heal pulse for P1 when close, else a labelled
+      // ping at the guest so the button always does something real.
+      const p1Dist = Math.hypot(
+        this.controller.position.x - pos.x, this.controller.position.z - pos.z);
+      if (p1Dist < 3.5 && this.stats.hp < this.stats.maxHp) {
+        this.stats.hp = Math.min(this.stats.maxHp, this.stats.hp + 20);
+        this.spawnSparks(
+          this.controller.position.clone().setY(this.controller.position.y + 1.2),
+          colourHex, 14);
+        this.emitDamageNumber(
+          this.controller.position.clone().setY(this.controller.position.y + 2),
+          `${slot.name} +20 HP`, slot.colour);
+        this.callbacks.onStatsChange({ ...this.stats });
+      } else {
+        this.spawnSparks(pos.clone().setY(pos.y + 1.6), colourHex, 8);
+        this.emitDamageNumber(pos.clone().setY(pos.y + 2.1), slot.name, slot.colour);
+      }
+    }
+    if (edges.includes('pause') || edges.includes('start')) {
+      this.callbacks.onGamepadUiAction?.('pause');
+    }
+
+    if (guest.rig) {
+      guest.rig.root.visible = this.mode === 'story';
+      guest.rig.root.position.copy(pos);
+      guest.rig.root.rotation.y = yaw;
+      animateCharacterRig(guest.rig, {
+        speed: Math.hypot(ctrl.velocity.x, ctrl.velocity.z),
+        isGrounded: ctrl.isGrounded,
+        isWallRunning: ctrl.gluedToWall,
+        isClimbing: ctrl.isClimbing,
+        isLedgeHanging: ctrl.isLedgeHanging,
+        isGliding: ctrl.isGliding,
+        isSliding: ctrl.isSliding,
+        isVaulting: ctrl.vaultTimer > 0,
+        wallSide: ctrl.wallSide,
+        attackTimer: guest.attackTimer,
+        castTimer: guest.castTimer,
+        comboStep: 1,
+        comboStyle: 'unarmed',
+        isBlocking: input.buttons.block,
+        hitFlashTimer: guest.hitFlash,
+        elapsed,
+        reducedMotion: this.atmosphereReducedMotion,
+      }, dt);
+    }
+    if (guest.shadow) {
+      guest.shadow.visible = this.mode === 'story';
+      const groundY = resolveTerrainFloorY(pos.x, pos.z);
+      guest.shadow.position.set(pos.x, groundY + 0.04, pos.z);
+    }
+    const dist = ctrl.cameraDistance;
+    const camX = pos.x + Math.sin(ctrl.cameraYaw) * Math.cos(ctrl.cameraPitch) * dist;
+    const camY = pos.y + 1.6 + Math.sin(ctrl.cameraPitch) * dist;
+    const camZ = pos.z + Math.cos(ctrl.cameraYaw) * Math.cos(ctrl.cameraPitch) * dist;
+    const head = { x: pos.x, y: pos.y + 1.32, z: pos.z };
+    const safe = collideCamera(head, {
+      x: camX, y: Math.max(groundHeightAt(camX, camZ) + 0.6, camY), z: camZ,
+    }, this.world.colliders);
+    guest.camera.position.x = THREE.MathUtils.damp(guest.camera.position.x, safe.x, 12, dt);
+    guest.camera.position.y = THREE.MathUtils.damp(guest.camera.position.y, safe.y, 12, dt);
+    guest.camera.position.z = THREE.MathUtils.damp(guest.camera.position.z, safe.z, 12, dt);
+    guest.camera.lookAt(pos.x, pos.y + 1.32, pos.z);
   }
 
   /**
@@ -3414,6 +3952,17 @@ export class FiveSleevesEngine {
         (nextMode === 'story' && this.stats.cameraMode !== 'first-person');
     }
     this.playerShadow.visible = nextMode === 'menu' || nextMode === 'story';
+    for (const slot of this.slotsState.slots.slice(1)) {
+      const guest = this.guests.get(slot.slot);
+      const present = slot.connected || slot.awaitingRejoin;
+      if (guest?.rig) guest.rig.root.visible = nextMode === 'story' && present;
+      if (guest?.shadow) guest.shadow.visible = nextMode === 'story' && present;
+    }
+    if (nextMode !== 'story') {
+      for (const guest of this.guests.values()) guest.input = neutralPadInput();
+      this.p1GuildInput = neutralPadInput();
+    }
+    this.emitLocalCoop();
     this.cipherCompanionOrb.visible = nextMode === 'story' && this.stats.towerStabilized; // Cipher appears only after the first tower
     this.customPreviewGroup.visible = nextMode === 'customizer';
 
@@ -3445,6 +3994,8 @@ export class FiveSleevesEngine {
       this.pauseStartedMs = performance.now();
       this.keys = {};
       this.clearTouchInput();
+      for (const guest of this.guests.values()) guest.input = neutralPadInput();
+      this.p1GuildInput = neutralPadInput();
       this.isDraggingCamera = false;
     } else {
       this.elapsedOffsetSec += (performance.now() - this.pauseStartedMs) / 1000;
@@ -4271,6 +4822,12 @@ export class FiveSleevesEngine {
     if (code === null) return; // canonical key rebound away: really off
     this.keys[code] = true;
     if (code === 'Semicolon') this.noteGuardInput();
+    // Keyboard guest owns IJKL/UO in story: P1 actions on those keys
+    // are suppressed so one keyboard can drive two operatives.
+    const keyboardGuest = this.mode === 'story' && this.slotsState.slots
+      .some((slot) => slot.connected && slot.source === 'keyboard-p2');
+    if (keyboardGuest
+      && ['KeyI', 'KeyJ', 'KeyK', 'KeyL', 'KeyU', 'KeyO'].includes(code)) return;
 
     if (this.mode === 'story') {
       if (code === 'Space') this.jumpQueued = true;
@@ -6632,11 +7189,20 @@ export class FiveSleevesEngine {
 
     const keyX = (this.keys['KeyD'] || this.keys['ArrowRight'] ? 1 : 0) - (this.keys['KeyA'] || this.keys['ArrowLeft'] ? 1 : 0);
     const keyZ = (this.keys['KeyW'] || this.keys['ArrowUp'] ? 1 : 0) - (this.keys['KeyS'] || this.keys['ArrowDown'] ? 1 : 0);
-    const gp = this.gamepadFrame;
-    const moveX = THREE.MathUtils.clamp(keyX + this.touchMove.x + gp.moveX, -1, 1);
-    const moveZ = THREE.MathUtils.clamp(keyZ + this.touchMove.z + gp.moveZ, -1, 1);
+    // Guild owns physical gamepads while embedded: it forwards the
+    // assigned pad per slot, so the local poller must not also drive
+    // P1 (double-input). Guild P1 snapshot merges as an extra source.
+    const gp = this.slotsState.gamepadOwner === 'guild'
+      ? { ...this.gamepadFrame, moveX: 0, moveZ: 0, camX: 0, camY: 0,
+          sprint: false, block: false }
+      : this.gamepadFrame;
+    const guildP1 = this.p1GuildInput;
+    const moveX = THREE.MathUtils.clamp(
+      keyX + this.touchMove.x + gp.moveX + guildP1.axes.moveX, -1, 1);
+    const moveZ = THREE.MathUtils.clamp(
+      keyZ + this.touchMove.z + gp.moveZ - guildP1.axes.moveY, -1, 1);
     const touchMagnitude = Math.max(Math.hypot(this.touchMove.x, this.touchMove.z), Math.hypot(gp.moveX, gp.moveZ));
-    const wantsSprint = Boolean(this.keys['ShiftLeft'] || this.keys['ShiftRight'] || this.touchSprint || gp.sprint);
+    const wantsSprint = Boolean(this.keys['ShiftLeft'] || this.keys['ShiftRight'] || this.touchSprint || gp.sprint || guildP1.buttons.sprint);
 
     if (this.keys['KeyQ']) this.controller.cameraYaw += dt * 2.2;
     if (this.keys['KeyC']) this.controller.cameraYaw -= dt * 2.2;
@@ -6650,6 +7216,27 @@ export class FiveSleevesEngine {
         1.05,
       );
     }
+
+    if (Math.abs(guildP1.axes.camX) > 0.05) {
+      this.controller.cameraYaw -= guildP1.axes.camX * dt * 2.5
+        * this.controller.cameraSensitivity;
+    }
+    if (Math.abs(guildP1.axes.camY) > 0.05) {
+      this.controller.cameraPitch = THREE.MathUtils.clamp(
+        this.controller.cameraPitch + guildP1.axes.camY * dt * 1.7
+          * this.controller.cameraSensitivity, -0.25, 1.05);
+    }
+    for (const edge of padButtonEdges(guildP1, this.p1GuildPrevInput)) {
+      if (edge === 'jump') this.jumpQueued = true;
+      else if (edge === 'attack') this.triggerAction('melee');
+      else if (edge === 'cast') this.triggerAction('cast');
+      else if (edge === 'dash') this.triggerAction('dash');
+      else if (edge === 'interact') this.triggerAction('interact');
+      else if (edge === 'pause' || edge === 'start') {
+        this.callbacks.onGamepadUiAction?.('pause');
+      }
+    }
+    this.p1GuildPrevInput = guildP1;
 
     const prevPos = _vec3B.copy(this.controller.position);
 
@@ -7688,6 +8275,8 @@ export class FiveSleevesEngine {
       );
       this.camera.lookAt(_camTarget);
     }
+
+    this.updateGuests(dt, elapsed);
 
     this.hudSyncTimer += dt;
     if (this.hudSyncTimer >= 0.08) {

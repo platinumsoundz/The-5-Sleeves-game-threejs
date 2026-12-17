@@ -46,7 +46,10 @@ function p1ConfigFor(choice: P1FighterChoice, custom: CharacterConfig): Characte
 type FiveSleevesEngine = import('./game/FiveSleevesEngine').FiveSleevesEngine;
 import { MainMenu } from './components/MainMenu';
 import { TitleScreen } from './components/TitleScreen';
-import { GUILD_PARENT_ORIGIN, isGuildBridgeActive, reportGuildScreenState, requestGuildExit, requestGuildQuickSettings, setGuildHostCommandHandler } from './game/guildBridge';
+import { GUILD_PARENT_ORIGIN, isGuildBridgeActive, reportGuildScreenState, requestGuildExit, requestGuildQuickSettings, setGuildControllersHandlers, setGuildHostCommandHandler } from './game/guildBridge';
+import { LocalCoopPanel } from './components/LocalCoopPanel';
+import { splitGeometry, type SlotIndex } from './game/splitscreen';
+type LocalCoopView = import('./game/FiveSleevesEngine').LocalCoopView;
 import { homeGuideDestination } from './game/universalUi';
 import { PauseMenu } from './components/PauseMenu';
 import { TouchControls, type TouchAction } from './components/TouchControls';
@@ -391,6 +394,12 @@ export function App() {
   // like the 3D game. Pause freezes the engine (see effect below).
   const [titleOpen, setTitleOpen] = useState(true);
   const [pauseOpen, setPauseOpen] = useState(false);
+  // Local co-op (Guild-owned slots embedded; standalone pairing panel).
+  const [coopView, setCoopView] = useState<LocalCoopView | null>(null);
+  const [coopPanelOpen, setCoopPanelOpen] = useState(false);
+  const [disconnectPause, setDisconnectPause] = useState(false);
+  const coopViewRef = useRef<LocalCoopView | null>(null);
+  coopViewRef.current = coopView;
   // Arena command-list modal: pauses the bout exactly like the pause
   // menu, without opening it. Holders are tracked so overlapping
   // pause+moves never double-shift run clocks or unpause early.
@@ -1126,6 +1135,8 @@ export function App() {
       },
         onPartyChange: (next) => setParty(next),
         onRaidPartyChange: (next) => setRaidParty(next),
+        onLocalCoopChange: (view) => setCoopView(view),
+        onLocalCoopDisconnect: () => setDisconnectPause(true),
         onGamepadActivity: () => setActiveInput('gamepad'),
         onGamepadUiAction: (action) => gamepadUiHandlerRef.current(action),
       });
@@ -1214,10 +1225,25 @@ export function App() {
     }
   };
   useEffect(() => {
-    const paused = pauseOpen || movesOpen;
+    const paused = pauseOpen || movesOpen || disconnectPause;
     engineRef.current?.setPaused(paused);
     if (paused) engineRef.current?.clearTouchInput();
-  }, [pauseOpen, movesOpen, mode]);
+  }, [pauseOpen, movesOpen, disconnectPause, mode]);
+  // Rejoin (or slot drop) ends the disconnect pause automatically.
+  useEffect(() => {
+    if (disconnectPause && coopView && coopView.awaiting.length === 0) {
+      setDisconnectPause(false);
+    }
+  }, [disconnectPause, coopView]);
+  // Guild lobby slots/input -> engine. Exact-origin bridge only;
+  // standalone this never fires and the pairing panel drives instead.
+  useEffect(() => {
+    setGuildControllersHandlers({
+      onSlotsState: (state) => engineRef.current?.setSlotsState(state),
+      onSlotInput: (slot, _seq, input) => engineRef.current?.setSlotInput(slot, input),
+    });
+    return () => setGuildControllersHandlers({});
+  }, []);
   // Leaving gameplay (results lobby, quit, mode change) ends any pause.
   useEffect(() => {
     if (mode === 'menu' || mode === 'arena' || mode === 'boss-rush' || mode === 'raid') {
@@ -2982,6 +3008,132 @@ export function App() {
           onCycle={() => engineRef.current?.cycleRaidPartySelection()}
           onSelectMember={(id) => engineRef.current?.selectRaidPartyMember(id)}
         />
+      )}
+      {mode === 'story' && !pauseOpen && !disconnectPause && (
+        <button
+          type="button"
+          onClick={() => setCoopPanelOpen(true)}
+          aria-label="Local co-op players and splitscreen"
+          style={{
+            position: 'fixed', top: 'max(12px, env(safe-area-inset-top))',
+            right: 12, zIndex: 40, minHeight: 44, padding: '8px 14px',
+            borderRadius: 999, border: '1px solid rgba(125,211,252,.6)',
+            background: 'rgba(10,14,52,.85)', color: '#f6ecd4',
+            fontWeight: 700, cursor: 'pointer',
+          }}
+        >
+          {coopView?.split
+            ? `👥 ${1 + coopView.guests.filter((g) => g.connected || g.awaitingRejoin).length}P split`
+            : '👥 Local co-op'}
+        </button>
+      )}
+      {mode === 'story' && coopView?.split && (() => {
+        const active = coopView.state.slots.filter(
+          (slot) => slot.slot === 1 || slot.connected || slot.awaitingRejoin);
+        const geometry = splitGeometry(
+          window.innerWidth, window.innerHeight,
+          coopView.state.layout, 4, active.length);
+        return active.map((slot, index) => {
+          const vp = geometry.viewports[index];
+          const guest = coopView.guests.find((g) => g.slot === slot.slot);
+          const hp = slot.slot === 1 ? stats.hp : guest?.hp ?? 100;
+          const maxHp = slot.slot === 1 ? stats.maxHp : guest?.maxHp ?? 100;
+          const stamina = slot.slot === 1 ? stats.stamina : guest?.stamina ?? 100;
+          const energy = slot.slot === 1 ? stats.energy : guest?.energy ?? 100;
+          const bars: [string, number, number, string][] = [
+            ['HP', hp, maxHp, '#4ade80'], ['ST', stamina, 100, '#facc15'],
+            ['EN', energy, 100, '#38bdf8'],
+          ];
+          return (
+            <div
+              key={slot.slot}
+              aria-label={`P${slot.slot} ${slot.name} HUD`}
+              style={{
+                position: 'fixed', left: vp.x + 10, top: vp.y + 10,
+                zIndex: 35, pointerEvents: 'none', minWidth: 150,
+                background: 'rgba(5,8,20,.72)', borderRadius: 12,
+                border: `2px solid ${slot.colour}`, padding: '6px 10px',
+                color: '#f6ecd4', fontFamily: 'system-ui, sans-serif',
+              }}
+            >
+              <strong style={{ color: slot.colour }}>
+                P{slot.slot} {slot.name}
+              </strong>
+              {slot.awaitingRejoin && <span> · reconnecting…</span>}
+              {bars.map(([label, value, max, colour]) => (
+                <div key={label} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11 }}>
+                  <span style={{ width: 20 }}>{label}</span>
+                  <div style={{ flex: 1, height: 7, background: 'rgba(255,255,255,.18)', borderRadius: 99 }}>
+                    <div style={{
+                      width: `${Math.max(0, Math.min(100, (value / Math.max(1, max)) * 100))}%`,
+                      height: '100%', background: colour, borderRadius: 99,
+                    }} />
+                  </div>
+                  <span>{Math.round(value)}</span>
+                </div>
+              ))}
+            </div>
+          );
+        });
+      })()}
+      {/* Panel stays mounted (hidden) so standalone phone hosts keep
+          playing after it closes. */}
+      <div hidden={!coopPanelOpen}>
+        <LocalCoopPanel
+          view={coopView}
+          guildManaged={isGuildBridgeActive()}
+          onClose={() => setCoopPanelOpen(false)}
+          onStandaloneGuest={(slot, connected, source, profile, awaiting) =>
+            engineRef.current?.setStandaloneGuest(
+              slot, connected, source, profile, awaiting)}
+          onSlotInput={(slot: SlotIndex, input) =>
+            engineRef.current?.setSlotInput(slot, input)}
+          onLayout={(layout) => engineRef.current?.setSplitLayout(layout)}
+        />
+      </div>
+      {disconnectPause && coopView && coopView.awaiting.length > 0 && (
+        <div
+          role="alertdialog" aria-modal="true"
+          aria-label="Player disconnected"
+          style={{
+            position: 'fixed', inset: 0, zIndex: 95, display: 'grid',
+            placeItems: 'center', background: 'rgba(5,8,20,.72)',
+            color: '#f6ecd4', fontFamily: 'system-ui, sans-serif', padding: 16,
+          }}
+        >
+          <div style={{
+            maxWidth: 460, background: 'rgba(10,14,52,.95)', borderRadius: 16,
+            border: '2px solid #e8b13c', padding: 20, textAlign: 'center',
+          }}>
+            <h2 style={{ marginTop: 0 }}>
+              {coopView.awaiting.map((slot) => `P${slot}`).join(', ')} disconnected
+            </h2>
+            <p>
+              Game paused. Their viewport and operative are held — reconnect
+              the phone/pad to rejoin exactly where they left off, or drop
+              the slot to keep playing.
+            </p>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+              <button type="button" onClick={() => setCoopPanelOpen(true)}
+                style={{ minHeight: 44, padding: '9px 16px', borderRadius: 10, fontWeight: 700, cursor: 'pointer' }}>
+                Pairing / slots
+              </button>
+              {coopView.awaiting.map((slot) => (
+                <button key={slot} type="button"
+                  onClick={() => engineRef.current?.setStandaloneGuest(slot, false, 'none')}
+                  style={{ minHeight: 44, padding: '9px 16px', borderRadius: 10, fontWeight: 700, cursor: 'pointer' }}>
+                  Drop P{slot}
+                </button>
+              ))}
+            </div>
+            {isGuildBridgeActive() && (
+              <p style={{ opacity: 0.85 }}>
+                Guild-managed session: rejoin/drop also works from the Guild
+                Quick Settings controller panel.
+              </p>
+            )}
+          </div>
+        </div>
       )}
       {mode === 'story' && !(photo.open && photo.hideUi) && (
         <StoryHUD
