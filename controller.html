@@ -41,6 +41,12 @@
   .stick .cap { position:absolute; inset:auto 0 -22px; text-align:center; font-size:12px; color:var(--muted); }
   .pad { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-top:26px; }
   .pad button { min-height:64px; font-size:15px; }
+  .sticks, .pad { opacity:var(--pad-opacity,1); }
+  .pad button { min-height:calc(64px*var(--pad-button-scale,1)); }
+  .dpad { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; width:min(38vw,170px); }
+  .dpad button { min-height:52px; padding:8px; }
+  .dpad .cap { grid-column:1/-1; text-align:center; font-size:12px; color:var(--muted); }
+  .pad-settings label { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
   .qr-code { width:min(220px,70vw); height:auto; display:block; margin:8px auto; border-radius:8px; }
   .note { color:var(--muted); font-size:13px; margin:6px 0 0; }
   .hidden { display:none !important; }
@@ -91,11 +97,18 @@
     </details>
   </section>
 
-  <section aria-labelledby="playHeading">
+  <section aria-labelledby="playHeading" id="playSection">
     <h2 id="playHeading">2 · Play</h2>
-    <div class="sticks">
+    <div class="sticks" id="sticksRow">
       <div class="stick" id="moveStick" role="application" aria-label="Move stick">
         <div class="nub"></div><span class="cap">MOVE</span>
+      </div>
+      <div class="dpad hidden" id="moveDpad" aria-label="Move direction pad">
+        <span></span><button type="button" data-dpad="up" aria-label="Move forward">▲</button><span></span>
+        <button type="button" data-dpad="left" aria-label="Move left">◀</button>
+        <button type="button" data-dpad="down" aria-label="Move back">▼</button>
+        <button type="button" data-dpad="right" aria-label="Move right">▶</button>
+        <span class="cap">MOVE</span>
       </div>
       <div class="stick" id="camStick" role="application" aria-label="Camera stick">
         <div class="nub"></div><span class="cap">CAMERA</span>
@@ -108,11 +121,15 @@
       <button type="button" data-hold="dash">DASH</button>
       <button type="button" data-hold="block">BLOCK</button>
       <button type="button" data-hold="sprint">SPRINT</button>
-      <button type="button" data-hold="interact">USE</button>
+      <button type="button" data-hold="interact" aria-label="Use or interact">INTERACT</button>
       <button type="button" data-hold="pause">PAUSE</button>
     </div>
     <p class="note">If this phone disconnects, the game pauses and holds your
       viewport — reconnect with the same room code to rejoin.</p>
+  </section>
+  <section aria-labelledby="customizeHeading">
+    <h2 id="customizeHeading">3 · Customize</h2>
+    <div id="padSettings"></div>
   </section>
 </main>
 <script type="module" src="/src/controller.ts"></script>

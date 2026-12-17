@@ -11,6 +11,11 @@ import {
   type PadButton, type PadInput,
 } from './game/phonePad';
 import { qrSvg } from './game/qrCode';
+import {
+  PHONE_LAYOUT_DESCRIPTOR, applyPhoneLayoutCustomization, gamepadStatusText,
+  mergeGamepadInput, motionToAxes, mountPhoneControllerSettings, pickGamepad,
+  requestMotionPermission, vibratePhone,
+} from './game/phoneControllerLayout';
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
 const params = new URLSearchParams(location.search);
@@ -34,15 +39,97 @@ function setStatus(text: string, state = 'idle'): void {
   ($('disconnectButton') as HTMLButtonElement).disabled = !guest;
 }
 
+/* Layout descriptor + guest customization (profile-persisted on this
+ * phone): joystick/D-pad swap for movement (camera stays a stick),
+ * side swap, sensitivity/deadzone/curve, vibration, motion tilt,
+ * GameSir/gamepad passthrough. */
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let padSettings: ReturnType<typeof mountPhoneControllerSettings>['getSettings'] extends () => infer S ? S : never;
+let motionAxes: Record<string, number> = {};
+let motionCalibration: { beta: number; gamma: number } | null = null;
+const dpadHeld = new Set<string>();
+const settingsHandle = mountPhoneControllerSettings($('padSettings'), {
+  onChange: (next: typeof padSettings) => applyPadSettings(next),
+});
+padSettings = settingsHandle.getSettings();
+function applyPadSettings(next: typeof padSettings): void {
+  const motionChanged = padSettings?.motion !== next.motion;
+  padSettings = next;
+  applyPhoneLayoutCustomization($('playSection'), next);
+  const dpad = next.movementMode === 'dpad';
+  $('moveStick').classList.toggle('hidden', dpad);
+  $('moveDpad').classList.toggle('hidden', !dpad);
+  if (!dpad) dpadHeld.clear();
+  const moveEl = dpad ? $('moveDpad') : $('moveStick');
+  moveEl.style.order = next.swapSides ? '2' : '1';
+  $('camStick').style.order = next.swapSides ? '1' : '2';
+  if (motionChanged) {
+    motionAxes = {};
+    motionCalibration = null;
+    if (next.motion !== 'off') void requestMotionPermission(window);
+  }
+  guest?.sendInput(currentInput());
+}
+applyPadSettings(padSettings);
+document.querySelectorAll<HTMLButtonElement>('[data-dpad]').forEach((button) => {
+  const name = button.dataset.dpad as string;
+  const down = (event: PointerEvent) => {
+    event.preventDefault();
+    button.setPointerCapture(event.pointerId);
+    dpadHeld.add(name);
+    button.classList.add('is-down');
+    guest?.sendInput(currentInput());
+  };
+  const up = () => {
+    dpadHeld.delete(name);
+    button.classList.remove('is-down');
+    guest?.sendInput(currentInput());
+  };
+  button.addEventListener('pointerdown', down);
+  button.addEventListener('pointerup', up);
+  button.addEventListener('pointercancel', up);
+  button.addEventListener('lostpointercapture', up);
+});
+window.addEventListener('deviceorientation', (event) => {
+  if (!padSettings || padSettings.motion === 'off') return;
+  if (!motionCalibration) {
+    motionCalibration = { beta: event.beta ?? 0, gamma: event.gamma ?? 0 };
+  }
+  motionAxes = (motionToAxes(event, padSettings, motionCalibration) ?? {}) as Record<string, number>;
+});
+function refreshGamepadStatus(): void {
+  const pad = pickGamepad(navigator.getGamepads?.() ?? []);
+  settingsHandle.setGamepadStatus(gamepadStatusText(pad));
+}
+window.addEventListener('gamepadconnected', () => {
+  refreshGamepadStatus();
+  if (!reducedMotion) vibratePhone(padSettings, 40);
+});
+window.addEventListener('gamepaddisconnected', refreshGamepadStatus);
+refreshGamepadStatus();
+console.info('Phone layout', PHONE_LAYOUT_DESCRIPTOR.layoutId);
+
 function currentInput(): PadInput {
   const input = neutralPadInput();
-  input.axes.moveX = sticks.move.x;
-  input.axes.moveY = sticks.move.y;
+  const dpad = padSettings?.movementMode === 'dpad';
+  if (dpad) {
+    input.axes.moveX = (dpadHeld.has('right') ? 1 : 0) - (dpadHeld.has('left') ? 1 : 0);
+    input.axes.moveY = (dpadHeld.has('down') ? 1 : 0) - (dpadHeld.has('up') ? 1 : 0);
+  } else {
+    input.axes.moveX = sticks.move.x;
+    input.axes.moveY = sticks.move.y;
+  }
   input.axes.camX = sticks.cam.x;
   input.axes.camY = sticks.cam.y;
+  for (const [axis, value] of Object.entries(motionAxes)) {
+    if (axis in input.axes) input.axes[axis as keyof PadInput['axes']] = value;
+  }
   for (const button of held) input.buttons[button] = true;
   if (held.has('pause')) input.buttons.start = true;
-  return input;
+  /* Shape analogue axes + merge a GameSir/gamepad on this phone. */
+  return mergeGamepadInput(input,
+    pickGamepad(navigator.getGamepads?.() ?? []), padSettings,
+    { digitalMove: dpad && !('moveX' in motionAxes) }) as PadInput;
 }
 
 function startSending(): void {
@@ -93,6 +180,7 @@ function disconnect(): void {
   peer?.close();
   peer = null;
   held.clear();
+  dpadHeld.clear();
   sticks.move.x = 0; sticks.move.y = 0;
   sticks.cam.x = 0; sticks.cam.y = 0;
   void wakeLock?.release().catch(() => undefined);
@@ -240,6 +328,7 @@ document.querySelectorAll<HTMLButtonElement>('[data-hold]').forEach((button) => 
     button.setPointerCapture(event.pointerId);
     held.add(name);
     button.classList.add('is-down');
+    if (!reducedMotion) vibratePhone(padSettings, 10);
     guest?.sendInput(currentInput());
   };
   const up = () => {
