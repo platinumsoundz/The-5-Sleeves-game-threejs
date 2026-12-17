@@ -41,11 +41,19 @@ for (const pack of m.KAYKIT_ENV_PACKS) {
 check(m.KAYKIT_ENV_MODELS.length >= 50, 'model catalogue populated');
 for (const model of m.KAYKIT_ENV_MODELS) {
   const urls = m.kaykitEnvModelUrls(model.id);
-  check(urls.length === 2
-    && urls[0].startsWith('https://cdn.jsdelivr.net/gh/KayKit-Game-Assets/')
-    && urls[1].startsWith('https://raw.githubusercontent.com/KayKit-Game-Assets/')
-    && urls[0].includes('@') && urls[0].endsWith(model.file),
-  `pinned URLs ${model.id}`);
+  if (model.source === 'polyhaven') {
+    check(urls.length === 1
+      && urls[0] === `https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/${model.file}/${model.file}_1k.gltf`
+      && model.fallbackId && m.kaykitEnvModel(model.fallbackId)
+      && model.approxBytes > 0,
+    `polyhaven CC0 URL + fallback ${model.id}`);
+  } else {
+    check(urls.length === 2
+      && urls[0].startsWith('https://cdn.jsdelivr.net/gh/KayKit-Game-Assets/')
+      && urls[1].startsWith('https://raw.githubusercontent.com/KayKit-Game-Assets/')
+      && urls[0].includes('@') && urls[0].endsWith(model.file),
+    `pinned URLs ${model.id}`);
+  }
   check(model.height > 0 && model.rank >= 0 && model.rank <= 2,
     `sane height/rank ${model.id}`);
 }
@@ -132,5 +140,30 @@ const notices = read('THIRD_PARTY_NOTICES.md');
 check(/Kay Lousberg/.test(notices) && /CC0/.test(notices)
   && notices.includes('84fa4e91af6a88989be7c99e0891cede11f2ca38'),
 'credits name Kay Lousberg CC0 + pinned commits');
+
+// Realistic Poly Haven layer: catalogue, tier fallback, URL rewrites, HDRI.
+const ph = m.KAYKIT_ENV_MODELS.filter((x) => x.source === 'polyhaven');
+check(ph.length === 10, 'ten realistic polyhaven replacements');
+check(m.REALISTIC_CATALOGUES[0].models === 522
+  && m.REALISTIC_CATALOGUES[1].assets === 2502,
+'big CC0 catalogues recorded (polyhaven + ambientcg)');
+check(m.effectiveEnvModelId('ph-barrel', 'low') === 'barrel'
+  && m.effectiveEnvModelId('ph-barrel', 'medium') === 'ph-barrel'
+  && m.effectiveEnvModelId('ph-bench', 'medium') === 'bench-city'
+  && m.effectiveEnvModelId('ph-bench', 'high') === 'ph-bench',
+'realistic models replace at rank, kaykit fallback below');
+check(m.polyhavenAssetUrlRewrite(
+  'https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/barrel_03/textures/barrel_03_diff_1k.jpg',
+) === 'https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/barrel_03/barrel_03_diff_1k.jpg',
+'polyhaven texture path rewritten');
+check(m.polyhavenAssetUrlRewrite(
+  'https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/barrel_03/barrel_03.bin',
+) === 'https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/barrel_03/barrel_03.bin',
+'polyhaven bin path rewritten to binRes folder');
+check(m.REALISTIC_HDRI.url.includes('dl.polyhaven.org')
+  && m.REALISTIC_HDRI.licence === 'CC0-1.0',
+'realistic HDRI is polyhaven CC0');
+check(read('THIRD_PARTY_NOTICES.md').includes('Poly Haven realistic'),
+'credits name polyhaven realistic models');
 
 console.log(`\n${n}/${n} kaykit-environment checks passed`);

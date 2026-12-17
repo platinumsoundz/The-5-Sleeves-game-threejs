@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 
 /**
  * KayKit CC0 environment density (graphics upgrade, 2026-12-17).
@@ -13,6 +14,16 @@ import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
  * downloads entirely and keep the procedural settlement exactly as
  * it was. Any load failure (offline, CDN down, parse error) drops
  * that model only; the game never blocks on these downloads.
+ *
+ * Realistic replacement layer (2026-12-17): photogrammetry/PBR props
+ * from Poly Haven (CC0, big catalogue: 522 models / 876 textures /
+ * 1,004 HDRIs at audit; ambientCG adds 2,502 CC0 materials/models/
+ * HDRIs for the texture pipeline) replace the stylised KayKit
+ * barrel/crate/bench/bush/rock/lamp placements at medium tier and
+ * up. Low tier and any Poly Haven load failure fall back to the
+ * KayKit model named in fallbackId, so nothing regresses offline.
+ * An outdoor Poly Haven HDRI likewise replaces the indoor
+ * RoomEnvironment reflections once it arrives (medium+ only).
  *
  * Environment only: no characters, no selectable domain content.
  * Dark-region dressing (dead trees) is scenery for Kael's region,
@@ -83,6 +94,15 @@ export interface KaykitEnvModel {
   height: number;
   /** Lowest density rank that downloads this model (0 = core set). */
   rank: 0 | 1 | 2;
+  /** 'polyhaven' = realistic CC0 catalogue model streamed from
+   *  dl.polyhaven.org (file = Poly Haven asset id); default KayKit. */
+  source?: 'kaykit' | 'polyhaven';
+  /** KayKit model used below this model's rank or on load failure. */
+  fallbackId?: string;
+  /** Poly Haven resolution folder holding the .bin geometry. */
+  binRes?: string;
+  /** Approx total 1k download bytes (gltf + bin + textures). */
+  approxBytes?: number;
 }
 
 const M = (
@@ -158,6 +178,36 @@ export const KAYKIT_ENV_MODELS: readonly KaykitEnvModel[] = Object.freeze([
   M('banner-green', 'dungeon', 'banner_green.gltf.glb', 'banner', 3.4, 1),
   M('torch', 'dungeon', 'torch_lit.gltf.glb', 'lamp', 1.5, 1),
   M('crates-stacked', 'dungeon', 'crates_stacked.gltf.glb', 'prop', 1.7, 1),
+  // Poly Haven realistic replacements (CC0, 1k textures). Rank 1 =
+  // medium/balanced and up (~3.4 MB total); rank 2 = high/ultra only
+  // (~12.6 MB more, one-time, runtime-cached where a SW exists).
+  // Below rank, placements resolve to the KayKit fallback instead.
+  ...([
+    ['ph-barrel', 'barrel_03', 'prop', 0.93, 1, 'barrel', '4k', 570000],
+    ['ph-wine-barrel', 'wine_barrel_01', 'prop', 0.87, 1, 'barrel', '8k', 920000],
+    ['ph-grass', 'grass_medium_02', 'plant', 0.75, 1, 'bush', '4k', 790000],
+    ['ph-fern', 'fern_02', 'plant', 0.55, 1, 'bush', '8k', 1140000],
+    ['ph-bench', 'painted_wooden_bench', 'bench', 0.89, 2, 'bench-city', '4k', 1990000],
+    ['ph-crate', 'wooden_crate_01', 'prop', 0.6, 2, 'crate-big', '8k', 2270000],
+    ['ph-fire-pit', 'stone_fire_pit', 'prop', 0.45, 2, 'rock-a', '4k', 2530000],
+    ['ph-street-lamp', 'street_lamp_01', 'lamp', 3.87, 2, 'streetlight', '8k', 2170000],
+    ['ph-rock', 'rock_07', 'rock', 0.5, 2, 'rock-a', '8k', 2180000],
+    ['ph-lantern', 'Lantern_01', 'lamp', 0.55, 2, 'torch', '4k', 1420000],
+  ] as const).map(([id, file, kind, height, rank, fallbackId, binRes, approxBytes]) =>
+    Object.freeze({
+      id, pack: 'polyhaven', file, kind, height, rank,
+      source: 'polyhaven' as const, fallbackId, binRes, approxBytes,
+    })),
+]);
+
+/** Big free realistic catalogues audited 2026-12-17 (counts live-checked
+ *  via each catalogue's public API that day). Only CC0 sources are
+ *  wired at runtime; Sketchfab CC0 is per-asset verification only. */
+export const REALISTIC_CATALOGUES = Object.freeze([
+  Object.freeze({ id: 'polyhaven', licence: 'CC0-1.0', models: 522, textures: 876, hdris: 1004, wired: true }),
+  Object.freeze({ id: 'ambientcg', licence: 'CC0-1.0', assets: 2502, wired: false }),
+  Object.freeze({ id: 'makehuman', licence: 'CC0-1.0 assets', wired: true }),
+  Object.freeze({ id: 'sketchfab-cc0', licence: 'CC0 per asset', wired: false }),
 ]);
 
 const MODEL_BY_ID = new Map(KAYKIT_ENV_MODELS.map((m) => [m.id, m]));
@@ -170,6 +220,9 @@ export function kaykitEnvModel(id: string): KaykitEnvModel | null {
 export function kaykitEnvModelUrls(id: string): string[] {
   const model = MODEL_BY_ID.get(id);
   if (!model) return [];
+  if (model.source === 'polyhaven') {
+    return [`https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/${model.file}/${model.file}_1k.gltf`];
+  }
   const pack = PACK_BY_ID.get(model.pack);
   if (!pack) return [];
   const path = `${pack.basePath}${model.file}`;
@@ -398,18 +451,31 @@ export function planEnvRing(opts: {
   return out;
 }
 
+/** Model a placement resolves to at a tier: realistic Poly Haven
+ *  models below their rank resolve to their KayKit fallback, so low
+ *  tier keeps the stylised prop instead of losing the placement. */
+export function effectiveEnvModelId(id: string, tier: EnvDensityTier): string {
+  const model = MODEL_BY_ID.get(id);
+  if (!model) return id;
+  if (model.rank > ENV_BUDGETS[tier].maxRank && model.fallbackId) {
+    return model.fallbackId;
+  }
+  return id;
+}
+
 /** Placements a tier actually instances (rank + model-rank filtered). */
 export function placementsForTier(
   placements: readonly EnvPlacement[], tier: EnvDensityTier,
 ): EnvPlacement[] {
   const budget = ENV_BUDGETS[tier];
   if (budget.density <= 0) return [];
-  return placements.filter((p) => {
-    const model = MODEL_BY_ID.get(p.modelId);
-    return model !== undefined
-      && model.rank <= budget.maxRank
-      && p.rank <= budget.density;
-  });
+  return placements
+    .filter((p) => {
+      const model = MODEL_BY_ID.get(p.modelId);
+      return model !== undefined && p.rank <= budget.density
+        && (model.rank <= budget.maxRank || model.fallbackId !== undefined);
+    })
+    .map((p) => ({ ...p, modelId: effectiveEnvModelId(p.modelId, tier) }));
 }
 
 // --- Instanced build ----------------------------------------------------------
@@ -433,8 +499,32 @@ export interface EnvHandle {
 // Medieval Hexagon duplicates its (byte-identical) atlas per subfolder;
 // rewrite to one canonical URL so it downloads/uploads once. The raw
 // fallback host keeps its own canonical copy for the same reason.
+/** Poly Haven glTFs reference textures/ + a sibling .bin, but the
+ *  files actually live under Models/jpg/1k/<id>/ and
+ *  Models/gltf/<binRes>/<id>/. Rewrite both to the real locations. */
+export function polyhavenAssetUrlRewrite(url: string): string {
+  const tex = url.match(
+    /^(https:\/\/dl\.polyhaven\.org\/file\/ph-assets\/Models\/)gltf\/1k\/([^/]+)\/textures\/(.+)$/,
+  );
+  if (tex) return `${tex[1]}jpg/1k/${tex[2]}/${tex[3]}`;
+  const bin = url.match(
+    /^(https:\/\/dl\.polyhaven\.org\/file\/ph-assets\/Models\/gltf\/)1k\/([^/]+)\/([^/]+\.bin)$/,
+  );
+  if (bin) {
+    const model = KAYKIT_ENV_MODELS.find(
+      (m) => m.source === 'polyhaven' && m.file === bin[2],
+    );
+    if (model?.binRes && model.binRes !== '1k') {
+      return `${bin[1]}${model.binRes}/${bin[2]}/${bin[3]}`;
+    }
+  }
+  return url;
+}
+
 const manager = new THREE.LoadingManager();
 manager.setURLModifier((url) => {
+  const rewritten = polyhavenAssetUrlRewrite(url);
+  if (rewritten !== url) return rewritten;
   if (!url.endsWith('/hexagons_medieval.png')) return url;
   const pack = PACK_BY_ID.get('medieval')!;
   const canonical = `${pack.basePath}decoration/nature/hexagons_medieval.png`;
@@ -451,7 +541,7 @@ function loadEnvModel(id: string): Promise<GLTF | null> {
   if (!cached) {
     const [primary, fallback] = kaykitEnvModelUrls(id);
     cached = loader.loadAsync(primary)
-      .catch(() => loader.loadAsync(fallback))
+      .catch(() => (fallback ? loader.loadAsync(fallback) : Promise.reject(new Error(id))))
       .catch(() => {
         // Do not poison the cache: a later visit can retry online.
         if (modelCache.get(id) === cached) modelCache.delete(id);
@@ -510,10 +600,13 @@ export function buildKaykitEnvironment(
 
   const wanted = budget.density <= 0
     ? []
-    : placements.filter((p) => {
-      const model = MODEL_BY_ID.get(p.modelId);
-      return model !== undefined && model.rank <= budget.maxRank;
-    });
+    : placements
+      .filter((p) => {
+        const model = MODEL_BY_ID.get(p.modelId);
+        return model !== undefined
+          && (model.rank <= budget.maxRank || model.fallbackId !== undefined);
+      })
+      .map((p) => ({ ...p, modelId: effectiveEnvModelId(p.modelId, tier) }));
 
   const byModel = new Map<string, EnvPlacement[]>();
   for (const p of wanted) {
@@ -527,9 +620,20 @@ export function buildKaykitEnvironment(
   };
 
   const jobs = [...byModel.entries()].map(async ([modelId, list]) => {
-    const model = MODEL_BY_ID.get(modelId)!;
-    const gltf = await loadEnvModel(modelId);
+    let model = MODEL_BY_ID.get(modelId)!;
+    let gltf = await loadEnvModel(modelId);
     if (disposed) return;
+    if (!gltf && model.fallbackId) {
+      // Realistic catalogue unreachable: instance the KayKit fallback
+      // at its own normalised height instead of dropping the prop.
+      const fallbackModel = MODEL_BY_ID.get(model.fallbackId);
+      const fallbackGltf = await loadEnvModel(model.fallbackId);
+      if (disposed) return;
+      if (fallbackModel && fallbackGltf) {
+        model = fallbackModel;
+        gltf = fallbackGltf;
+      }
+    }
     if (!gltf) {
       stats.modelsFailed += 1;
       return;
@@ -623,4 +727,37 @@ export function buildKaykitEnvironment(
       parts.length = 0;
     },
   };
+}
+
+// --- Realistic outdoor HDRI environment (Poly Haven CC0) ---------------------
+// Replaces the indoor RoomEnvironment studio reflections with a real
+// partly-cloudy sky once downloaded. Medium tier and up only; the
+// caller keeps its RoomEnvironment/hemisphere fallback on any failure,
+// and its day/night driver still owns scene.environmentIntensity.
+
+export const REALISTIC_HDRI = Object.freeze({
+  id: 'kloofendal_48d_partly_cloudy_puresky',
+  licence: 'CC0-1.0',
+  url: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kloofendal_48d_partly_cloudy_puresky_1k.hdr',
+  approxBytes: 1435119,
+});
+
+export async function applyRealisticEnvironment(
+  scene: THREE.Scene,
+  renderer: THREE.WebGLRenderer,
+  tier: EnvDensityTier,
+): Promise<boolean> {
+  if (tier === 'off' || tier === 'low') return false;
+  try {
+    const texture = await new RGBELoader().loadAsync(REALISTIC_HDRI.url);
+    texture.mapping = THREE.EquirectangularReflectionMapping;
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const env = pmrem.fromEquirectangular(texture).texture;
+    scene.environment = env;
+    texture.dispose();
+    pmrem.dispose();
+    return true;
+  } catch {
+    return false; // RoomEnvironment / hemisphere fallback stands.
+  }
 }

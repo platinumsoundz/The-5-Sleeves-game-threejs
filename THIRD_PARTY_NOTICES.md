@@ -149,3 +149,22 @@ MakeHuman system assets CC0 pack — **CC0 1.0**, commercial use, no credit
 required (sha256 `b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107`).
 Built with MPFB2/Blender as a build-time tool only; no MPFB (GPL) code is
 copied into this repo. See the realistic design lock doc.
+
+## Poly Haven realistic environment models + HDRI (2026-12-17)
+- Source: https://polyhaven.com (big CC0 catalogue: 522 models /
+  876 textures / 1,004 HDRIs live-checked via api.polyhaven.com
+  2026-12-17; ambientCG's 2,502 CC0 assets are the next texture
+  pipeline, not wired yet)
+- Licence: CC0-1.0 (public domain; attribution not required,
+  credited here anyway)
+- Used here: realistic PBR props (barrel_03, wine_barrel_01,
+  grass_medium_02, fern_02, painted_wooden_bench, wooden_crate_01,
+  stone_fire_pit, street_lamp_01, rock_07, Lantern_01; 1k textures)
+  replace the stylised KayKit barrel/crate/bench/bush/rock/lamp
+  placements at medium tier and up, streamed from dl.polyhaven.org
+  and instanced (`src/game/kaykitEnvironment.ts`); low tier and any
+  load failure fall back to the KayKit model. The
+  kloofendal_48d_partly_cloudy_puresky 1k HDRI replaces the indoor
+  RoomEnvironment reflections at medium tier and up. No binary is
+  bundled in this repo; models are scaled to normalised heights and
+  grounded at their footprint centre; no other modification.

@@ -8,7 +8,7 @@
 // every tab closes, or until the page posts { type: 'SKIP_WAITING' } (wire
 // that to an explicit "update ready — reload" prompt, never silently, so a
 // session is never swapped mid-game).
-const VERSION = 'v27'; // v27: KayKit CC0 environment packs runtime-cached from pinned CDN (settlement density, procedural fallback before first load); v26: KayKit CC0 operative GLBs runtime-cached from pinned CDN (offline after first load, procedural fallback before); v25: HUD declutter (voice/privacy/perf in Settings, bottom corners touch-only); v24: visual overhaul (kit instancing/face/sockets/weather spread); v23: Traverse Yard universal tailoring; v22: controller fine-tune slice C (split HUD/smoothing/host layout); v21: phone-controller page + local co-op splitscreen; v20: // Spirit convergence spoke + PBR registry expansion (overnight round 28); v19: lighting-rig engine wiring; v18: rig animation blend wiring
+const VERSION = 'v28'; // v28: Poly Haven CC0 realistic props/HDRI runtime-cached from dl.polyhaven.org (KayKit fallback below medium/offline); v27: KayKit CC0 environment packs runtime-cached from pinned CDN (settlement density, procedural fallback before first load); v26: KayKit CC0 operative GLBs runtime-cached from pinned CDN (offline after first load, procedural fallback before); v25: HUD declutter (voice/privacy/perf in Settings, bottom corners touch-only); v24: visual overhaul (kit instancing/face/sockets/weather spread); v23: Traverse Yard universal tailoring; v22: controller fine-tune slice C (split HUD/smoothing/host layout); v21: phone-controller page + local co-op splitscreen; v20: // Spirit convergence spoke + PBR registry expansion (overnight round 28); v19: lighting-rig engine wiring; v18: rig animation blend wiring
 const SHELL_CACHE = `sleeves-threejs-shell-${VERSION}`;
 const RUNTIME_CACHE = `sleeves-threejs-runtime-${VERSION}`;
 const KNOWN_CACHES = [SHELL_CACHE, RUNTIME_CACHE];
@@ -111,6 +111,15 @@ self.addEventListener('fetch', (event) => {
     '/KayKit-Prototype-Bits-1.0@bb159596f4f5106b663741d002c8eb45c80c0f41/',
     '/KayKit-Dungeon-Remastered-1.0@b0ca9bd96a8072ab36a3a5464f00ed1e06a16d07/',
   ];
+  if (url.hostname === 'dl.polyhaven.org'
+    && url.pathname.startsWith('/file/ph-assets/')) {
+    event.respondWith(
+      caches.match(request).then(
+        (cached) => cached || fetch(request).then((response) => put(RUNTIME_CACHE, request, response)),
+      ),
+    );
+    return;
+  }
   if (url.hostname === 'cdn.jsdelivr.net'
     && KAYKIT_PINNED_PATHS.some((pinned) => url.pathname.includes(pinned))) {
     event.respondWith(

@@ -93,7 +93,7 @@ import type { PeerElement } from './peerCoop';
 import { applyDifficultyToEnemyStats, difficultyProfile, sanitizeDifficulty, DEFAULT_DIFFICULTY, type DifficultyId } from './difficulty';
 import { WorldHandles, buildWorlds, createContactShadowTexture, groundHeightAt } from './worldBuilder';
 import {
-  buildKaykitEnvironment, envTierForHints, planEnvScatter,
+  applyRealisticEnvironment, buildKaykitEnvironment, envTierForHints, planEnvScatter,
   type EnvHandle, type EnvPlacement, type EnvScatterZone,
 } from './kaykitEnvironment';
 import {
@@ -853,6 +853,12 @@ export class FiveSleevesEngine {
     // out the sun/sky. Half strength keeps PBR sheen without flattening.
     this.scene.environmentIntensity = this.lightingDriver.current.envIntensity;
     pmremGenerator.dispose();
+    // Realistic outdoor sky (Poly Haven CC0 HDRI) replaces the indoor
+    // RoomEnvironment reflections once it arrives; medium+ only, the
+    // studio fallback stands on failure/offline.
+    void applyRealisticEnvironment(this.scene, this.renderer, envTierForHints({
+      softwareGl: this.isSoftwareGl, qualityTier: this.fpsSettings.quality,
+    }));
 
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || window.innerHeight;
@@ -1023,12 +1029,12 @@ export class FiveSleevesEngine {
         zones.push(
           {
             cx, cz, rMin: 7.6, rMax: 11, count: 26, lane,
-            modelIds: ['bench-city', 'bush', 'barrel', 'crate-big', 'table-medium', 'chair-wood', `flag-${colour}`, 'torch'],
+            modelIds: ['ph-bench', 'ph-fern', 'ph-barrel', 'ph-crate', 'table-medium', 'chair-wood', `flag-${colour}`, 'ph-lantern', 'ph-wine-barrel', 'ph-fire-pit'],
             minSpacing: 1.8, faceCentre: true,
           },
           {
             cx, cz, rMin: 17.5, rMax: 27, count: 42, lane,
-            modelIds: ['tree-a', 'tree-b', 'trees-a-small', 'trees-b-medium', 'trees-a-large', 'bush', 'rock-a', 'rock-c'],
+            modelIds: ['tree-a', 'tree-b', 'trees-a-small', 'trees-b-medium', 'trees-a-large', 'ph-fern', 'ph-grass', 'ph-rock'],
             minSpacing: 3,
           },
           {
@@ -1042,7 +1048,7 @@ export class FiveSleevesEngine {
         zones.push(
           {
             cx, cz, rMin: 7.6, rMax: 11, count: 18, lane,
-            modelIds: ['pumpkin', 'lantern-post', 'rock-a', 'barrel', 'torch'],
+            modelIds: ['pumpkin', 'ph-lantern', 'ph-rock', 'ph-barrel', 'ph-wine-barrel'],
             minSpacing: 1.8, faceCentre: true,
           },
           {
@@ -1068,12 +1074,12 @@ export class FiveSleevesEngine {
     zones.push(
       {
         cx: 0, cz: 0, rMin: 15, rMax: 26, count: 34,
-        modelIds: ['tree-a', 'tree-b', 'bush', 'rock-a', 'target-stand', 'barrel-proto', 'box-proto'],
+        modelIds: ['tree-a', 'tree-b', 'ph-fern', 'ph-grass', 'target-stand', 'ph-barrel', 'ph-crate'],
         avoidRects: roadRects, minSpacing: 2.8,
       },
       {
         cx: 0, cz: 0, rMin: 12.5, rMax: 15, count: 18,
-        modelIds: ['bench-city', 'bush', 'barrel', 'crate-big', 'banner-green'],
+        modelIds: ['ph-bench', 'ph-fern', 'ph-barrel', 'ph-crate', 'banner-green', 'ph-fire-pit'],
         avoidRects: roadRects, minSpacing: 2, faceCentre: true,
       },
     );

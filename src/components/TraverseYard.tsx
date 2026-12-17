@@ -747,12 +747,12 @@ export const TraverseYard: React.FC<TraverseYardProps> = ({
         ...planEnvScatter(settlement.seed * 7919 + 17, [
           {
             cx: 0, cz: 0, rMin: 11, rMax: 40, count: 110,
-            modelIds: ['tree-a', 'tree-b', 'trees-a-small', 'trees-b-medium', 'bush', 'rock-a', 'rock-c'],
+            modelIds: ['tree-a', 'tree-b', 'trees-a-small', 'trees-b-medium', 'ph-fern', 'ph-grass', 'ph-rock'],
             avoid: buildingAvoid, avoidRects: laneRects, minSpacing: 2.6,
           },
           {
             cx: 0, cz: 0, rMin: 7.8, rMax: 11.5, count: 40,
-            modelIds: ['bench-city', 'bush', 'barrel', 'crate-big', 'table-medium', 'chair-wood', 'crate-small', 'sack'],
+            modelIds: ['ph-bench', 'ph-fern', 'ph-barrel', 'ph-crate', 'table-medium', 'chair-wood', 'ph-wine-barrel', 'ph-fire-pit'],
             avoidRects: laneRects, minSpacing: 1.7, faceCentre: true,
           },
           {
@@ -769,7 +769,7 @@ export const TraverseYard: React.FC<TraverseYardProps> = ({
           },
         ]),
         ...planEnvRing({
-          modelId: 'streetlight', cx: 0, cz: 0, radius: 8.8, count: 8,
+          modelId: 'ph-street-lamp', cx: 0, cz: 0, radius: 8.8, count: 8,
           startAngle: Math.PI / 8,
           gaps: [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2],
           gapHalfWidth: 0.42,
