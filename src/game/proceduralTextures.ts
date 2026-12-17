@@ -188,3 +188,91 @@ export function sharedAsphaltTexture(): THREE.CanvasTexture | null {
   asphaltTexture ??= createAsphaltTexture();
   return asphaltTexture;
 }
+
+/**
+ * PBR-ish detail maps derived from the same seeded paintings: a Sobel
+ * height-to-normal conversion plus a roughness map, so wall/roof
+ * surfaces answer raking light with real normal shading instead of
+ * bump alone. Still original procedural canvas work — no downloads,
+ * no external assets. Data maps are linear (NoColorSpace).
+ */
+export function heightCanvasToNormal(
+  height: HTMLCanvasElement, strength = 2.2,
+): THREE.CanvasTexture {
+  const size = height.width;
+  const src = height.getContext('2d')!.getImageData(0, 0, size, size).data;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const out = ctx.createImageData(size, size);
+  const lum = (x: number, y: number): number => {
+    const wrappedX = (x + size) % size;
+    const wrappedY = (y + size) % size;
+    const i = (wrappedY * size + wrappedX) * 4;
+    return (src[i] + src[i + 1] + src[i + 2]) / 765;
+  };
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = (lum(x + 1, y) - lum(x - 1, y)) * strength;
+      const dy = (lum(x, y + 1) - lum(x, y - 1)) * strength;
+      const inv = 1 / Math.hypot(dx, dy, 1);
+      const i = (y * size + x) * 4;
+      out.data[i] = Math.round((-dx * inv * 0.5 + 0.5) * 255);
+      out.data[i + 1] = Math.round((dy * inv * 0.5 + 0.5) * 255);
+      out.data[i + 2] = Math.round((inv * 0.5 + 0.5) * 255);
+      out.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(out, 0, 0);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.NoColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 8;
+  return texture;
+}
+
+function derivedMaps(
+  create: () => THREE.CanvasTexture, roughnessBase: number,
+): { normalMap: THREE.CanvasTexture; roughnessMap: THREE.CanvasTexture } {
+  const colour = create();
+  const source = colour.image as HTMLCanvasElement;
+  const normalMap = heightCanvasToNormal(source);
+  normalMap.repeat.copy(colour.repeat);
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = source.width;
+  roughCanvas.height = source.height;
+  const ctx = roughCanvas.getContext('2d')!;
+  ctx.drawImage(source, 0, 0);
+  ctx.globalCompositeOperation = 'saturation';
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, roughCanvas.width, roughCanvas.height);
+  ctx.globalCompositeOperation = 'overlay';
+  const v = Math.round(roughnessBase * 255);
+  ctx.fillStyle = `rgb(${v},${v},${v})`;
+  ctx.fillRect(0, 0, roughCanvas.width, roughCanvas.height);
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.anisotropy = 8;
+  roughnessMap.repeat.copy(colour.repeat);
+  return { normalMap, roughnessMap };
+}
+
+let wallMaps: ReturnType<typeof derivedMaps> | null = null;
+let roofMaps: ReturnType<typeof derivedMaps> | null = null;
+
+/** Shared wall normal+roughness (browser only; null under node checks). */
+export function sharedWallPbrMaps(): ReturnType<typeof derivedMaps> | null {
+  if (typeof document === 'undefined') return null;
+  wallMaps ??= derivedMaps(createWallTexture, 0.94);
+  return wallMaps;
+}
+/** Shared roof normal+roughness (browser only; null under node checks). */
+export function sharedRoofPbrMaps(): ReturnType<typeof derivedMaps> | null {
+  if (typeof document === 'undefined') return null;
+  roofMaps ??= derivedMaps(createRoofTexture, 0.78);
+  return roofMaps;
+}

@@ -285,3 +285,11 @@ export function sanitizePortedSettings(raw: unknown): PortedSettingsFields {
       : DEFAULT_PORTED_SETTINGS.weatherEffects,
   };
 }
+
+// Visual-overhaul governor plans (shared with legacy 3D): post tiers,
+// shadow tiers, density budgets and the mobile shed decision live in
+// visualOverhaul.ts so both games shed in the same order.
+export {
+  POST_TIERS, GOVERNOR_SHED_ORDER, densityBudgetFor, instanceChunkPlan,
+  lodVisibleAt, mobileGovernorPlan, postTierFor, shadowTierFor,
+} from './visualOverhaul';

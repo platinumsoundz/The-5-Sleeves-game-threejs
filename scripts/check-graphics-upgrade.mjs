@@ -20,7 +20,8 @@ const post = read('src/game/graphicsPost.ts');
 for (const tier of ['performance', 'balanced', 'sharp', 'cinematic']) {
   check(post.includes(`${tier}: Object.freeze({`), `${tier} graphics profile exists`);
 }
-check(post.includes('post: false') && post.includes('bloom: false'),
+check(post.includes('POST_TIERS')
+  && read('src/game/visualOverhaul.ts').includes('post: false'),
   'performance tier is direct-render, no post cost on phones');
 check(post.includes('UnrealBloomPass') && post.includes('OutputPass')
   && post.includes('HalfFloatType'), 'bloom + output pass on half-float target');

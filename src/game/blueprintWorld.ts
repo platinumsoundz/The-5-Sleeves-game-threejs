@@ -1,5 +1,9 @@
 import * as THREE from 'three';
-import { sharedAsphaltTexture, sharedRoofTexture, sharedWallTexture } from './proceduralTextures';
+import {
+  sharedAsphaltTexture, sharedRoofPbrMaps, sharedRoofTexture,
+  sharedWallPbrMaps, sharedWallTexture,
+} from './proceduralTextures';
+import { buildingKitPlan, materialParams, type KitRole } from './visualOverhaul';
 import {
   ATLAS_DISC, ATLAS_REGIONS, ATLAS_ROADS, ATLAS_SETTLEMENTS, ATLAS_TOWERS,
   DIORAMA_DISC_RADIUS, atlasToDiorama, dioramaBearingOf, dioramaCampCentre,
@@ -878,11 +882,14 @@ const mat = (color: number, opts: Partial<THREE.MeshStandardMaterialParameters> 
     opts.envMapIntensity ?? base.envMapIntensity, opts.flatShading ? 1 : 0,
     opts.transparent ? 1 : 0, opts.opacity ?? 1, opts.side ?? 0,
     opts.map ? (opts.map as THREE.Texture).uuid : '', opts.bumpScale ?? base.bumpScale,
+    opts.normalMap ? (opts.normalMap as THREE.Texture).uuid : '',
+    opts.roughnessMap ? (opts.roughnessMap as THREE.Texture).uuid : '',
   ].join('|');
   let material = materialCache.get(key);
   if (!material) {
     material = new THREE.MeshStandardMaterial({
-      ...base, color, ...opts,
+      ...base, color,
+      ...Object.fromEntries(Object.entries(opts).filter(([, v]) => v !== undefined)),
     });
     materialCache.set(key, material);
   }
@@ -931,6 +938,8 @@ interface Ctx {
   lampMats: Set<THREE.MeshStandardMaterial>;
   cullables: { obj: THREE.Object3D; x: number; z: number;
     tier: 'scatter' | 'detail'; visible: boolean; radius?: number }[];
+  /** Building-kit trim pieces awaiting instanced flush (visualOverhaul). */
+  kitPieces: { spec: InstancedBoxSpec; role: KitRole; accent: number }[];
 }
 function cullable(
   ctx: Ctx, obj: THREE.Object3D, x: number, z: number,
@@ -1509,7 +1518,7 @@ function buildBuilding(
   if (!enterable) {
     // Solid scenery shell: painted door, whole-footprint collider.
     addBox(ctx, ctx.group, x, y + h / 2, z, w, h, d,
-      mat(style.wall, { map: sharedWallTexture() ?? undefined, bumpMap: sharedWallTexture() ?? undefined, bumpScale: 0.18 }), name, true, rotY);
+      mat(style.wall, { map: sharedWallTexture() ?? undefined, normalMap: sharedWallPbrMaps()?.normalMap, roughnessMap: sharedWallPbrMaps()?.roughnessMap, ...materialParams('plaster') }), name, true, rotY);
   } else {
     // Hollow shell at the same footprint/scale as the solid shell:
     // 0.3m walls, a 1.4 x 2.2m doorway (player diameter 0.84m), a
@@ -1525,7 +1534,9 @@ function buildBuilding(
     // inns' do.
     const wall = mat(style.wall, {
       map: sharedWallTexture() ?? undefined,
-      bumpMap: sharedWallTexture() ?? undefined, bumpScale: 0.18,
+      normalMap: sharedWallPbrMaps()?.normalMap,
+      roughnessMap: sharedWallPbrMaps()?.roughnessMap,
+      ...materialParams('plaster'),
     });
     const doorW = item === 'infirmary' || item === 'archive'
       || item === 'atelier' || item === 'stable' || item === 'house'
@@ -1684,7 +1695,7 @@ function buildBuilding(
     }
   }
   const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.hypot(w, d) / 2 + 0.35, 1.7, 4),
-    mat(style.roof, { map: sharedRoofTexture() ?? undefined, bumpMap: sharedRoofTexture() ?? undefined, bumpScale: 0.22 }));
+    mat(style.roof, { map: sharedRoofTexture() ?? undefined, normalMap: sharedRoofPbrMaps()?.normalMap, roughnessMap: sharedRoofPbrMaps()?.roughnessMap, ...materialParams('roof') }));
   roof.position.set(x, y + h + 0.85, z);
   roof.rotation.y = rotY + Math.PI / 4;
   roof.scale.set(w / Math.hypot(w, d) * 1.42, 1, d / Math.hypot(w, d) * 1.42);
@@ -1718,6 +1729,30 @@ function buildBuilding(
   if (item === 'shop' || item === 'merchant-hall') {
     addBox(ctx, ctx.group, x + fx * (d / 2 + 0.75), y + 2.25, z + fz * (d / 2 + 0.75),
       w * 0.8, 0.12, 1.5, mat(SPOKE_PALETTE[spoke]), `${name}-awning`, false, rotY);
+  }
+  // Building-kit trim (visualOverhaul.buildingKitPlan): corner boards,
+  // fascia/gutter/downpipes, door frame, framed+shuttered windows on
+  // all four walls, lantern, sign and yard props at metre scale.
+  // Pieces are queued and instanced in spatial chunks at flush time —
+  // ~83 pieces per building as a handful of draw calls, no colliders,
+  // nothing in the doorway corridor.
+  const kitDoorW = enterable
+    ? (item === 'infirmary' || item === 'archive' || item === 'atelier'
+      || item === 'stable' || item === 'house' || item === 'shop' ? 1.6 : 1.4)
+    : 0.95;
+  for (const piece of buildingKitPlan({
+    width: w, depth: d, wallHeight: h,
+    doorWidth: kitDoorW, doorHeight: enterable ? 2.2 : 1.9,
+    windowXs: [-w / 3, w / 3], windowY: 1.8, windowW: 0.7, windowH: 0.8,
+  })) {
+    const pos = at(piece.lx, piece.lz);
+    ctx.kitPieces.push({
+      role: piece.role, accent: SPOKE_PALETTE[spoke],
+      spec: {
+        x: pos.x, y: y + piece.y, z: pos.z,
+        w: piece.sx, h: piece.sy, d: piece.sz, rotY: rotY + piece.rotY,
+      },
+    });
   }
   if (!enterable) return null;
   const vec = (lx: number, lz: number) => {
@@ -3093,6 +3128,43 @@ const DETAIL_COLORS: Record<DetailKind, number> = {
   'grass-tuft': 0x5d8a4a, flower: 0xe8a8c8, pebble: 0x8a867c,
   reed: 0x4a7d5e, ember: 0xff8a3d, 'mist-mote': 0xc4b5fd,
 };
+/** Instance queued building-kit trim by role + 75 m chunk, registered
+ *  as distance-cullable detail (same budget language as scatter). */
+function flushBuildingKit(ctx: Ctx): void {
+  const roleMaterial = (role: KitRole, accent: number): THREE.Material => {
+    switch (role) {
+      case 'glass': return ctx.windowMat;
+      case 'accent': return mat(accent, {
+        emissive: accent, emissiveIntensity: 0.35, ...materialParams('cloth-worn'),
+      });
+      case 'stone': return mat(0x78716c, materialParams('stone'));
+      case 'metal': return mat(0x5b666b, materialParams('metal-worn'));
+      case 'prop': return mat(0x8a6a48, materialParams('wood'));
+      default: return mat(0x4a3225, materialParams('wood-dark'));
+    }
+  };
+  const groups = new Map<string, typeof ctx.kitPieces>();
+  for (const piece of ctx.kitPieces) {
+    const chunk = `${Math.floor((piece.spec.x + 150) / 75)},${Math.floor((piece.spec.z + 150) / 75)}`;
+    const key = `${chunk}|${piece.role}|${piece.role === 'accent' ? piece.accent : 0}`;
+    const group = groups.get(key) ?? [];
+    group.push(piece);
+    groups.set(key, group);
+  }
+  let index = 0;
+  for (const pieces of groups.values()) {
+    const mesh = addInstancedBoxes(
+      ctx, pieces.map((piece) => piece.spec),
+      roleMaterial(pieces[0].role, pieces[0].accent),
+      `building-kit-${pieces[0].role}-${index++}`,
+    );
+    const cx = pieces.reduce((n, piece) => n + piece.spec.x, 0) / pieces.length;
+    const cz = pieces.reduce((n, piece) => n + piece.spec.z, 0) / pieces.length;
+    cullable(ctx, mesh, cx, cz, 'detail', 38);
+  }
+  ctx.kitPieces = [];
+}
+
 export function buildDetailScatterPlan(
   ground: GroundFn,
   avoidBoxes: readonly PlatformBox[] = [],
@@ -3277,6 +3349,7 @@ export function buildBlueprintWorld(options: {
       color: 0xffffff, transparent: true, opacity: 0.85 }),
     lampMats: new Set(),
     cullables: [],
+    kitPieces: [],
   };
   ctx.group.name = 'blueprint-a-world';
   buildLandscape(ctx);
@@ -3285,6 +3358,7 @@ export function buildBlueprintWorld(options: {
   const dungeons = buildDungeons(ctx);
   const camps = buildCamps(ctx);
   const enemyMarkers = buildRegionDressingScene(ctx);
+  flushBuildingKit(ctx);
   buildDetailScatter(ctx);
   ctx.counts.cullables = ctx.cullables.length;
   ctx.counts.entranceTorches = dungeons.reduce(

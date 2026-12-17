@@ -6,6 +6,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import type { QualityProfileName } from './performanceProfiles';
 import { postChainPlan } from './graphicsReferencePatterns';
+import { POST_TIERS } from './visualOverhaul';
 
 export interface GraphicsProfile {
   post: boolean;
@@ -31,29 +32,10 @@ export interface GraphicsProfile {
  */
 export const GRAPHICS_PROFILES: Readonly<Record<QualityProfileName, Readonly<GraphicsProfile>>> =
   Object.freeze({
-    performance: Object.freeze({
-      post: false, bloom: false, bloomStrength: 0, bloomRadius: 0,
-      bloomThreshold: 1, saturation: 1, contrast: 1, vignette: 0,
-      grain: 0, samples: 0, cameraFar: 240, detailDistance: 72,
-    }),
-    balanced: Object.freeze({
-      post: true, bloom: true, bloomStrength: 0.22, bloomRadius: 0.5,
-      bloomThreshold: 0.86, saturation: 1.08, contrast: 1.04,
-      vignette: 0.16, grain: 0.012, samples: 0, cameraFar: 290,
-      detailDistance: 96,
-    }),
-    sharp: Object.freeze({
-      post: true, bloom: true, bloomStrength: 0.32, bloomRadius: 0.58,
-      bloomThreshold: 0.82, saturation: 1.12, contrast: 1.06,
-      vignette: 0.2, grain: 0.016, samples: 4, cameraFar: 340,
-      detailDistance: 124,
-    }),
-    cinematic: Object.freeze({
-      post: true, bloom: true, bloomStrength: 0.42, bloomRadius: 0.68,
-      bloomThreshold: 0.78, saturation: 1.16, contrast: 1.08,
-      vignette: 0.24, grain: 0.02, samples: 4, cameraFar: 400,
-      detailDistance: 156,
-    }),
+    performance: Object.freeze({ ...POST_TIERS.performance }),
+    balanced: Object.freeze({ ...POST_TIERS.balanced }),
+    sharp: Object.freeze({ ...POST_TIERS.sharp }),
+    cinematic: Object.freeze({ ...POST_TIERS.cinematic }),
   });
 
 export function graphicsProfile(name: unknown): Readonly<GraphicsProfile> {

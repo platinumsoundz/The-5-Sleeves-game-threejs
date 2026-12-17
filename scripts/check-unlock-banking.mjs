@@ -170,7 +170,7 @@ const milestones = {
   check(src('src/components/Wardrobe.tsx').includes('notice')
     && src('src/components/Mounts.tsx').includes('notice'),
   'Wardrobe/Mounts panels surface equip/select outcomes');
-  check(src('public/sw.js').includes("const VERSION = 'v17'"),
+  check(src('public/sw.js').includes("const VERSION = 'v24'"),
     'service worker cache bumped to v15');
 }
 

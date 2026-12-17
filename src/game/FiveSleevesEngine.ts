@@ -216,6 +216,7 @@ import {
 } from './fpsSettings';
 import { createFrameGovernor, qualityProfile } from './performanceProfiles';
 import { GraphicsPostPipeline, graphicsProfile } from './graphicsPost';
+import { regionWeatherAt } from './visualOverhaul';
 import {
   createLightingRigDriver, lightingAccentFor, lightingRegionForPlace,
   lightingRigFor, lightingTimeForPhase, type LightingAccent,
@@ -414,6 +415,12 @@ export class FiveSleevesEngine {
   private splitGeometryCache: SplitGeometry | null = null;
   private splitPlayerCount = 1;
   private weather: WeatherKind = 'clear';
+  /** Weather front spreading ring-by-ring from its origin region
+   *  (visualOverhaul.regionWeatherAt): the disc no longer flips kind
+   *  everywhere at once — Fire can still be clear while Water rains. */
+  private weatherFront = {
+    previous: 'clear' as WeatherKind, origin: 'centre', progress: 1,
+  };
   private autoWeatherCycle = true;
   private weatherCycleTimer = 75;
   // Achievement-unlocked cheats (ranksCheats.ts, mirrored with the 3D
@@ -1842,6 +1849,11 @@ export class FiveSleevesEngine {
   }
 
   public setWeather(weather: WeatherKind): void {
+    if (weather !== this.weather) {
+      this.weatherFront = {
+        previous: this.weather, origin: this.atmosphereRegion, progress: 0,
+      };
+    }
     this.weather = weather;
     this.stats.weather = weather;
     this.callbacks.onStatsChange({ ...this.stats });
@@ -8836,9 +8848,19 @@ export class FiveSleevesEngine {
     const pinnedHour = this.atmosphere === 'daylight' ? 10
       : this.atmosphere === 'dusk' ? 18.7
       : this.atmosphere === 'cipher-night' ? 23 : null;
+    // Front travel: ~45 s for a front to cross the whole disc.
+    if (this.weatherFront.progress < 1) {
+      this.weatherFront.progress = Math.min(
+        1, this.weatherFront.progress + dt / 45);
+    }
+    const regionalWeather = regionWeatherAt({
+      previousKind: this.weatherFront.previous, nextKind: this.weather,
+      origin: this.weatherFront.origin, region: this.atmosphereRegion,
+      progress: this.weatherFront.progress,
+    });
     const target = atmosphereAt({
       hour: pinnedHour ?? hourAt(this.atmosphereElapsed),
-      weather: this.weather, region: this.atmosphereRegion,
+      weather: regionalWeather.kind, region: this.atmosphereRegion,
       quality: this.isSoftwareGl ? 'performance' : this.atmosphereQuality,
       reducedMotion: this.atmosphereReducedMotion,
       elapsedSeconds: this.atmosphereElapsed,

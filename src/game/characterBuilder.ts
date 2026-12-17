@@ -7,6 +7,9 @@ import {
   blendPoseValue, createAnimationBlend, createBlendWeights, locomotionWeightsInto,
   type AnimationBlend, type BlendStateId, type BlendWeights, type MutableBlendWeights,
 } from './graphicsReferencePatterns';
+import {
+  FACE_LAYOUT, WEAPON_SOCKETS, materialParams, type WeaponSocketId,
+} from './visualOverhaul';
 
 export interface ArticulatedCharacter {
   root: THREE.Group;
@@ -19,6 +22,9 @@ export interface ArticulatedCharacter {
   sleeveMesh: THREE.Mesh | null;
   sleeveGlowLight: THREE.PointLight | null;
   weaponAnchor: THREE.Group;
+  /** Named weapon sockets (visualOverhaul WEAPON_SOCKETS): hand anchor
+   *  plus back/hip/shoulder sheaths, identical placement in legacy 3D. */
+  sockets?: Partial<Record<WeaponSocketId, THREE.Group>>;
   cipherOrb: THREE.Group | null;
   gliderMesh: THREE.Group | null;
   isProcedural: boolean;
@@ -61,9 +67,7 @@ export function createAjayeRig(domain: ElementDomain, outfitHex = 0x27272a, skin
   const hitMaterials: THREE.MeshStandardMaterial[] = [];
 
   const jacketMat = new THREE.MeshStandardMaterial({
-    color: outfitHex,
-    roughness: 0.72,
-    metalness: 0.12,
+    color: outfitHex, ...materialParams('cloth'),
   });
   const undershirtMat = new THREE.MeshStandardMaterial({
     color: 0x18181b,
@@ -71,24 +75,28 @@ export function createAjayeRig(domain: ElementDomain, outfitHex = 0x27272a, skin
     metalness: 0.05,
   });
   const pantsMat = new THREE.MeshStandardMaterial({
-    color: 0x1c1917,
-    roughness: 0.8,
-    metalness: 0.08,
+    color: 0x1c1917, ...materialParams('cloth-worn'),
   });
   const bootMat = new THREE.MeshStandardMaterial({
-    color: 0x09090b,
-    roughness: 0.45,
-    metalness: 0.25,
+    color: 0x09090b, ...materialParams('boot'),
   });
   const skinMat = new THREE.MeshStandardMaterial({
-    color: skinHex,
-    roughness: 0.65,
-    metalness: 0.02,
+    color: skinHex, ...materialParams('skin'),
   });
   const hairMat = new THREE.MeshStandardMaterial({
-    color: 0x14110f,
-    roughness: 0.9,
-    metalness: 0.02,
+    color: 0x14110f, ...materialParams('hair'),
+  });
+  const leatherMat = new THREE.MeshStandardMaterial({
+    color: 0x4a392c, ...materialParams('leather'),
+  });
+  const metalMat = new THREE.MeshStandardMaterial({
+    color: 0x8a9296, ...materialParams('metal'),
+  });
+  const eyeWhiteMat = new THREE.MeshStandardMaterial({
+    color: 0xf2ead8, roughness: 0.35, metalness: 0,
+  });
+  const mouthMat = new THREE.MeshStandardMaterial({
+    color: 0x6e4d43, roughness: 0.7, metalness: 0,
   });
   const eyeMat = new THREE.MeshStandardMaterial({
     color: 0x38bdf8,
@@ -128,6 +136,25 @@ export function createAjayeRig(domain: ElementDomain, outfitHex = 0x27272a, skin
     boot.position.set(0, -0.72, 0.04);
     boot.castShadow = true;
     legPivot.add(boot);
+    // Clothing trim (CLOTHING_LAYERS): knee pad, cargo pocket, ankle
+    // wrap, boot sole + toe cap — silhouette detail at conversation range.
+    const kneePad = new THREE.Mesh(new THREE.SphereGeometry(0.062, 8, 6), leatherMat);
+    kneePad.scale.set(1, 1.15, 0.55);
+    kneePad.position.set(0, -0.34, 0.062);
+    legPivot.add(kneePad);
+    const cargo = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.13, 0.11), pantsMat);
+    cargo.position.set(xOffset > 0 ? 0.085 : -0.085, -0.22, 0.01);
+    legPivot.add(cargo);
+    const wrap = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.066, 0.07, 10), leatherMat);
+    wrap.position.y = -0.63;
+    legPivot.add(wrap);
+    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.035, 0.27), leatherMat);
+    sole.position.set(0, -0.775, 0.045);
+    legPivot.add(sole);
+    const toeCap = new THREE.Mesh(new THREE.SphereGeometry(0.068, 8, 6), bootMat);
+    toeCap.scale.set(1, 0.72, 1.1);
+    toeCap.position.set(0, -0.73, 0.15);
+    legPivot.add(toeCap);
 
     return legPivot;
   };
@@ -158,6 +185,35 @@ export function createAjayeRig(domain: ElementDomain, outfitHex = 0x27272a, skin
   collar.position.set(0, 1.33, 0);
   bodyGroup.add(collar);
 
+  // Jacket/belt trim: zip, chest pocket, hem band, shoulder pads, belt
+  // with buckle + pouches. Jacket pieces share jacketMat so wardrobe
+  // recolour carries them; belt leather never recolours.
+  const zip = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.4, 0.016), metalMat);
+  zip.position.set(0, 1.1, 0.122);
+  bodyGroup.add(zip);
+  const chestPocket = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.1, 0.02), jacketMat);
+  chestPocket.position.set(0.1, 1.2, 0.118);
+  bodyGroup.add(chestPocket);
+  const hem = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.07, 0.26), jacketMat);
+  hem.position.set(0, 0.9, -0.01);
+  bodyGroup.add(hem);
+  for (const side of [-1, 1]) {
+    const pad = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), jacketMat);
+    pad.scale.set(1.15, 0.72, 1.05);
+    pad.position.set(side * 0.225, 1.315, 0);
+    pad.castShadow = true;
+    bodyGroup.add(pad);
+    const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.11, 0.05), leatherMat);
+    pouch.position.set(side * 0.15, 0.845, 0.1);
+    bodyGroup.add(pouch);
+  }
+  const belt = new THREE.Mesh(new THREE.BoxGeometry(0.345, 0.055, 0.225), leatherMat);
+  belt.position.y = 0.865;
+  bodyGroup.add(belt);
+  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.045, 0.018), metalMat);
+  buckle.position.set(0, 0.865, 0.118);
+  bodyGroup.add(buckle);
+
   // Left Arm (with glowing Sleeve on LEFT FOREARM ONLY)
   // Note: Character faces +Z, so character's LEFT arm is at +X!
   const leftArm = new THREE.Group();
@@ -186,9 +242,17 @@ export function createAjayeRig(domain: ElementDomain, outfitHex = 0x27272a, skin
   sleeveBand.position.y = -0.33;
   leftArm.add(sleeveBand);
 
+  const leftCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.066, 0.06, 10), jacketMat);
+  leftCuff.position.y = -0.235;
+  leftArm.add(leftCuff);
   const leftHand = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), skinMat);
+  leftHand.scale.set(0.92, 1.12, 0.62);
   leftHand.position.y = -0.52;
   leftArm.add(leftHand);
+  const leftThumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.013, 0.035, 4, 6), skinMat);
+  leftThumb.position.set(-0.042, -0.5, 0.028);
+  leftThumb.rotation.z = 0.6;
+  leftArm.add(leftThumb);
 
   const sleeveGlowLight = new THREE.PointLight(domainInfo.hex, 0.85, 2.4);
   sleeveGlowLight.position.set(0.06, -0.38, 0.05);
@@ -207,13 +271,37 @@ export function createAjayeRig(domain: ElementDomain, outfitHex = 0x27272a, skin
   rightForearm.castShadow = true;
   rightArm.add(rightForearm);
 
+  const rightCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.06, 0.06, 10), jacketMat);
+  rightCuff.position.y = -0.455;
+  rightArm.add(rightCuff);
   const rightHand = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), skinMat);
+  rightHand.scale.set(0.92, 1.12, 0.62);
   rightHand.position.y = -0.52;
   rightArm.add(rightHand);
+  const rightThumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.013, 0.035, 4, 6), skinMat);
+  rightThumb.position.set(0.042, -0.5, 0.028);
+  rightThumb.rotation.z = -0.6;
+  rightArm.add(rightThumb);
 
   const weaponAnchor = new THREE.Group();
-  weaponAnchor.position.set(0, -0.52, 0);
+  weaponAnchor.name = 'socket-right-hand';
+  weaponAnchor.position.set(...WEAPON_SOCKETS['right-hand'].position);
   rightArm.add(weaponAnchor);
+  // Sheath sockets (back/hip/shoulder) + left hand, from the shared
+  // socket table so sheathed weapons sit identically in both games.
+  const sockets: Partial<Record<WeaponSocketId, THREE.Group>> = {
+    'right-hand': weaponAnchor,
+  };
+  const socketParents = { leftArm, rightArm, bodyGroup };
+  for (const socket of Object.values(WEAPON_SOCKETS)) {
+    if (socket.id === 'right-hand') continue;
+    const group = new THREE.Group();
+    group.name = `socket-${socket.id}`;
+    group.position.set(...socket.position);
+    group.rotation.set(...socket.rotation);
+    socketParents[socket.parent].add(group);
+    sockets[socket.id] = group;
+  }
 
   bodyGroup.add(leftArm, rightArm);
 
@@ -230,11 +318,46 @@ export function createAjayeRig(domain: ElementDomain, outfitHex = 0x27272a, skin
   cranium.castShadow = true;
   headGroup.add(cranium);
 
-  const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.017, 8, 8), eyeMat);
-  eyeL.position.set(0.044, 0.015, 0.118);
-  const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.017, 8, 8), eyeMat);
-  eyeR.position.set(-0.044, 0.015, 0.118);
-  headGroup.add(eyeL, eyeR);
+  // Face from the shared FACE_LAYOUT (legacy fighter parity): eye
+  // white/iris/pupil, brows, nose + bridge, mouth + lower lip, ears,
+  // jaw/cheek planes. Identity reads at conversation distance; the
+  // Sleeve/domain colour never touches the face.
+  const face = FACE_LAYOUT;
+  for (const side of [-1, 1]) {
+    const white = new THREE.Mesh(new THREE.SphereGeometry(face.eye.whiteR, 10, 8), eyeWhiteMat);
+    white.scale.set(1, 0.78, 0.55);
+    white.position.set(side * face.eye.x, face.eye.y, face.eye.z);
+    const iris = new THREE.Mesh(new THREE.SphereGeometry(face.eye.irisR, 8, 8), eyeMat);
+    iris.position.set(side * face.eye.x, face.eye.y, face.eye.z + 0.011);
+    const pupil = new THREE.Mesh(
+      new THREE.SphereGeometry(face.eye.pupilR, 6, 6),
+      new THREE.MeshStandardMaterial({ color: 0x141210, roughness: 0.3 }),
+    );
+    pupil.position.set(side * face.eye.x, face.eye.y, face.eye.z + 0.019);
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(face.brow.w, face.brow.h, 0.014), hairMat);
+    brow.position.set(side * face.brow.x, face.brow.y, face.brow.z);
+    brow.rotation.z = side * -face.brow.tilt;
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(face.ear.r, 8, 6), skinMat);
+    ear.scale.set(0.45, 1, 0.72);
+    ear.position.set(side * face.ear.x, face.ear.y, face.ear.z);
+    const jaw = new THREE.Mesh(new THREE.SphereGeometry(face.jaw.r, 8, 6), skinMat);
+    jaw.scale.set(0.85, 0.72, 0.8);
+    jaw.position.set(side * face.jaw.x, face.jaw.y, face.jaw.z);
+    const cheek = new THREE.Mesh(new THREE.SphereGeometry(face.cheek.r, 8, 6), skinMat);
+    cheek.scale.set(0.9, 0.7, 0.6);
+    cheek.position.set(side * face.cheek.x, face.cheek.y, face.cheek.z);
+    headGroup.add(white, iris, pupil, brow, ear, jaw, cheek);
+  }
+  const nose = new THREE.Mesh(new THREE.BoxGeometry(face.nose.w, face.nose.h, 0.03), skinMat);
+  nose.position.set(0, face.nose.y, face.nose.z);
+  const noseBridge = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), skinMat);
+  noseBridge.scale.set(0.75, 1.8, 0.8);
+  noseBridge.position.set(0, face.nose.bridgeY, face.nose.z + 0.004);
+  const mouth = new THREE.Mesh(new THREE.BoxGeometry(face.mouth.w, face.mouth.h, 0.012), mouthMat);
+  mouth.position.set(0, face.mouth.y, face.mouth.z);
+  const lowerLip = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.007, 0.01), mouthMat);
+  lowerLip.position.set(0, face.mouth.lowerLipY, face.mouth.z - 0.004);
+  headGroup.add(nose, noseBridge, mouth, lowerLip);
 
   // Tight curls crown & drop-down locks
   const hairCrown = new THREE.Group();
@@ -279,6 +402,7 @@ export function createAjayeRig(domain: ElementDomain, outfitHex = 0x27272a, skin
     sleeveMesh,
     sleeveGlowLight,
     weaponAnchor,
+    sockets,
     cipherOrb: null,
     gliderMesh,
     isProcedural: true,
@@ -504,8 +628,21 @@ export async function buildCharacterFromConfig(config: CharacterConfig): Promise
   sleeveGlowLight.position.set(0.36, 0.94, 0.08);
   bodyGroup.add(sleeveGlowLight);
 
+  weaponAnchor.name = 'socket-right-hand';
   weaponAnchor.position.set(-0.34, 0.96, 0.24);
   bodyGroup.add(weaponAnchor);
+  const sockets: Partial<Record<WeaponSocketId, THREE.Group>> = {
+    'right-hand': weaponAnchor,
+  };
+  for (const socket of Object.values(WEAPON_SOCKETS)) {
+    if (socket.id === 'right-hand' || socket.parent !== 'bodyGroup') continue;
+    const group = new THREE.Group();
+    group.name = `socket-${socket.id}`;
+    group.position.set(...socket.position);
+    group.rotation.set(...socket.rotation);
+    bodyGroup.add(group);
+    sockets[socket.id] = group;
+  }
 
   if (config.weaponModel && config.weaponModel !== 'none') {
     await swapRigWeapon(
@@ -520,6 +657,7 @@ export async function buildCharacterFromConfig(config: CharacterConfig): Promise
         sleeveMesh,
         sleeveGlowLight,
         weaponAnchor,
+        sockets,
         cipherOrb: null,
         gliderMesh: null,
         isProcedural: false,
@@ -546,6 +684,7 @@ export async function buildCharacterFromConfig(config: CharacterConfig): Promise
     sleeveMesh,
     sleeveGlowLight,
     weaponAnchor,
+    sockets,
     cipherOrb: null,
     gliderMesh,
     isProcedural: false,
