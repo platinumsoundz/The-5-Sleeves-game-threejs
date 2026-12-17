@@ -54,7 +54,7 @@ for (const model of m.KAYKIT_ENV_MODELS) {
       && urls[0].includes('@') && urls[0].endsWith(model.file),
     `pinned URLs ${model.id}`);
   }
-  check(model.height > 0 && model.rank >= 0 && model.rank <= 2,
+  check(model.height > 0 && model.rank >= 0 && model.rank <= 3,
     `sane height/rank ${model.id}`);
 }
 check(m.kaykitEnvModelUrls('nope').length === 0, 'unknown model has no URL');
@@ -143,7 +143,7 @@ check(/Kay Lousberg/.test(notices) && /CC0/.test(notices)
 
 // Realistic Poly Haven layer: catalogue, tier fallback, URL rewrites, HDRI.
 const ph = m.KAYKIT_ENV_MODELS.filter((x) => x.source === 'polyhaven');
-check(ph.length === 10, 'ten realistic polyhaven replacements');
+check(ph.length === 49, '49 realistic polyhaven models (props/weapons/tools/world)');
 check(m.REALISTIC_CATALOGUES[0].models === 522
   && m.REALISTIC_CATALOGUES[1].assets === 2502,
 'big CC0 catalogues recorded (polyhaven + ambientcg)');
@@ -165,5 +165,20 @@ check(m.REALISTIC_HDRI.url.includes('dl.polyhaven.org')
 'realistic HDRI is polyhaven CC0');
 check(read('THIRD_PARTY_NOTICES.md').includes('Poly Haven realistic'),
 'credits name polyhaven realistic models');
+
+check(m.KAYKIT_ENV_MODELS.filter((x) => x.kind === 'weapon').length === 5
+  && m.KAYKIT_ENV_MODELS.filter((x) => x.kind === 'tool').length >= 10,
+'photorealistic weapons + tools catalogued');
+check(!m.KAYKIT_ENV_MODELS.some((x) => /rifle|pistol|grenade/.test(x.file)),
+'no firearms in realistic catalogue (canon)');
+check(m.effectiveEnvModelId('ph-dagger', 'high') === 'target-stand'
+  && m.effectiveEnvModelId('ph-dagger', 'ultra') === 'ph-dagger',
+'weapons ultra-only, fallback below');
+check(m.REALISTIC_TEXTURE_SETS.length === 10
+  && m.realisticTextureUrls('grass_ground').diffuse.endsWith('grass_ground_diff_1k.jpg'),
+'ten scanned PBR texture sets');
+check(typeof m.loadRealisticProp === 'function'
+  && typeof m.applyRealisticTextureSet === 'function',
+'on-demand prop loader + texture applier exported');
 
 console.log(`\n${n}/${n} kaykit-environment checks passed`);

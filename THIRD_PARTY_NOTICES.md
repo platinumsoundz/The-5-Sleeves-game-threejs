@@ -168,3 +168,13 @@ copied into this repo. See the realistic design lock doc.
   RoomEnvironment reflections at medium tier and up. No binary is
   bundled in this repo; models are scaled to normalised heights and
   grounded at their footprint centre; no other modification.
+
+Expanded 2026-12-17 (photorealistic collection): 49 Poly Haven CC0 glTF
+models wired/catalogued — world props, furniture, nature, medieval
+weapons (ornate dagger/war hammer, kite shield, axes) and tools
+(hammer, saw, wrench, pliers, crowbar, spade, toolbox, etc.) — plus
+10 scanned 1k PBR texture sets (grass, cobblestone, medieval wood,
+plaster-stone, clay roof, bark, sand, snow, dirt, stone pathway).
+Real 3D geometry/textures streamed from dl.polyhaven.org at runtime,
+tier-gated (weapons/tools ultra only), KayKit/procedural fallback.
+Firearms excluded. CC0-1.0, no attribution required; credited here.

@@ -1029,12 +1029,12 @@ export class FiveSleevesEngine {
         zones.push(
           {
             cx, cz, rMin: 7.6, rMax: 11, count: 26, lane,
-            modelIds: ['ph-bench', 'ph-fern', 'ph-barrel', 'ph-crate', 'table-medium', 'chair-wood', `flag-${colour}`, 'ph-lantern', 'ph-wine-barrel', 'ph-fire-pit'],
+            modelIds: ['ph-bench', 'ph-fern', 'ph-barrel', 'ph-crate', 'ph-table-real', 'ph-chair-real', `flag-${colour}`, 'ph-lantern', 'ph-wine-barrel', 'ph-fire-pit', 'ph-bucket', 'ph-basket', 'ph-flower', 'ph-bookshelf', 'ph-ladder'],
             minSpacing: 1.8, faceCentre: true,
           },
           {
             cx, cz, rMin: 17.5, rMax: 27, count: 42, lane,
-            modelIds: ['tree-a', 'tree-b', 'trees-a-small', 'trees-b-medium', 'trees-a-large', 'ph-fern', 'ph-grass', 'ph-rock'],
+            modelIds: ['tree-a', 'tree-b', 'trees-a-small', 'trees-b-medium', 'trees-a-large', 'ph-fern', 'ph-grass', 'ph-rock', 'ph-bush-real', 'ph-flower', 'ph-stump', 'ph-rock-09', 'ph-grass-bermuda'],
             minSpacing: 3,
           },
           {
@@ -1081,6 +1081,13 @@ export class FiveSleevesEngine {
         cx: 0, cz: 0, rMin: 12.5, rMax: 15, count: 18,
         modelIds: ['ph-bench', 'ph-fern', 'ph-barrel', 'ph-crate', 'banner-green', 'ph-fire-pit'],
         avoidRects: roadRects, minSpacing: 2, faceCentre: true,
+      },
+      {
+        // Photorealistic weapons/tools laid out at the Training Yard
+        // (ultra tier downloads; lower tiers get the fallback props).
+        cx: 0, cz: 0, rMin: 13, rMax: 16, count: 14,
+        modelIds: ['ph-dagger', 'ph-war-hammer', 'ph-kite-shield', 'ph-wooden-axe', 'ph-hatchet', 'ph-hammer', 'ph-handsaw', 'ph-toolbox', 'ph-spade', 'ph-sledgehammer', 'ph-watering-can', 'ph-medical-box'],
+        avoidRects: roadRects, minSpacing: 2.2, faceCentre: true,
       },
     );
 

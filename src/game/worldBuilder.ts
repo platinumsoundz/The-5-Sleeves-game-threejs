@@ -28,6 +28,7 @@ import { createWildlifeAgent, type WildlifeRegionId } from './wildlife';
 import { createEnemyCombat, type EnemyCombatState } from './combatDepth';
 import { studioArtUri } from './studioArtInterchange';
 import { resolvePbrPreset } from './graphicsReferencePatterns';
+import { applyRealisticTextureSet } from './kaykitEnvironment';
 
 export interface CollectibleCoin {
   id: string;
@@ -343,6 +344,9 @@ export async function buildWorlds(
     vertexColors: true,
   });
   const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+  // Photorealistic scanned detail over the biome-tinted terrain
+  // (normal/roughness only; vertex colour keeps region identity).
+  void applyRealisticTextureSet(terrainMat, 'grass_ground', 'medium', { repeat: 90, detailOnly: true });
   terrainMesh.receiveShadow = true;
   storyGroup.add(terrainMesh);
 
@@ -397,9 +401,11 @@ export async function buildWorlds(
   storyGroup.add(nsRoad, ewRoad);
 
   // Central Plaza Stone Ring & Sanctuary Safe Zone Border
+  const plazaMat = new THREE.MeshStandardMaterial(resolvePbrPreset('centre-stone').materialParams);
+  void applyRealisticTextureSet(plazaMat, 'cobblestone_floor_01', 'medium', { repeat: 10 });
   const plazaRing = new THREE.Mesh(
     new THREE.CylinderGeometry(11.5, 12.2, 0.14, 32),
-    new THREE.MeshStandardMaterial(resolvePbrPreset('centre-stone').materialParams),
+    plazaMat,
   );
   plazaRing.position.set(0, -0.03, 14);
   plazaRing.receiveShadow = true;
@@ -414,9 +420,11 @@ export async function buildWorlds(
   storyGroup.add(sanctuaryBorder);
 
   // Sanctuary Sparring & Training Pad (East side of Sanctuary)
+  const trainingPadMat = new THREE.MeshStandardMaterial(resolvePbrPreset('training-pad-wood').materialParams);
+  void applyRealisticTextureSet(trainingPadMat, 'medieval_wood', 'medium', { repeat: 3 });
   const trainingPad = new THREE.Mesh(
     new THREE.CylinderGeometry(2.8, 3.0, 0.12, 24),
-    new THREE.MeshStandardMaterial(resolvePbrPreset('training-pad-wood').materialParams),
+    trainingPadMat,
   );
   trainingPad.position.set(7.4, 0.0, 17.5);
   const trainingBorder = new THREE.Mesh(

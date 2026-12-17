@@ -82,7 +82,7 @@ const PACK_BY_ID = new Map(KAYKIT_ENV_PACKS.map((p) => [p.id, p]));
 export type EnvModelKind =
   | 'tree' | 'dead-tree' | 'bush' | 'rock' | 'house' | 'market'
   | 'well' | 'fence' | 'bench' | 'lamp' | 'prop' | 'table'
-  | 'plant' | 'banner' | 'target';
+  | 'plant' | 'banner' | 'target' | 'weapon' | 'tool';
 
 export interface KaykitEnvModel {
   id: string;
@@ -93,7 +93,7 @@ export interface KaykitEnvModel {
   /** Normalised world height in metres (footprint centre grounded). */
   height: number;
   /** Lowest density rank that downloads this model (0 = core set). */
-  rank: 0 | 1 | 2;
+  rank: 0 | 1 | 2 | 3;
   /** 'polyhaven' = realistic CC0 catalogue model streamed from
    *  dl.polyhaven.org (file = Poly Haven asset id); default KayKit. */
   source?: 'kaykit' | 'polyhaven';
@@ -103,11 +103,13 @@ export interface KaykitEnvModel {
   binRes?: string;
   /** Approx total 1k download bytes (gltf + bin + textures). */
   approxBytes?: number;
+  /** 'length' = height field is longest-dimension metres (weapons/tools). */
+  fit?: 'height' | 'length';
 }
 
 const M = (
   id: string, pack: string, file: string, kind: EnvModelKind,
-  height: number, rank: 0 | 1 | 2 = 0,
+  height: number, rank: 0 | 1 | 2 | 3 = 0,
 ): KaykitEnvModel => Object.freeze({ id, pack, file, kind, height, rank });
 
 const MED = 'medieval';
@@ -198,6 +200,62 @@ export const KAYKIT_ENV_MODELS: readonly KaykitEnvModel[] = Object.freeze([
       id, pack: 'polyhaven', file, kind, height, rank,
       source: 'polyhaven' as const, fallbackId, binRes, approxBytes,
     })),
+  // Photorealistic catalogue expansion (2026-12-17, platinum: keep
+  // collecting photorealistic assets for world/props/weapons/tools).
+  // All real 3D glTF geometry + 1k PBR textures from Poly Haven CC0,
+  // verified via its public API (522 models); NOT 2D images. Rank 3 =
+  // ultra/cinematic only so phones on high/balanced never download
+  // the heavy weapon/tool set; unplaced catalogue entries download
+  // nothing until loadRealisticProp() is called for them (held
+  // weapons, forge/shop displays). Firearms in the catalogue are
+  // deliberately excluded (canon: guns past/cheat-only).
+  // fit:'length' scales by longest dimension (weapons/tools may lie
+  // flat in the scan); height field then means length in metres.
+  ...([
+    ['ph-dagger', 'ornate_medieval_dagger', 'weapon', 0.38, 3, 'target-stand', '8k', 2136712, 'length'],
+    ['ph-war-hammer', 'ornate_war_hammer', 'weapon', 1.05, 3, 'target-stand', '8k', 2089819, 'length'],
+    ['ph-kite-shield', 'kite_shield', 'weapon', 1.1, 3, 'target-stand', '4k', 3817680, 'height'],
+    ['ph-wooden-axe', 'wooden_axe', 'weapon', 1.1, 3, 'target-stand', '4k', 2030240, 'length'],
+    ['ph-hatchet', 'hatchet', 'weapon', 0.45, 3, 'target-stand', '8k', 1968020, 'length'],
+    ['ph-hammer', 'cross_pein_hammer', 'tool', 0.34, 3, 'crate-small', '8k', 1508699, 'length'],
+    ['ph-handsaw', 'handsaw_wood', 'tool', 0.65, 3, 'crate-small', '4k', 2479289, 'length'],
+    ['ph-wrench', 'adjustable_wrench', 'tool', 0.28, 3, 'crate-small', '8k', 2642182, 'length'],
+    ['ph-pliers', 'pliers', 'tool', 0.22, 3, 'crate-small', '4k', 2016360, 'length'],
+    ['ph-crowbar', 'crowbar_01', 'tool', 0.7, 3, 'crate-small', '8k', 1588321, 'length'],
+    ['ph-spade', 'rusted_spade_01', 'tool', 1.15, 3, 'crate-small', '4k', 2423156, 'length'],
+    ['ph-toolbox', 'metal_toolbox', 'tool', 0.28, 3, 'crate-small', '4k', 2746835, 'height'],
+    ['ph-sledgehammer', 'sledgehammer_01', 'tool', 1.0, 3, 'crate-small', '8k', 1784129, 'length'],
+    ['ph-trowel', 'trowel_01', 'tool', 0.32, 3, 'crate-small', '8k', 1973386, 'length'],
+    ['ph-screwdriver', 'screwdriver', 'tool', 0.24, 3, 'crate-small', '4k', 1536547, 'length'],
+    ['ph-watering-can', 'watering_can_metal_01', 'tool', 0.35, 3, 'crate-small', '8k', 2611187, 'height'],
+    ['ph-medical-box', 'medical_box', 'tool', 0.25, 3, 'crate-small', '4k', 1975384, 'height'],
+    ['ph-bucket', 'wooden_bucket_01', 'prop', 0.35, 2, 'barrel', '8k', 2331642, 'height'],
+    ['ph-basket', 'wicker_basket_01', 'prop', 0.4, 3, 'sack', '8k', 2730151, 'height'],
+    ['ph-stump', 'tree_stump_01', 'prop', 0.55, 3, 'rock-a', '8k', 3939674, 'height'],
+    ['ph-dead-trunk', 'dead_tree_trunk', 'dead-tree', 2.2, 3, 'dead-tree-medium', '8k', 4787539, 'height'],
+    ['ph-bush-real', 'wild_rooibos_bush', 'bush', 0.8, 2, 'bush', '8k', 2464496, 'height'],
+    ['ph-flower', 'flower_gazania', 'plant', 0.45, 2, 'bush', '8k', 2848844, 'height'],
+    ['ph-rock-09', 'rock_09', 'rock', 0.6, 3, 'rock-a', '8k', 1964421, 'height'],
+    ['ph-ladder', 'wooden_ladder', 'prop', 2.6, 3, 'fence-wood', '4k', 2593249, 'height'],
+    ['ph-table-real', 'painted_wooden_table', 'table', 0.78, 2, 'table-medium', '4k', 1779493, 'height'],
+    ['ph-chair-real', 'painted_wooden_chair_01', 'bench', 0.92, 1, 'chair-wood', '8k', 492550, 'height'],
+    ['ph-bookshelf', 'wooden_bookshelf_worn', 'prop', 1.9, 3, 'crate-big', '4k', 2777194, 'height'],
+    ['ph-brass-pot', 'brass_pot_01', 'prop', 0.3, 3, 'crate-small', '8k', 1523474, 'height'],
+    ['ph-compass', 'seadogs_compass', 'tool', 0.12, 3, 'crate-small', '8k', 2695701, 'length'],
+    ['ph-binoculars', 'binoculars', 'tool', 0.18, 3, 'crate-small', '8k', 1950923, 'length'],
+    ['ph-oil-lamp', 'vintage_oil_lamp', 'lamp', 0.3, 3, 'torch', '4k', 2070002, 'height'],
+    ['ph-crate-02', 'wooden_crate_02', 'prop', 0.6, 3, 'crate-big', '8k', 2236220, 'height'],
+    ['ph-grass-bermuda', 'grass_bermuda_01', 'plant', 0.6, 3, 'bush', '8k', 1450530, 'height'],
+    ['ph-drawer-cabinet', 'drawer_cabinet', 'prop', 1.1, 3, 'crate-big', '4k', 1143429, 'height'],
+    ['ph-cabinet', 'painted_wooden_cabinet', 'prop', 1.4, 3, 'crate-big', '4k', 1861779, 'height'],
+    ['ph-planter', 'planter_pot_clay', 'plant', 0.4, 3, 'bush', '4k', 1797158, 'height'],
+    ['ph-treasure-chest', 'treasure_chest', 'prop', 0.7, 3, 'crate-big', '8k', 5483750, 'height'],
+    ['ph-books', 'book_encyclopedia_set_01', 'prop', 0.35, 3, 'crate-small', '8k', 3261046, 'height'],
+  ] as const).map(([id, file, kind, height, rank, fallbackId, binRes, approxBytes, fit]) =>
+    Object.freeze({
+      id, pack: 'polyhaven', file, kind, height, rank,
+      source: 'polyhaven' as const, fallbackId, binRes, approxBytes, fit,
+    })),
 ]);
 
 /** Big free realistic catalogues audited 2026-12-17 (counts live-checked
@@ -244,7 +302,7 @@ export interface EnvBudget {
   /** Fraction of planned placements actually instanced (0..1). */
   density: number;
   /** Highest model rank allowed to download. */
-  maxRank: 0 | 1 | 2;
+  maxRank: 0 | 1 | 2 | 3;
 }
 
 export const ENV_BUDGETS: Readonly<Record<EnvDensityTier, EnvBudget>> =
@@ -253,7 +311,7 @@ export const ENV_BUDGETS: Readonly<Record<EnvDensityTier, EnvBudget>> =
     low: Object.freeze({ density: 0.35, maxRank: 0 }),
     medium: Object.freeze({ density: 0.6, maxRank: 1 }),
     high: Object.freeze({ density: 0.85, maxRank: 2 }),
-    ultra: Object.freeze({ density: 1, maxRank: 2 }),
+    ultra: Object.freeze({ density: 1, maxRank: 3 }),
   });
 
 /**
@@ -647,7 +705,9 @@ export function buildKaykitEnvironment(
       stats.modelsFailed += 1;
       return;
     }
-    const baseScale = model.height / size.y;
+    const baseScale = model.fit === 'length'
+      ? model.height / Math.max(size.x, size.y, size.z)
+      : model.height / size.y;
     const sorted = [...list].sort((a, b) => a.rank - b.rank);
 
     const meshes: THREE.Mesh[] = [];
@@ -668,12 +728,17 @@ export function buildKaykitEnvironment(
       const material = materials[0].clone() as THREE.MeshStandardMaterial;
       if (material.map) {
         material.map.colorSpace = THREE.SRGBColorSpace;
-        material.map.anisotropy = 8;
+        material.map.anisotropy = 16;
       }
       if (typeof material.roughness === 'number') {
         material.roughness = Math.max(0.45, Math.min(0.95, material.roughness));
       }
-      material.envMapIntensity = 0.45;
+      material.envMapIntensity = model.source === 'polyhaven' ? 0.65 : 0.45;
+      if (material.normalMap) {
+        material.normalMap.anisotropy = 16;
+        material.normalScale.set(1.15, 1.15);
+      }
+      if (material.roughnessMap) material.roughnessMap.anisotropy = 16;
 
       const inst = new THREE.InstancedMesh(
         source.geometry, material, sorted.length,
@@ -760,4 +825,121 @@ export async function applyRealisticEnvironment(
   } catch {
     return false; // RoomEnvironment / hemisphere fallback stands.
   }
+}
+
+
+// --- Photorealistic PBR texture sets (Poly Haven CC0, 1k) -------------------
+// Real scanned diffuse/normal/roughness maps for ground, stone, wood,
+// plaster, roof, bark, sand and snow. Applied over existing materials
+// (detail/normal first where vertex colour owns the tint) at medium+
+// tier; any failure leaves the procedural texture untouched.
+export interface RealisticTextureSet {
+  id: string; use: string; approxBytes: number;
+}
+export const REALISTIC_TEXTURE_SETS: readonly RealisticTextureSet[] = Object.freeze([
+  Object.freeze({ id: 'grass_ground', use: 'terrain detail', approxBytes: 2515590 }),
+  Object.freeze({ id: 'cobblestone_floor_01', use: 'plaza/stone floors', approxBytes: 1572569 }),
+  Object.freeze({ id: 'medieval_wood', use: 'training pads/tables/doors', approxBytes: 1895302 }),
+  Object.freeze({ id: 'plaster_stone_wall_01', use: 'settlement walls', approxBytes: 1843212 }),
+  Object.freeze({ id: 'clay_roof_tiles', use: 'roofs', approxBytes: 2285715 }),
+  Object.freeze({ id: 'bark_brown_01', use: 'tree trunks', approxBytes: 2157264 }),
+  Object.freeze({ id: 'coast_sand_01', use: 'water-domain shore', approxBytes: 2490552 }),
+  Object.freeze({ id: 'snow_01', use: 'wind-domain high ground', approxBytes: 1922975 }),
+  Object.freeze({ id: 'dirt_floor', use: 'paths/interiors', approxBytes: 2459864 }),
+  Object.freeze({ id: 'stone_pathway', use: 'spoke paths', approxBytes: 2080299 }),
+]);
+
+export function realisticTextureUrls(id: string): { diffuse: string; normal: string; roughness: string } {
+  const base = `https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/${id}/${id}`;
+  return {
+    diffuse: `${base}_diff_1k.jpg`,
+    normal: `${base}_nor_gl_1k.jpg`,
+    roughness: `${base}_rough_1k.jpg`,
+  };
+}
+
+const texLoader = new THREE.TextureLoader();
+function loadPbrTexture(url: string, srgb: boolean, repeat: number): Promise<THREE.Texture> {
+  return texLoader.loadAsync(url).then((tex) => {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeat, repeat);
+    tex.anisotropy = 16;
+    if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  });
+}
+
+/**
+ * Sharpen an existing material with a scanned PBR set. `detailOnly`
+ * keeps the material's own diffuse/vertex tint and adds only normal +
+ * roughness detail (terrain). Medium tier and up; failure = no-op.
+ */
+export async function applyRealisticTextureSet(
+  material: THREE.MeshStandardMaterial,
+  setId: string,
+  tier: EnvDensityTier,
+  opts: { repeat?: number; detailOnly?: boolean } = {},
+): Promise<boolean> {
+  if (tier === 'off' || tier === 'low') return false;
+  if (!REALISTIC_TEXTURE_SETS.some((t) => t.id === setId)) return false;
+  const urls = realisticTextureUrls(setId);
+  const repeat = opts.repeat ?? 8;
+  try {
+    const [normal, roughness, diffuse] = await Promise.all([
+      loadPbrTexture(urls.normal, false, repeat),
+      loadPbrTexture(urls.roughness, false, repeat),
+      opts.detailOnly ? Promise.resolve(null) : loadPbrTexture(urls.diffuse, true, repeat),
+    ]);
+    if (diffuse) material.map = diffuse;
+    material.normalMap = normal;
+    material.normalScale.set(1.1, 1.1);
+    material.roughnessMap = roughness;
+    material.envMapIntensity = Math.max(material.envMapIntensity, 0.55);
+    material.needsUpdate = true;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * On-demand photorealistic prop (weapon/tool/furniture) as a grounded,
+ * correctly-sized group for held items, forge/shop displays and racks.
+ * Downloads only that model; null on failure/offline/unknown id.
+ */
+export async function loadRealisticProp(id: string): Promise<THREE.Group | null> {
+  const model = MODEL_BY_ID.get(id);
+  if (!model || model.source !== 'polyhaven') return null;
+  const gltf = await loadEnvModel(id);
+  if (!gltf) return null;
+  const group = gltf.scene.clone(true) as THREE.Group;
+  group.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(group);
+  const size = box.getSize(new THREE.Vector3());
+  const centre = box.getCenter(new THREE.Vector3());
+  const scale = model.fit === 'length'
+    ? model.height / Math.max(size.x, size.y, size.z)
+    : model.height / Math.max(size.y, 0.001);
+  const inner = new THREE.Group();
+  inner.add(group);
+  group.position.set(-centre.x, -box.min.y, -centre.z);
+  inner.scale.setScalar(scale);
+  inner.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) {
+      const mat = m as THREE.MeshStandardMaterial;
+      if (mat.map) { mat.map.colorSpace = THREE.SRGBColorSpace; mat.map.anisotropy = 16; }
+      if (mat.normalMap) mat.normalMap.anisotropy = 16;
+      mat.envMapIntensity = 0.65;
+    }
+  });
+  const outer = new THREE.Group();
+  outer.name = `realistic-prop-${id}`;
+  outer.add(inner);
+  return outer;
 }
